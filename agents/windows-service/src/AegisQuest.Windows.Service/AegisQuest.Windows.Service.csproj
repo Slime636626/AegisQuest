@@ -14,4 +14,12 @@
   <ItemGroup>
     <ProjectReference Include="..\AegisQuest.Windows.Core\AegisQuest.Windows.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\..\..\apps\child-launcher\dist\**\*">
+      <Link>wwwroot\child-launcher\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

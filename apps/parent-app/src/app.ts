@@ -734,7 +734,28 @@ export function mountParentApp(root: HTMLElement): void {
             )
             .join('')}
         </div>
+        <div class="row-wrap">
+          <span class="status-pill pill-safe">${esc(gl(L, 'allInOneBadge'))}</span>
+          <span style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'allInOneDesc'))}</span>
+        </div>
         <div style="font-size:14px;font-weight:600">${esc(info.title)}</div>
+        ${
+          state.enrollmentPlatform === 'windows' ||
+          state.enrollmentPlatform === 'linux' ||
+          state.enrollmentPlatform === 'apple'
+            ? `<div class="card" style="box-shadow:none;background:var(--bg-canvas)">
+                 <div style="font-size:13px;color:var(--text-primary)">
+                   ${esc(
+                     state.enrollmentPlatform === 'windows'
+                       ? gl(L, 'higherEnforcementWindows')
+                       : state.enrollmentPlatform === 'linux'
+                         ? gl(L, 'higherEnforcementLinux')
+                         : gl(L, 'higherEnforcementApple'),
+                   )}
+                 </div>
+               </div>`
+            : ''
+        }
         ${
           state.enrollmentPlatform === 'android'
             ? `<div style="display:flex;flex-direction:column;gap:10px">

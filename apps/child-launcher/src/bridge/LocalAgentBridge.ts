@@ -7,7 +7,11 @@
  * - Web preview: Safe simulated fallback (fail-closed if token missing on loopback)
  */
 
-export type BridgeTransport = 'android-binder' | 'loopback-http' | 'web-preview';
+export type BridgeTransport =
+  | 'android-webview'
+  | 'android-binder'
+  | 'loopback-http'
+  | 'web-preview';
 
 export interface AgentStatus {
   connected: boolean;
@@ -15,11 +19,21 @@ export interface AgentStatus {
   remainingSharedMinutes: number;
   remainingDeviceMinutes: number;
   enforcedProfileId: string;
+  protectionTier?: string;
 }
 
 export interface LaunchAppResult {
   allowed: boolean;
   reason?: string;
+}
+
+export interface AndroidWebViewGlobal {
+  AegisQuestAndroid?: {
+    getStatusJson: () => string;
+    launchApp: (packageName: string) => string;
+    openEnrollmentWizard: () => void;
+    getProtectionTier: () => string;
+  };
 }
 
 export interface AndroidBinderGlobal {
@@ -29,11 +43,16 @@ export interface AndroidBinderGlobal {
   };
 }
 
+export interface BridgeTokenGlobal {
+  __AEGIS_BRIDGE_TOKEN__?: string;
+}
+
 export interface LocalAgentBridgeConfig {
   loopbackPort?: number;
   csprngToken?: string;
   fetchImpl?: typeof fetch;
   binder?: AndroidBinderGlobal['AegisBinder'];
+  androidBridge?: AndroidWebViewGlobal['AegisQuestAndroid'];
 }
 
 const DEFAULT_LOOPBACK_HOST = '127.0.0.1';
@@ -54,11 +73,21 @@ export class LocalAgentBridge {
   private readonly token: string;
   private readonly fetchImpl?: typeof fetch;
   private readonly binder?: AndroidBinderGlobal['AegisBinder'];
+  private readonly androidBridge?: AndroidWebViewGlobal['AegisQuestAndroid'];
 
   constructor(config: LocalAgentBridgeConfig = {}) {
     this.port = config.loopbackPort ?? DEFAULT_LOOPBACK_PORT;
-    this.token = config.csprngToken ?? '';
+    const injectedToken =
+      typeof globalThis !== 'undefined'
+        ? (globalThis as unknown as BridgeTokenGlobal).__AEGIS_BRIDGE_TOKEN__
+        : undefined;
+    this.token = config.csprngToken ?? injectedToken ?? '';
     this.fetchImpl = config.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
+    this.androidBridge =
+      config.androidBridge ??
+      (typeof globalThis !== 'undefined'
+        ? (globalThis as unknown as AndroidWebViewGlobal).AegisQuestAndroid
+        : undefined);
     this.binder =
       config.binder ??
       (typeof globalThis !== 'undefined'
@@ -71,9 +100,33 @@ export class LocalAgentBridge {
   }
 
   detectTransport(): BridgeTransport {
+    if (this.androidBridge) return 'android-webview';
     if (this.binder) return 'android-binder';
     if (this.token.length >= 32) return 'loopback-http';
     return 'web-preview';
+  }
+
+  getProtectionTier(): string {
+    if (this.androidBridge) {
+      try {
+        return this.androidBridge.getProtectionTier() || 'STANDARD_GUARD';
+      } catch {
+        return 'STANDARD_GUARD';
+      }
+    }
+    return this.detectTransport() === 'loopback-http' ? 'OS_SERVICE' : 'WEB_PREVIEW';
+  }
+
+  openEnrollmentWizard(): boolean {
+    if (this.androidBridge) {
+      try {
+        this.androidBridge.openEnrollmentWizard();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }
 
   private buildHeaders(): Record<string, string> {
@@ -88,6 +141,15 @@ export class LocalAgentBridge {
 
   async getStatus(): Promise<AgentStatus> {
     const transport = this.detectTransport();
+    if (transport === 'android-webview' && this.androidBridge) {
+      const parsed = JSON.parse(this.androidBridge.getStatusJson()) as Omit<AgentStatus, 'transport'>;
+      return {
+        ...parsed,
+        transport: 'android-webview',
+        protectionTier: parsed.protectionTier ?? this.getProtectionTier(),
+      };
+    }
+
     if (transport === 'android-binder' && this.binder) {
       const parsed = JSON.parse(this.binder.getStatus()) as Omit<AgentStatus, 'transport'>;
       return { ...parsed, transport: 'android-binder' };
@@ -116,6 +178,10 @@ export class LocalAgentBridge {
 
   async requestLaunchApp(appId: string): Promise<LaunchAppResult> {
     const transport = this.detectTransport();
+    if (transport === 'android-webview' && this.androidBridge) {
+      return JSON.parse(this.androidBridge.launchApp(appId)) as LaunchAppResult;
+    }
+
     if (transport === 'android-binder' && this.binder) {
       return JSON.parse(this.binder.requestLaunchApp(appId)) as LaunchAppResult;
     }

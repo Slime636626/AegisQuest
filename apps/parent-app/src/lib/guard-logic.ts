@@ -178,27 +178,27 @@ export function getEnrollmentCommand(
   switch (platform) {
     case 'android':
       return {
-        title: 'Android Device Owner (QR / ADB)',
-        command: 'adb shell dpm set-device-owner com.aegisquest.agent/.AdminReceiver',
-        hint: 'Scan the provisioning QR during factory setup or run ADB over USB.',
+        title: 'Android All-in-One APK (Standard Guard + Optional Fortress)',
+        command: 'adb shell dpm set-device-owner app.aegisquest.dpc/.dpc.AegisQuestDeviceAdminReceiver',
+        hint: 'One APK bundles Child Launcher + OS guard + VPN filter. Optional Fortress Mode (Device Owner) adds Safe Mode & Factory Reset protection.',
       };
     case 'windows':
       return {
-        title: 'Windows Service Agent (PowerShell)',
+        title: 'Windows All-in-One Installer (Child Launcher + LocalSystem Service)',
         command: 'irm https://guard.aegisquest.local/install.ps1 | iex; AegisAgent.exe --enroll AQ-8842',
-        hint: 'Installs protected service + loopback 127.0.0.1 IPC bridge with CSPRNG token.',
+        hint: 'Bundles visual Child Launcher on 127.0.0.1 + LocalSystem service + optional WFP Firewall anti-bypass.',
       };
     case 'linux':
       return {
-        title: 'Linux Daemon (systemd)',
+        title: 'Linux All-in-One Installer (Child Launcher + systemd Daemon)',
         command: 'curl -fsSL https://guard.aegisquest.local/install.sh | sudo bash -s -- --code AQ-8842',
-        hint: 'Configures cgroup/nftables enforcement and systemd watchdog.',
+        hint: 'Bundles visual Child Launcher on 127.0.0.1 + systemd daemon + optional nftables UID enforcement.',
       };
     case 'apple':
       return {
-        title: 'Apple Supervised MDM (.mobileconfig)',
+        title: 'Apple All-in-One App + Supervised MDM (.mobileconfig)',
         command: 'https://guard.aegisquest.local/mdm/family-profile.mobileconfig',
-        hint: 'Install supervised DoH + Content Filter profile on iPadOS / iOS.',
+        hint: 'One SwiftUI app bundles Child Launcher + status view. Optional Supervised MDM enforces DoH & Content Filter on iPadOS / iOS.',
       };
     case 'smart-tv':
       return {

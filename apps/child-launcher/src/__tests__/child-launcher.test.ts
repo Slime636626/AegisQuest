@@ -46,6 +46,40 @@ describe('@aegisquest/child-launcher (AegisQuest Launcher)', () => {
     });
     expect(binderBridge.detectTransport()).toBe('android-binder');
     expect((await binderBridge.requestLaunchApp('khan')).allowed).toBe(true);
+
+    const openWizard = vi.fn();
+    const webViewBridge = new LocalAgentBridge({
+      androidBridge: {
+        getStatusJson: () =>
+          JSON.stringify({
+            connected: true,
+            remainingSharedMinutes: 50,
+            remainingDeviceMinutes: 40,
+            enforcedProfileId: 'wv-child',
+          }),
+        launchApp: () => JSON.stringify({ allowed: true }),
+        openEnrollmentWizard: openWizard,
+        getProtectionTier: () => 'STANDARD_GUARD',
+      },
+    });
+    expect(webViewBridge.detectTransport()).toBe('android-webview');
+    expect(webViewBridge.getProtectionTier()).toBe('STANDARD_GUARD');
+    const wvStatus = await webViewBridge.getStatus();
+    expect(wvStatus.transport).toBe('android-webview');
+    expect(wvStatus.protectionTier).toBe('STANDARD_GUARD');
+    expect(webViewBridge.openEnrollmentWizard()).toBe(true);
+    expect(openWizard).toHaveBeenCalledTimes(1);
+
+    const g = globalThis as unknown as { __AEGIS_BRIDGE_TOKEN__?: string };
+    const prev = g.__AEGIS_BRIDGE_TOKEN__;
+    g.__AEGIS_BRIDGE_TOKEN__ = token;
+    try {
+      const injectedBridge = new LocalAgentBridge({ fetchImpl: mockFetch });
+      expect(injectedBridge.detectTransport()).toBe('loopback-http');
+    } finally {
+      if (prev === undefined) delete g.__AEGIS_BRIDGE_TOKEN__;
+      else g.__AEGIS_BRIDGE_TOKEN__ = prev;
+    }
   });
 
   it('localizes lock reasons and submits quest proofs', () => {

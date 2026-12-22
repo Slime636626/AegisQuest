@@ -67,6 +67,11 @@ export const GUARD_LABELS: Record<Locale, Record<string, string>> = {
     fortressModeStep1: '1. Dočasne odhláste Google účty zo zariadenia (cca 2 minúty).',
     fortressModeStep2: '2. Aktivujte Fortress cez QR / ADB príkaz nižšie.',
     fortressModeStep3: '3. Prihláste Google účet dieťaťa späť — všetko funguje normálne!',
+    allInOneBadge: '1-Click All-in-One',
+    allInOneDesc: 'Vizuálny Child Launcher a OS ochrana sú zabalené v JEDNEJ aplikácii / inštalátore.',
+    higherEnforcementWindows: 'Voliteľný Higher Enforcement Wizard: LocalSystem služba + WFP Firewall anti-bypass.',
+    higherEnforcementLinux: 'Voliteľný Higher Enforcement Wizard: systemd démon + nftables UID vynucovanie.',
+    higherEnforcementApple: 'Voliteľný Higher Enforcement Wizard: Supervised MDM profil (.mobileconfig) s DoH filtrom.',
   },
   en: {
     inbox: 'Approval Inbox',
@@ -131,6 +136,11 @@ export const GUARD_LABELS: Record<Locale, Record<string, string>> = {
     fortressModeStep1: '1. Temporarily sign out Google accounts on the device (~2 minutes).',
     fortressModeStep2: '2. Activate Fortress via the QR / ADB command below.',
     fortressModeStep3: '3. Sign the child’s Google account back in — everything works normally!',
+    allInOneBadge: '1-Click All-in-One',
+    allInOneDesc: 'Visual Child Launcher and OS enforcement are bundled into ONE single app / installer.',
+    higherEnforcementWindows: 'Optional Higher Enforcement Wizard: LocalSystem service + WFP Firewall anti-bypass.',
+    higherEnforcementLinux: 'Optional Higher Enforcement Wizard: systemd daemon + nftables UID enforcement.',
+    higherEnforcementApple: 'Optional Higher Enforcement Wizard: Supervised MDM profile (.mobileconfig) with DoH filter.',
   },
 };
 

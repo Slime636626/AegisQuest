@@ -58,3 +58,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+val syncChildLauncherAssets = tasks.register<Copy>("syncChildLauncherAssets") {
+    from("../../../apps/child-launcher/dist")
+    into("src/main/assets/child-launcher")
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncChildLauncherAssets)
+}

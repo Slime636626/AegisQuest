@@ -34,6 +34,8 @@ export const LAUNCHER_LABELS: Record<Locale, Record<string, string>> = {
     agentOnline: 'Agent pripojený',
     agentOffline: 'Agent nedostupný',
     sseLive: 'Live synchronizácia',
+    shieldStatusBtn: 'Stav štítu',
+    shieldTierLabel: 'Ochrana',
   },
   en: {
     apps: 'My Apps',
@@ -65,6 +67,8 @@ export const LAUNCHER_LABELS: Record<Locale, Record<string, string>> = {
     agentOnline: 'Agent connected',
     agentOffline: 'Agent offline',
     sseLive: 'Live sync',
+    shieldStatusBtn: 'Shield status',
+    shieldTierLabel: 'Protection',
   },
 };
 

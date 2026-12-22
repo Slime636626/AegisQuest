@@ -17,6 +17,7 @@ export interface DaemonConfig {
   ipcHost?: string;
   ipcPort?: number;
   dnsFilterPort?: number;
+  launcherDistDir?: string;
   ledgerPath?: string;
   ledgerSecret?: string;
   adminUids?: number[];
@@ -51,10 +52,12 @@ export async function startDaemon(config: DaemonConfig = {}): Promise<RunningDae
   for (const uid of config.adminUids ?? []) {
     router.registerAdmin(uid);
   }
+  let bridgeToken: string | undefined;
   const tokenStore = new UidTokenStore();
   for (const child of config.children ?? []) {
     router.registerChild(child.uid, child.childProfileId, child.username);
-    tokenStore.issueToken(child.uid);
+    const issued = tokenStore.issueToken(child.uid);
+    if (!bridgeToken) bridgeToken = issued;
   }
 
   const ledger = OfflineLedger.open({ filePath: ledgerPath, secret: ledgerSecret });
@@ -81,6 +84,8 @@ export async function startDaemon(config: DaemonConfig = {}): Promise<RunningDae
     host: config.ipcHost ?? '127.0.0.1',
     port: config.ipcPort ?? 0,
     tokenStore,
+    launcherDistDir: config.launcherDistDir ?? process.env['AEGISQUEST_LAUNCHER_DIR'],
+    bridgeToken,
     onStatus: (uid) => ({
       uid,
       role: router.classifyUid(uid),

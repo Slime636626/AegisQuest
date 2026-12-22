@@ -423,6 +423,15 @@ export function mountChildLauncher(root: HTMLElement): void {
                     <button class="btn" data-action="open-pair">${esc(ll(L, 'pairDevice'))}</button>
                   `
               }
+              <button
+                class="btn"
+                data-action="open-shield-wizard"
+                title="${esc(ll(L, 'shieldStatusBtn'))}"
+                aria-label="${esc(ll(L, 'shieldStatusBtn'))}"
+                style="padding:0 10px"
+              >
+                ${icons.shield(15)}
+              </button>
               <button class="btn btn-gold" data-action="open-ask" data-app="General">
                 ${icons.message(15)} ${esc(ll(L, 'askParent'))}
               </button>
@@ -623,6 +632,11 @@ export function mountChildLauncher(root: HTMLElement): void {
             }
           } else {
             showToast(res.reason ?? 'Cannot redeem');
+          }
+        } else if (action === 'open-shield-wizard') {
+          const opened = bridge.openEnrollmentWizard();
+          if (!opened) {
+            showToast(`${ll(state.locale, 'shieldTierLabel')}: ${bridge.getProtectionTier()}`);
           }
         } else if (action === 'open-ask') {
           state = { ...state, askModalOpen: true, askTargetApp: btn.dataset.app ?? 'General', askMessage: '' };

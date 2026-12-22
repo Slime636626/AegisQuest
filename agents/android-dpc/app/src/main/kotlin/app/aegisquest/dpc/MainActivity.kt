@@ -1,15 +1,20 @@
 package app.aegisquest.dpc
 
+import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import android.provider.Settings
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +30,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import app.aegisquest.dpc.bridge.AndroidWebViewBridge
 import app.aegisquest.dpc.crypto.Es256Verifier
 import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
@@ -65,7 +74,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * All-in-One AegisQuest Android Activity:
+ * - Default view: fullscreen embedded Child Launcher (`file:///android_asset/child-launcher/index.html`)
+ *   with native `window.AegisQuestAndroid` bridge and Nordic Carbon background (zero white flash).
+ * - Wizard view (opened via `window.AegisQuestAndroid.openEnrollmentWizard()` from the shield button):
+ *   2-tab Setup & Higher Enforcement Enrollment Wizard (Standard Guard / Fortress Mode Upgrade).
+ */
 class MainActivity : ComponentActivity() {
+
+    private var showWizardState = mutableStateOf(false)
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val enforcer = DpcPolicyEnforcer(this)
@@ -76,16 +96,28 @@ class MainActivity : ComponentActivity() {
             persistence = SharedPrefsLedgerPersistence(this),
         )
         val syncStore = SyncStateStore(this)
-        val isDeviceOwner = enforcer.isDeviceOwner()
-        val isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
-        val accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get()
-        val usageAccessEnabled = UsageStatsTracker.hasUsageAccess(this)
-        val activeTier = when {
-            isDeviceOwner -> ProtectionTier.FORTRESS_DEVICE_OWNER
-            isDeviceAdmin && accessibilityEnabled -> ProtectionTier.STANDARD_GUARD
-            else -> ProtectionTier.SETUP_INCOMPLETE
+
+        val tierProvider: () -> ProtectionTier = {
+            val isDeviceOwner = enforcer.isDeviceOwner()
+            val isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
+            val accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get()
+            when {
+                isDeviceOwner -> ProtectionTier.FORTRESS_DEVICE_OWNER
+                isDeviceAdmin && accessibilityEnabled -> ProtectionTier.STANDARD_GUARD
+                else -> ProtectionTier.SETUP_INCOMPLETE
+            }
         }
-        val activeRestrictions = enforcer.activeRestrictionCount()
+
+        val bridge = AndroidWebViewBridge(
+            context = this,
+            enforcer = enforcer,
+            leaseStore = leaseStore,
+            tierProvider = tierProvider,
+            onOpenEnrollmentWizard = {
+                runOnUiThread { showWizardState.value = true }
+            },
+        )
+
         val state = leaseStore.currentState()
         val clockOk = leaseStore.checkClockDrift()
         val initialSync = syncStore.loadStatus()
@@ -93,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AegisQuestTheme {
+                val showWizard by showWizardState
                 val scope = rememberCoroutineScope()
                 var challengeNonce by remember { mutableStateOf<String?>(null) }
                 var syncInProgress by remember { mutableStateOf(false) }
@@ -100,107 +133,140 @@ class MainActivity : ComponentActivity() {
                 var syncError by remember { mutableStateOf(initialSync.lastError) }
                 var policyVersion by remember { mutableLongStateOf(state.policyVersion) }
                 var remainingPoolSec by remember { mutableLongStateOf(initialSync.remainingPoolSec) }
-                var activeQuestCount by remember { mutableIntStateOf(initialSync.activeQuestCount) }
-                val vpnActive = AegisQuestVpnService.isVpnActive.get()
-                val vpnBlocked = AegisQuestVpnService.blockedCount.get()
-                val vpnForwarded = AegisQuestVpnService.forwardedDnsCount.get()
+                val activeQuestCount by remember { mutableIntStateOf(initialSync.activeQuestCount) }
 
-                DpcStatusScreen(
-                    activeTier = activeTier,
-                    isDeviceOwner = isDeviceOwner,
-                    isDeviceAdmin = isDeviceAdmin,
-                    accessibilityEnabled = accessibilityEnabled,
-                    usageAccessEnabled = usageAccessEnabled,
-                    activeRestrictionCount = activeRestrictions,
-                    isEnrolled = state.enrolled,
-                    deviceId = state.deviceId.ifBlank { "unregistered" },
-                    policyVersion = policyVersion,
-                    clockIntegrityOk = clockOk,
-                    tamperCount = state.tamperEvents.size,
-                    vpnActive = vpnActive,
-                    vpnBlockedCount = vpnBlocked,
-                    vpnForwardedCount = vpnForwarded,
-                    backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
-                    syncStatus = syncLabel,
-                    syncError = syncError,
-                    syncInProgress = syncInProgress,
-                    remainingPoolSec = remainingPoolSec,
-                    activeQuestCount = activeQuestCount,
-                    challengeNonce = challengeNonce,
-                    onEnableDeviceAdmin = {
-                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-                            putExtra(
-                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                "Prevents uninstallation and enables AegisQuest Standard Guard.",
-                            )
-                        }
-                        runCatching { startActivity(intent) }
-                    },
-                    onOpenAccessibility = {
-                        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                    },
-                    onOpenUsageAccess = {
-                        runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                    },
-                    onStartVpn = {
-                        val prepare = VpnService.prepare(this@MainActivity)
-                        if (prepare != null) {
-                            runCatching { startActivity(prepare) }
-                        } else {
-                            enforcer.ensureVpnStarted()
-                        }
-                    },
-                    onSyncNow = {
-                        if (!syncInProgress) {
-                            syncInProgress = true
-                            syncError = null
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    val cfg = syncStore.loadConfig()
-                                    val pubKey = cfg.serverPublicKeySpki.takeIf { it.isNotBlank() }?.let {
-                                        runCatching { Es256Verifier.loadPublicKeyFromSpkiBase64(it) }.getOrNull()
-                                    }
-                                    val client = BackendSyncClient(
-                                        backendUrl = cfg.backendUrl,
-                                        deviceToken = cfg.deviceToken,
-                                        deviceId = cfg.deviceId.ifBlank { leaseStore.currentState().deviceId },
-                                        serverPublicKey = pubKey,
-                                    )
-                                    client.syncOfflineLedgerAndTamperEvents(leaseStore)
+                if (!showWizard) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NordicCarbon),
+                    ) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    setBackgroundColor(0xFF141413.toInt())
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.allowFileAccess = true
+                                    settings.mediaPlaybackRequiresUserGesture = false
+                                    webViewClient = WebViewClient()
+                                    webChromeClient = WebChromeClient()
+                                    addJavascriptInterface(bridge, "AegisQuestAndroid")
+                                    loadUrl(CHILD_LAUNCHER_ASSET_URL)
                                 }
-                                syncInProgress = false
-                                if (result.ok) {
-                                    syncLabel = "OK"
-                                    policyVersion = result.policyVersion
-                                    remainingPoolSec = result.remainingPoolSec
-                                    syncStore.saveStatus(
-                                        SyncStatus(
-                                            lastSyncAtMs = System.currentTimeMillis(),
-                                            lastResult = "OK",
-                                            lastError = null,
-                                            remainingPoolSec = result.remainingPoolSec,
-                                            activeQuestCount = activeQuestCount,
-                                            policyVersion = result.policyVersion,
-                                            backendUrl = initialConfig.backendUrl,
-                                        ),
-                                    )
-                                } else {
-                                    syncLabel = "OFFLINE"
-                                    syncError = result.error
+                            },
+                        )
+                    }
+                } else {
+                    val isDeviceOwner = enforcer.isDeviceOwner()
+                    val isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
+                    val accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get()
+                    val usageAccessEnabled = UsageStatsTracker.hasUsageAccess(this@MainActivity)
+                    val vpnActive = AegisQuestVpnService.isVpnActive.get()
+
+                    EnrollmentWizardScreen(
+                        activeTier = tierProvider(),
+                        isDeviceOwner = isDeviceOwner,
+                        isDeviceAdmin = isDeviceAdmin,
+                        accessibilityEnabled = accessibilityEnabled,
+                        usageAccessEnabled = usageAccessEnabled,
+                        activeRestrictionCount = enforcer.activeRestrictionCount(),
+                        isEnrolled = state.enrolled,
+                        deviceId = state.deviceId.ifBlank { "unregistered" },
+                        policyVersion = policyVersion,
+                        clockIntegrityOk = clockOk,
+                        tamperCount = state.tamperEvents.size,
+                        vpnActive = vpnActive,
+                        vpnBlockedCount = AegisQuestVpnService.blockedCount.get(),
+                        vpnForwardedCount = AegisQuestVpnService.forwardedDnsCount.get(),
+                        backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
+                        syncStatus = syncLabel,
+                        syncError = syncError,
+                        syncInProgress = syncInProgress,
+                        remainingPoolSec = remainingPoolSec,
+                        activeQuestCount = activeQuestCount,
+                        challengeNonce = challengeNonce,
+                        onBackToLauncher = { showWizardState.value = false },
+                        onEnableDeviceAdmin = {
+                            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                                putExtra(
+                                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                    "Prevents uninstallation and enables AegisQuest Standard Guard.",
+                                )
+                            }
+                            runCatching { startActivity(intent) }
+                        },
+                        onOpenAccessibility = {
+                            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                        },
+                        onOpenUsageAccess = {
+                            runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                        },
+                        onStartVpn = {
+                            val prepare = VpnService.prepare(this@MainActivity)
+                            if (prepare != null) {
+                                runCatching { startActivity(prepare) }
+                            } else {
+                                enforcer.ensureVpnStarted()
+                            }
+                        },
+                        onSyncNow = {
+                            if (!syncInProgress) {
+                                syncInProgress = true
+                                syncError = null
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val cfg = syncStore.loadConfig()
+                                        val pubKey = cfg.serverPublicKeySpki.takeIf { it.isNotBlank() }?.let {
+                                            runCatching { Es256Verifier.loadPublicKeyFromSpkiBase64(it) }.getOrNull()
+                                        }
+                                        val client = BackendSyncClient(
+                                            backendUrl = cfg.backendUrl,
+                                            deviceToken = cfg.deviceToken,
+                                            deviceId = cfg.deviceId.ifBlank { leaseStore.currentState().deviceId },
+                                            serverPublicKey = pubKey,
+                                        )
+                                        client.syncOfflineLedgerAndTamperEvents(leaseStore)
+                                    }
+                                    syncInProgress = false
+                                    if (result.ok) {
+                                        syncLabel = "OK"
+                                        policyVersion = result.policyVersion
+                                        remainingPoolSec = result.remainingPoolSec
+                                        syncStore.saveStatus(
+                                            SyncStatus(
+                                                lastSyncAtMs = System.currentTimeMillis(),
+                                                lastResult = "OK",
+                                                lastError = null,
+                                                remainingPoolSec = result.remainingPoolSec,
+                                                activeQuestCount = activeQuestCount,
+                                                policyVersion = result.policyVersion,
+                                                backendUrl = initialConfig.backendUrl,
+                                            ),
+                                        )
+                                    } else {
+                                        syncLabel = "OFFLINE"
+                                        syncError = result.error
+                                    }
                                 }
                             }
-                        }
-                    },
-                    onGenerateNonce = { challengeNonce = leaseStore.issueBreakGlassNonce() },
-                )
+                        },
+                        onGenerateNonce = { challengeNonce = leaseStore.issueBreakGlassNonce() },
+                    )
+                }
             }
         }
+    }
+
+    companion object {
+        const val CHILD_LAUNCHER_ASSET_URL = "file:///android_asset/child-launcher/index.html"
     }
 }
 
 @Composable
-private fun DpcStatusScreen(
+private fun EnrollmentWizardScreen(
     activeTier: ProtectionTier,
     isDeviceOwner: Boolean,
     isDeviceAdmin: Boolean,
@@ -222,6 +288,7 @@ private fun DpcStatusScreen(
     remainingPoolSec: Long,
     activeQuestCount: Int,
     challengeNonce: String?,
+    onBackToLauncher: () -> Unit,
     onEnableDeviceAdmin: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenUsageAccess: () -> Unit,
@@ -230,6 +297,8 @@ private fun DpcStatusScreen(
     onGenerateNonce: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
+    var selectedTab by remember { mutableIntStateOf(0) }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = NordicCarbon,
@@ -238,84 +307,87 @@ private fun DpcStatusScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = "AEGISQUEST DPC",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = NordicGold,
-            )
-            Text(
-                text = "Shield for Parents, Adventure for Kids",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NordicMuted,
-            )
-
-            // Active Tier Badge
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(NordicSurface, RoundedCornerShape(12.dp))
-                    .border(
-                        1.dp,
-                        if (activeTier == ProtectionTier.SETUP_INCOMPLETE) NordicBorder else NordicGold,
-                        RoundedCornerShape(12.dp),
-                    )
-                    .padding(14.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "ACTIVE PROTECTION TIER",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NordicMuted,
+                Column {
+                    Text(
+                        text = "AEGISQUEST SHIELD",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = NordicGold,
+                    )
+                    Text(
+                        text = activeTier.displayTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NordicMuted,
+                    )
+                }
+                OutlinedButton(onClick = onBackToLauncher) {
+                    Text("Launcher", color = NordicGold)
+                }
+            }
+
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = NordicSurface,
+                contentColor = NordicGold,
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text("Standard Guard") },
                 )
-                Text(
-                    text = activeTier.displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (activeTier == ProtectionTier.SETUP_INCOMPLETE) NordicCream else NordicGold,
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text("Fortress Upgrade") },
                 )
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
+            if (selectedTab == 0) {
+                SectionCard {
+                    Text(
+                        text = "Click & Go — Works with Google Account",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NordicCream,
+                    )
+                    ChecklistRow("Device Admin (blocks uninstall)", isDeviceAdmin, onEnableDeviceAdmin)
+                    ChecklistRow("Accessibility Guard (anti-tamper)", accessibilityEnabled, onOpenAccessibility)
+                    ChecklistRow("Usage Access (app metering)", usageAccessEnabled, onOpenUsageAccess)
+                    ChecklistRow("VPN Filter (DNS / DoH / QUIC)", vpnActive, onStartVpn)
+                }
 
-            // 1-Tap Standard Guard Setup Checklist
-            SectionCard {
-                Text(
-                    text = "1-Tap Setup Checklist",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NordicCream,
-                )
-                ChecklistRow("Device Admin (blocks uninstall)", isDeviceAdmin, onEnableDeviceAdmin)
-                ChecklistRow("Accessibility Guard (anti-tamper)", accessibilityEnabled, onOpenAccessibility)
-                ChecklistRow("Usage Access (app metering)", usageAccessEnabled, onOpenUsageAccess)
-                ChecklistRow("VPN Filter (DNS / DoH / QUIC)", vpnActive, onStartVpn)
-            }
-
-            // Status summary
-            SectionCard {
-                StatusRow("Fortress Device Owner", if (isDeviceOwner) "ACTIVE" else "OPTIONAL", isDeviceOwner)
-                StatusRow("Active Restrictions", "$activeRestrictionCount rules", activeRestrictionCount > 0)
-                StatusRow("DNS Blocked / Fwd", "$vpnBlockedCount / $vpnForwardedCount", true)
-                StatusRow("Clock Integrity", if (clockIntegrityOk) "VERIFIED" else "DRIFT ALERT", clockIntegrityOk)
-                StatusRow("Tamper Alerts", tamperCount.toString(), tamperCount == 0)
-            }
-
-            // 2-Minute Fortress Upgrade Guide
-            SectionCard {
-                Text(
-                    text = "Fortress Mode Upgrade (2 min, optional)",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NordicGold,
-                )
-                Text(
-                    text = "1. Temporarily remove Google accounts from Settings.\n" +
-                        "2. Activate Fortress Device Owner (QR or ADB).\n" +
-                        "3. Sign the child's Google account right back in — everything works normally with full Safe Mode & Factory Reset protection!",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NordicMuted,
-                )
+                SectionCard {
+                    StatusRow("Active Restrictions", "$activeRestrictionCount rules", activeRestrictionCount > 0)
+                    StatusRow("DNS Blocked / Fwd", "$vpnBlockedCount / $vpnForwardedCount", true)
+                    StatusRow("Clock Integrity", if (clockIntegrityOk) "VERIFIED" else "DRIFT ALERT", clockIntegrityOk)
+                    StatusRow("Tamper Alerts", tamperCount.toString(), tamperCount == 0)
+                }
+            } else {
+                SectionCard {
+                    Text(
+                        text = "Fortress Mode Upgrade (Device Owner)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NordicGold,
+                    )
+                    StatusRow("Device Owner Status", if (isDeviceOwner) "ACTIVE" else "NOT ACTIVE", isDeviceOwner)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "1. Temporarily sign out Google accounts in Settings.\n" +
+                            "2. Activate Fortress Device Owner via QR provisioning or ADB:\n" +
+                            "   adb shell dpm set-device-owner app.aegisquest.dpc/.dpc.AegisQuestDeviceAdminReceiver\n" +
+                            "3. Sign the child's Google account right back in — everything works normally!\n" +
+                            "4. Verify locks (uninstall block, Safe Mode, Factory Reset, Private DNS).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NordicCream,
+                    )
+                }
             }
 
             SectionCard {
@@ -363,11 +435,6 @@ private fun DpcStatusScreen(
                     text = "Break-Glass Unenroll Challenge",
                     style = MaterialTheme.typography.titleMedium,
                     color = NordicCream,
-                )
-                Text(
-                    text = "Generate a fresh nonce for ES256 parent-signed unenrollment.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NordicMuted,
                 )
                 if (challengeNonce != null) {
                     Text(

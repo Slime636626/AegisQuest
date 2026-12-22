@@ -15,15 +15,24 @@ public sealed class AuthenticatedLocalhostBridge : IDisposable
     private readonly SidPolicyRouter _sidRouter;
     private readonly LeaseStateMachine _lease;
     private readonly HttpListener _listener;
+    private readonly string _staticRootDir;
     private readonly Dictionary<string, string> _sidTokens = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _tokenLock = new();
+    private string? _uiBootstrapToken;
 
     public const int DefaultPort = 47891;
 
-    public AuthenticatedLocalhostBridge(SidPolicyRouter sidRouter, LeaseStateMachine lease, int port = DefaultPort)
+    public AuthenticatedLocalhostBridge(
+        SidPolicyRouter sidRouter,
+        LeaseStateMachine lease,
+        int port = DefaultPort,
+        string? staticRootDir = null)
     {
         _sidRouter = sidRouter ?? throw new ArgumentNullException(nameof(sidRouter));
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
+        _staticRootDir = string.IsNullOrWhiteSpace(staticRootDir)
+            ? Path.Combine(AppContext.BaseDirectory, "wwwroot", "child-launcher")
+            : staticRootDir;
         _listener = new HttpListener();
         _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
     }
@@ -113,6 +122,22 @@ public sealed class AuthenticatedLocalhostBridge : IDisposable
     {
         try
         {
+            string rawPath = ctx.Request.Url?.AbsolutePath ?? "/";
+
+            // Serve bundled Child Launcher UI at http://127.0.0.1:<port>/app/
+            if (ctx.Request.HttpMethod == "GET" &&
+                (string.Equals(rawPath, StaticLauncherAssetServer.AppRoutePrefix, StringComparison.OrdinalIgnoreCase) ||
+                 rawPath.StartsWith(StaticLauncherAssetServer.AppRoutePrefix + "/", StringComparison.OrdinalIgnoreCase)))
+            {
+                string uiToken = GetOrCreateUiBootstrapToken();
+                var asset = StaticLauncherAssetServer.Resolve(_staticRootDir, rawPath, uiToken);
+                ctx.Response.StatusCode = asset.StatusCode;
+                ctx.Response.ContentType = asset.ContentType;
+                ctx.Response.ContentLength64 = asset.Body.Length;
+                await ctx.Response.OutputStream.WriteAsync(asset.Body).ConfigureAwait(false);
+                return;
+            }
+
             string? authHeader = ctx.Request.Headers["Authorization"];
             string? token = authHeader is not null && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
                 ? authHeader["Bearer ".Length..].Trim()
@@ -127,7 +152,7 @@ public sealed class AuthenticatedLocalhostBridge : IDisposable
 
             var routing = _sidRouter.Route(sid);
 
-            if (ctx.Request.Url?.AbsolutePath == "/v1/status" && ctx.Request.HttpMethod == "GET")
+            if (rawPath == "/v1/status" && ctx.Request.HttpMethod == "GET")
             {
                 ctx.Response.StatusCode = (int)HttpStatusCode.OK;
                 await WriteJsonAsync(ctx.Response, new
@@ -148,6 +173,20 @@ public sealed class AuthenticatedLocalhostBridge : IDisposable
         finally
         {
             ctx.Response.Close();
+        }
+    }
+
+    private string GetOrCreateUiBootstrapToken()
+    {
+        lock (_tokenLock)
+        {
+            if (string.IsNullOrWhiteSpace(_uiBootstrapToken))
+            {
+                _uiBootstrapToken = Es256Verifier.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+                _sidTokens["local-ui"] = _uiBootstrapToken;
+            }
+
+            return _uiBootstrapToken;
         }
     }
 
