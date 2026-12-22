@@ -33,6 +33,7 @@ export interface AndroidWebViewGlobal {
     launchApp: (packageName: string) => string;
     openEnrollmentWizard: () => void;
     getProtectionTier: () => string;
+    getBackendUrl?: () => string;
   };
 }
 

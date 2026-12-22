@@ -6,9 +6,11 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -21,7 +23,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.aegisquest.dpc.bridge.AndroidWebViewBridge
+import app.aegisquest.dpc.bridge.LocalAssetWebViewClient
 import app.aegisquest.dpc.crypto.Es256Verifier
 import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
@@ -88,6 +93,9 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_WIZARD, false) == true) {
+            showWizardState.value = true
+        }
         val enforcer = DpcPolicyEnforcer(this)
         val dpm = getSystemService(DevicePolicyManager::class.java)
         val adminComponent = AegisQuestDeviceAdminReceiver.getComponentName(this)
@@ -113,6 +121,9 @@ class MainActivity : ComponentActivity() {
             enforcer = enforcer,
             leaseStore = leaseStore,
             tierProvider = tierProvider,
+            backendUrlProvider = {
+                syncStore.loadConfig().backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL }
+            },
             onOpenEnrollmentWizard = {
                 runOnUiThread { showWizardState.value = true }
             },
@@ -135,12 +146,14 @@ class MainActivity : ComponentActivity() {
                 var remainingPoolSec by remember { mutableLongStateOf(initialSync.remainingPoolSec) }
                 val activeQuestCount by remember { mutableIntStateOf(initialSync.activeQuestCount) }
 
-                if (!showWizard) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(NordicCarbon),
-                    ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(NordicCarbon)
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                ) {
+                    if (!showWizard) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
@@ -149,16 +162,26 @@ class MainActivity : ComponentActivity() {
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
                                     settings.allowFileAccess = true
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                     settings.mediaPlaybackRequiresUserGesture = false
-                                    webViewClient = WebViewClient()
-                                    webChromeClient = WebChromeClient()
+                                    webViewClient = LocalAssetWebViewClient(ctx.assets)
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                                            val line = "[${msg.sourceId()}:${msg.lineNumber()}] ${msg.message()}"
+                                            if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                                Log.e(LocalAssetWebViewClient.TAG, line)
+                                            } else {
+                                                Log.i(LocalAssetWebViewClient.TAG, line)
+                                            }
+                                            return true
+                                        }
+                                    }
                                     addJavascriptInterface(bridge, "AegisQuestAndroid")
                                     loadUrl(CHILD_LAUNCHER_ASSET_URL)
                                 }
                             },
                         )
-                    }
-                } else {
+                    } else {
                     val isDeviceOwner = enforcer.isDeviceOwner()
                     val isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
                     val accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get()
@@ -255,13 +278,23 @@ class MainActivity : ComponentActivity() {
                         },
                         onGenerateNonce = { challengeNonce = leaseStore.issueBreakGlassNonce() },
                     )
+                    }
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_WIZARD, false)) {
+            showWizardState.value = true
+        }
+    }
+
     companion object {
-        const val CHILD_LAUNCHER_ASSET_URL = "file:///android_asset/child-launcher/index.html"
+        const val CHILD_LAUNCHER_ASSET_URL = LocalAssetWebViewClient.ASSET_BASE_URL
+        const val EXTRA_OPEN_WIZARD = "open_wizard"
     }
 }
 

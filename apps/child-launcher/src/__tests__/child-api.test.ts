@@ -102,4 +102,24 @@ describe('ChildApiClient', () => {
     expect(me.ok).toBe(false);
     expect(me.offline).toBe(true);
   });
+
+  it('defaults to Android bridge backend URL or 10.0.2.2:4000 inside WebView', () => {
+    const g = globalThis as unknown as {
+      AegisQuestAndroid?: { getBackendUrl?: () => string };
+    };
+    const prev = g.AegisQuestAndroid;
+    try {
+      g.AegisQuestAndroid = {};
+      expect(new ChildApiClient({ storage: createMemoryStorage() }).baseUrl).toBe(
+        'http://10.0.2.2:4000',
+      );
+      g.AegisQuestAndroid = { getBackendUrl: () => 'http://192.168.1.10:4000/' };
+      expect(new ChildApiClient({ storage: createMemoryStorage() }).baseUrl).toBe(
+        'http://192.168.1.10:4000',
+      );
+    } finally {
+      if (prev === undefined) delete g.AegisQuestAndroid;
+      else g.AegisQuestAndroid = prev;
+    }
+  });
 });

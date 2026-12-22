@@ -19,8 +19,12 @@ class AndroidWebViewBridge(
     private val enforcer: DpcPolicyEnforcer,
     private val leaseStore: MonotonicLeaseStore,
     private val tierProvider: () -> ProtectionTier,
+    private val backendUrlProvider: () -> String = { "http://10.0.2.2:4000" },
     private val onOpenEnrollmentWizard: () -> Unit,
 ) {
+
+    @JavascriptInterface
+    fun getBackendUrl(): String = backendUrlProvider().ifBlank { "http://10.0.2.2:4000" }
 
     @JavascriptInterface
     fun getStatusJson(): String {

@@ -30,6 +30,25 @@ const CHILD_TOKEN_KEY = 'aegisquest.child.token';
 
 function readDefaultBaseUrl(): string {
   try {
+    const androidBridge = (
+      globalThis as unknown as {
+        AegisQuestAndroid?: { getBackendUrl?: () => string };
+      }
+    ).AegisQuestAndroid;
+    if (androidBridge) {
+      const fromBridge =
+        typeof androidBridge.getBackendUrl === 'function'
+          ? androidBridge.getBackendUrl()
+          : '';
+      if (fromBridge && fromBridge.trim().length > 0) {
+        return fromBridge.replace(/\/+$/, '');
+      }
+      return 'http://10.0.2.2:4000';
+    }
+  } catch {
+    // Ignore bridge lookup errors
+  }
+  try {
     const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
     const raw = env?.VITE_API_URL;
     if (raw && raw.trim().length > 0) return raw.replace(/\/+$/, '');
