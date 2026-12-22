@@ -4,4 +4,6 @@
     <string name="dpc_description">AegisQuest Device Policy Controller — Shield for Parents, Adventure for Kids.</string>
     <string name="vpn_service_label">AegisQuest Traffic Shield</string>
     <string name="location_service_label">AegisQuest Safety Geofence</string>
+    <string name="accessibility_service_label">AegisQuest Guard Service</string>
+    <string name="accessibility_service_description">Protects AegisQuest settings from tampering and enforces app/time rules in Standard Guard mode (works with Google accounts signed in).</string>
 </resources>

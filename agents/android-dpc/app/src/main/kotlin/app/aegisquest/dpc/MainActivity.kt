@@ -1,6 +1,10 @@
 package app.aegisquest.dpc
 
+import android.app.admin.DevicePolicyManager
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -19,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,10 +40,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.aegisquest.dpc.crypto.Es256Verifier
+import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
+import app.aegisquest.dpc.guard.AegisQuestAccessibilityService
+import app.aegisquest.dpc.guard.ProtectionTier
+import app.aegisquest.dpc.guard.UsageStatsTracker
 import app.aegisquest.dpc.sync.BackendSyncClient
 import app.aegisquest.dpc.sync.SyncConfig
 import app.aegisquest.dpc.sync.SyncStateStore
@@ -60,12 +69,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val enforcer = DpcPolicyEnforcer(this)
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        val adminComponent = AegisQuestDeviceAdminReceiver.getComponentName(this)
         val leaseStore = MonotonicLeaseStore(
             clock = AndroidSystemClockSource(),
             persistence = SharedPrefsLedgerPersistence(this),
         )
         val syncStore = SyncStateStore(this)
         val isDeviceOwner = enforcer.isDeviceOwner()
+        val isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
+        val accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get()
+        val usageAccessEnabled = UsageStatsTracker.hasUsageAccess(this)
+        val activeTier = when {
+            isDeviceOwner -> ProtectionTier.FORTRESS_DEVICE_OWNER
+            isDeviceAdmin && accessibilityEnabled -> ProtectionTier.STANDARD_GUARD
+            else -> ProtectionTier.SETUP_INCOMPLETE
+        }
         val activeRestrictions = enforcer.activeRestrictionCount()
         val state = leaseStore.currentState()
         val clockOk = leaseStore.checkClockDrift()
@@ -87,7 +106,11 @@ class MainActivity : ComponentActivity() {
                 val vpnForwarded = AegisQuestVpnService.forwardedDnsCount.get()
 
                 DpcStatusScreen(
+                    activeTier = activeTier,
                     isDeviceOwner = isDeviceOwner,
+                    isDeviceAdmin = isDeviceAdmin,
+                    accessibilityEnabled = accessibilityEnabled,
+                    usageAccessEnabled = usageAccessEnabled,
                     activeRestrictionCount = activeRestrictions,
                     isEnrolled = state.enrolled,
                     deviceId = state.deviceId.ifBlank { "unregistered" },
@@ -104,6 +127,30 @@ class MainActivity : ComponentActivity() {
                     remainingPoolSec = remainingPoolSec,
                     activeQuestCount = activeQuestCount,
                     challengeNonce = challengeNonce,
+                    onEnableDeviceAdmin = {
+                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                            putExtra(
+                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                "Prevents uninstallation and enables AegisQuest Standard Guard.",
+                            )
+                        }
+                        runCatching { startActivity(intent) }
+                    },
+                    onOpenAccessibility = {
+                        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    },
+                    onOpenUsageAccess = {
+                        runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    },
+                    onStartVpn = {
+                        val prepare = VpnService.prepare(this@MainActivity)
+                        if (prepare != null) {
+                            runCatching { startActivity(prepare) }
+                        } else {
+                            enforcer.ensureVpnStarted()
+                        }
+                    },
                     onSyncNow = {
                         if (!syncInProgress) {
                             syncInProgress = true
@@ -154,7 +201,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun DpcStatusScreen(
+    activeTier: ProtectionTier,
     isDeviceOwner: Boolean,
+    isDeviceAdmin: Boolean,
+    accessibilityEnabled: Boolean,
+    usageAccessEnabled: Boolean,
     activeRestrictionCount: Int,
     isEnrolled: Boolean,
     deviceId: String,
@@ -171,6 +222,10 @@ private fun DpcStatusScreen(
     remainingPoolSec: Long,
     activeQuestCount: Int,
     challengeNonce: String?,
+    onEnableDeviceAdmin: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenUsageAccess: () -> Unit,
+    onStartVpn: () -> Unit,
     onSyncNow: () -> Unit,
     onGenerateNonce: () -> Unit,
 ) {
@@ -198,15 +253,69 @@ private fun DpcStatusScreen(
                 color = NordicMuted,
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Active Tier Badge
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NordicSurface, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        if (activeTier == ProtectionTier.SETUP_INCOMPLETE) NordicBorder else NordicGold,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .padding(14.dp),
+            ) {
+                Text(
+                    text = "ACTIVE PROTECTION TIER",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NordicMuted,
+                )
+                Text(
+                    text = activeTier.displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (activeTier == ProtectionTier.SETUP_INCOMPLETE) NordicCream else NordicGold,
+                )
+            }
 
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // 1-Tap Standard Guard Setup Checklist
             SectionCard {
-                StatusRow("Device Owner Shield", if (isDeviceOwner) "ACTIVE" else "STANDBY", isDeviceOwner)
+                Text(
+                    text = "1-Tap Setup Checklist",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NordicCream,
+                )
+                ChecklistRow("Device Admin (blocks uninstall)", isDeviceAdmin, onEnableDeviceAdmin)
+                ChecklistRow("Accessibility Guard (anti-tamper)", accessibilityEnabled, onOpenAccessibility)
+                ChecklistRow("Usage Access (app metering)", usageAccessEnabled, onOpenUsageAccess)
+                ChecklistRow("VPN Filter (DNS / DoH / QUIC)", vpnActive, onStartVpn)
+            }
+
+            // Status summary
+            SectionCard {
+                StatusRow("Fortress Device Owner", if (isDeviceOwner) "ACTIVE" else "OPTIONAL", isDeviceOwner)
                 StatusRow("Active Restrictions", "$activeRestrictionCount rules", activeRestrictionCount > 0)
-                StatusRow("VPN Packet Filter", if (vpnActive) "FILTERING" else "STANDBY", vpnActive)
                 StatusRow("DNS Blocked / Fwd", "$vpnBlockedCount / $vpnForwardedCount", true)
                 StatusRow("Clock Integrity", if (clockIntegrityOk) "VERIFIED" else "DRIFT ALERT", clockIntegrityOk)
                 StatusRow("Tamper Alerts", tamperCount.toString(), tamperCount == 0)
+            }
+
+            // 2-Minute Fortress Upgrade Guide
+            SectionCard {
+                Text(
+                    text = "Fortress Mode Upgrade (2 min, optional)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NordicGold,
+                )
+                Text(
+                    text = "1. Temporarily remove Google accounts from Settings.\n" +
+                        "2. Activate Fortress Device Owner (QR or ADB).\n" +
+                        "3. Sign the child's Google account right back in — everything works normally with full Safe Mode & Factory Reset protection!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NordicMuted,
+                )
             }
 
             SectionCard {
@@ -277,6 +386,34 @@ private fun DpcStatusScreen(
                 ) {
                     Text("Issue Challenge Nonce", fontWeight = FontWeight.SemiBold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChecklistRow(label: String, enabled: Boolean, onAction: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = NordicCream,
+            modifier = Modifier.weight(1f),
+        )
+        if (enabled) {
+            Text(
+                text = "ON",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = NordicSuccess,
+            )
+        } else {
+            OutlinedButton(onClick = onAction) {
+                Text("Enable", color = NordicGold)
             }
         }
     }

@@ -735,6 +735,39 @@ export function mountParentApp(root: HTMLElement): void {
             .join('')}
         </div>
         <div style="font-size:14px;font-weight:600">${esc(info.title)}</div>
+        ${
+          state.enrollmentPlatform === 'android'
+            ? `<div style="display:flex;flex-direction:column;gap:10px">
+                 <div style="font-size:13px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'androidDualModeTitle'))}</div>
+                 <div class="grid-2">
+                   <article class="card" style="box-shadow:none;background:var(--safe-soft);border-color:#BBF7D0">
+                     <div class="row">
+                       <strong style="font-size:14px">${esc(gl(L, 'standardGuardTitle'))}</strong>
+                       <span class="status-pill pill-safe">${esc(gl(L, 'standardGuardBadge'))}</span>
+                     </div>
+                     <p style="margin:0;font-size:13px;color:var(--text-primary)">${esc(gl(L, 'standardGuardDesc'))}</p>
+                     <ol style="margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px">
+                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'standardGuardStep1'))}</li>
+                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'standardGuardStep2'))}</li>
+                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'standardGuardStep3'))}</li>
+                     </ol>
+                   </article>
+                   <article class="card" style="box-shadow:none;background:var(--bg-canvas);border-color:var(--border-strong)">
+                     <div class="row">
+                       <strong style="font-size:14px">${esc(gl(L, 'fortressModeTitle'))}</strong>
+                       <span class="status-pill pill-pending">${esc(gl(L, 'fortressModeBadge'))}</span>
+                     </div>
+                     <p style="margin:0;font-size:13px;color:var(--text-primary)">${esc(gl(L, 'fortressModeDesc'))}</p>
+                     <ol style="margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px">
+                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'fortressModeStep1'))}</li>
+                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'fortressModeStep2'))}</li>
+                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'fortressModeStep3'))}</li>
+                     </ol>
+                   </article>
+                 </div>
+               </div>`
+            : ''
+        }
         <div class="code-block">${esc(info.command)}</div>
         <div style="font-size:13px;color:var(--text-muted)">${esc(info.hint)}</div>
         ${
