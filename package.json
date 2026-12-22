@@ -1,0 +1,28 @@
+{
+  "name": "aegisquest",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "AegisQuest — Shield for Parents, Adventure for Kids",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "agents/linux-daemon",
+    "agents/network-dns",
+    "agents/apple-swift/mdm-generator"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:acceptance": "vitest run tests/acceptance"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "yaml": "^2.6.1"
+  }
+}

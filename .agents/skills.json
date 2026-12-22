@@ -1,0 +1,13 @@
+{
+  "inherits": [
+    {
+      "path": "~/agent-vault/profiles/fullstack-composer.json"
+    },
+    {
+      "path": "~/agent-vault/profiles/web-frontend.json"
+    },
+    {
+      "path": "~/agent-vault/profiles/firebase-backend.json"
+    }
+  ]
+}

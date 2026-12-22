@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.expo/
+bin/
+obj/
+.gradle/
+local.properties
+*.apk
+*.aab
+.env
+.env.local
+coverage/
+.aegisquest-data/
+artifacts/
+*.log
+.DS_Store
