@@ -16,8 +16,16 @@ import {
   LocalPushAdapter,
   LocalRealtimeBus,
 } from './adapters/local/index.js';
-import { AegisStore } from './db/store.js';
+import {
+  AegisStore,
+  LocalFileStore,
+  type BrowserMode,
+  type DeviceRecord,
+  type EnrollTokenRecord,
+  type TimePoolRecord,
+} from './db/store.js';
 import type { BindingMode } from './db/schema.js';
+import type { PgStore } from './db/pg-store.js';
 
 export interface AegisContext {
   store: AegisStore;
@@ -25,15 +33,21 @@ export interface AegisContext {
   push: IPushProvider;
   storage: IBlobStorage;
   bus: IRealtimeBus;
+  pgStore?: PgStore;
 }
 
 export interface BuildServerOptions {
   useInMemoryDb?: boolean;
+  dataFilePath?: string;
   storageDir?: string;
   authProvider?: IAuthProvider;
   pushProvider?: IPushProvider;
   storageProvider?: IBlobStorage;
   realtimeBus?: IRealtimeBus;
+  pgStore?: PgStore;
+  rateLimitMax?: number;
+  rateLimitWindowMs?: number;
+  corsOrigins?: string[];
 }
 
 export interface InjectRequest {
@@ -63,7 +77,22 @@ interface HttpResult {
   statusCode: number;
   body: unknown;
   headers?: Record<string, string>;
+  rawBody?: Buffer;
 }
+
+const VALID_PLATFORMS = new Set<DeviceRecord['platform']>([
+  'ANDROID',
+  'IOS',
+  'WINDOWS',
+  'MACOS',
+  'LINUX',
+  'CHROMEOS',
+  'TV',
+]);
+
+const VALID_BINDING_MODES = new Set<BindingMode>(['DEVICE_1_TO_1', 'OS_USER_SID', 'OS_USER_UID']);
+const DEMO_PARENT_EMAIL = 'parent@novakovci.demo';
+const DEMO_PARENT_PASSWORD = 'AegisDemo123!';
 
 function normalizeHeaders(headers?: Record<string, string | string[] | undefined>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -96,8 +125,37 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function generateEnrollCode(): string {
+  const bytes = crypto.randomBytes(4).toString('hex').toUpperCase();
+  return `AEG-${bytes}`;
+}
+
+function buildCorsHeaders(origin?: string, allowedOrigins?: string[]): Record<string, string> {
+  const allowOrigin =
+    allowedOrigins && allowedOrigins.length > 0
+      ? origin && allowedOrigins.includes(origin)
+        ? origin
+        : allowedOrigins[0]
+      : origin || '*';
+  return {
+    'access-control-allow-origin': allowOrigin,
+    'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'access-control-allow-headers': 'Authorization, Content-Type, Accept',
+    'access-control-max-age': '86400',
+  };
+}
+
+function remainingMinutesForPool(pool: TimePoolRecord, now: Date = new Date()): number {
+  const day = now.getDay();
+  const isWeekend = day === 0 || day === 6;
+  const baseLimit = isWeekend ? pool.weekendLimitMinutes : pool.dailyLimitMinutes;
+  return Math.max(0, baseLimit + pool.bonusMinutesToday - pool.usedMinutesToday);
+}
+
 export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisServer> {
-  const store = new AegisStore();
+  const store: AegisStore = opts.useInMemoryDb
+    ? new AegisStore()
+    : new LocalFileStore(opts.dataFilePath ?? process.env.AEGIS_DATA_FILE ?? './data/aegis-store.json');
   const auth: IAuthProvider = opts.authProvider ?? new LocalAuthAdapter();
   const push: IPushProvider = opts.pushProvider ?? new LocalPushAdapter();
   const storage: IBlobStorage =
@@ -106,17 +164,99 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       ? new InMemoryBlobStorage()
       : new LocalDiskBlobStorage(opts.storageDir ?? './data/blobs'));
   const bus: IRealtimeBus = opts.realtimeBus ?? new LocalRealtimeBus();
+  const pgStore = opts.pgStore;
 
-  const aegisCtx: AegisContext = { store, auth, push, storage, bus };
+  const rateLimitMax = opts.rateLimitMax ?? 300;
+  const rateLimitWindowMs = opts.rateLimitWindowMs ?? 60_000;
+  const ipBuckets = new Map<string, { count: number; resetAt: number }>();
 
+  const aegisCtx: AegisContext = { store, auth, push, storage, bus, pgStore };
   const localAuth = auth as Partial<LocalAuthAdapter>;
 
-  async function requireAuth(headers: Record<string, string>): Promise<AuthPrincipal | null> {
+  const activeSseResponses = new Set<http.ServerResponse>();
+
+  function persist(): void {
+    store.save();
+  }
+
+  function checkRateLimit(clientIp: string): { allowed: boolean; retryAfterSec: number } {
+    const now = Date.now();
+    const bucket = ipBuckets.get(clientIp);
+    if (!bucket || now >= bucket.resetAt) {
+      ipBuckets.set(clientIp, { count: 1, resetAt: now + rateLimitWindowMs });
+      return { allowed: true, retryAfterSec: 0 };
+    }
+    bucket.count += 1;
+    if (bucket.count > rateLimitMax) {
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)) };
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  async function broadcast(familyId: string, event: Record<string, unknown>): Promise<void> {
+    await bus.publish(`family:${familyId}`, {
+      ...event,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  function buildSignedPolicy(device: DeviceRecord): {
+    snapshot: Record<string, unknown>;
+    signature: string;
+    serverPublicKeyPem: string;
+    timePools: TimePoolRecord[];
+  } | null {
+    const family = store.families.get(device.familyId);
+    if (!family) return null;
+    const rules = store.getOrCreateFamilyRules(device.familyId);
+    const timePools = store.listTimePoolsForChild(device.familyId, device.childId);
+    const sharedPool = timePools.find((p) => p.category === 'SHARED');
+    const remainingSharedMinutes = sharedPool ? remainingMinutesForPool(sharedPool) : 120;
+    const issuedAt = new Date().toISOString();
+
+    const snapshot: Record<string, unknown> = {
+      schemaVersion: '1.0.0',
+      familyId: device.familyId,
+      deviceId: device.deviceId,
+      childId: device.childId,
+      bindingMode: device.bindingMode,
+      issuedAt,
+      rules: {
+        blockedServices: rules.blockedServices,
+        browserMode: rules.browserMode,
+        allowlist: rules.allowlist,
+        allowedApps: rules.allowedApps,
+        lockedApps: rules.lockedApps,
+      },
+      remainingSharedMinutes,
+      locked: remainingSharedMinutes <= 0,
+    };
+    const signature = signCanonicalJson(snapshot, family.signingPrivateKeyPem);
+    return {
+      snapshot,
+      signature,
+      serverPublicKeyPem: family.signingPublicKeyPem,
+      timePools,
+    };
+  }
+
+  async function requireAuth(
+    headers: Record<string, string>,
+    queryToken?: string | null,
+  ): Promise<AuthPrincipal | null> {
     const raw = headers['authorization'];
-    if (!raw || !raw.startsWith('Bearer ')) return null;
-    const token = raw.slice('Bearer '.length).trim();
+    let token = '';
+    if (raw && raw.startsWith('Bearer ')) {
+      token = raw.slice('Bearer '.length).trim();
+    } else if (queryToken) {
+      token = queryToken.trim();
+    }
     if (!token) return null;
     return auth.verifyToken(token);
+  }
+
+  async function issueTokenFor(principal: AuthPrincipal): Promise<string> {
+    return localAuth.issueToken ? localAuth.issueToken(principal) : '';
   }
 
   async function handleRequest(
@@ -124,15 +264,38 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     urlRaw: string,
     headersRaw: Record<string, string>,
     rawBody: unknown,
+    clientIp = '127.0.0.1',
   ): Promise<HttpResult> {
     const method = methodRaw.toUpperCase();
     const parsedUrl = new URL(urlRaw, 'http://localhost');
     const pathname = parsedUrl.pathname;
     const body = asRecord(rawBody);
+    const cors = buildCorsHeaders(headersRaw['origin'], opts.corsOrigins);
+
+    if (method === 'OPTIONS') {
+      return { statusCode: 204, body: '', headers: cors };
+    }
+
+    const limit = checkRateLimit(clientIp);
+    if (!limit.allowed) {
+      return {
+        statusCode: 429,
+        body: { error: 'RATE_LIMITED' },
+        headers: { ...cors, 'retry-after': String(limit.retryAfterSec) },
+      };
+    }
 
     // Health check
     if (method === 'GET' && pathname === '/api/health') {
-      return { statusCode: 200, body: { ok: true, service: 'aegisquest-backend' } };
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          ok: true,
+          service: 'aegisquest-backend',
+          storage: opts.useInMemoryDb ? 'memory' : pgStore ? 'postgres' : 'local-file',
+        },
+      };
     }
 
     // Auth: register family + primary parent
@@ -141,15 +304,16 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       const email = String(body.email ?? '').trim().toLowerCase();
       const password = String(body.password ?? '');
       if (!familyName || !email || password.length < 6) {
-        return { statusCode: 400, body: { error: 'INVALID_REGISTRATION' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_REGISTRATION' } };
       }
       if (store.findUserByEmail(email)) {
-        return { statusCode: 409, body: { error: 'EMAIL_EXISTS' } };
+        return { statusCode: 409, headers: cors, body: { error: 'EMAIL_EXISTS' } };
       }
       const passwordHash = localAuth.hashPassword
         ? await localAuth.hashPassword(password)
         : password;
       const family = store.createFamily(familyName);
+      store.getOrCreateFamilyRules(family.familyId);
       const user = store.createUser({
         familyId: family.familyId,
         email,
@@ -157,16 +321,17 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         role: 'PARENT',
         pushToken: typeof body.pushToken === 'string' ? body.pushToken : undefined,
       });
-      const token = localAuth.issueToken
-        ? await localAuth.issueToken({
-            userId: user.userId,
-            familyId: family.familyId,
-            role: 'PARENT',
-            email: user.email,
-          })
-        : '';
+      if (pgStore) await pgStore.upsertFamily(family);
+      persist();
+      const token = await issueTokenFor({
+        userId: user.userId,
+        familyId: family.familyId,
+        role: 'PARENT',
+        email: user.email,
+      });
       return {
         statusCode: 201,
+        headers: cors,
         body: {
           token,
           userId: user.userId,
@@ -181,40 +346,520 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       const email = String(body.email ?? '').trim().toLowerCase();
       const password = String(body.password ?? '');
       const user = store.findUserByEmail(email);
-      if (!user) return { statusCode: 401, body: { error: 'INVALID_CREDENTIALS' } };
+      if (!user) return { statusCode: 401, headers: cors, body: { error: 'INVALID_CREDENTIALS' } };
       const ok = localAuth.verifyPassword
         ? await localAuth.verifyPassword(password, user.passwordHash)
         : password === user.passwordHash;
-      if (!ok) return { statusCode: 401, body: { error: 'INVALID_CREDENTIALS' } };
-      const token = localAuth.issueToken
-        ? await localAuth.issueToken({
-            userId: user.userId,
-            familyId: user.familyId,
-            role: user.role,
-            email: user.email,
+      if (!ok) return { statusCode: 401, headers: cors, body: { error: 'INVALID_CREDENTIALS' } };
+      const family = store.families.get(user.familyId);
+      const token = await issueTokenFor({
+        userId: user.userId,
+        familyId: user.familyId,
+        role: user.role,
+        email: user.email,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          token,
+          userId: user.userId,
+          familyId: user.familyId,
+          role: user.role,
+          email: user.email,
+          signingPublicKeyPem: family?.signingPublicKeyPem,
+        },
+      };
+    }
+
+    // Demo seed (idempotent)
+    if (method === 'POST' && pathname === '/api/demo/seed') {
+      let existingParent = store.findUserByEmail(DEMO_PARENT_EMAIL);
+      let seeded = false;
+      if (!existingParent) {
+        seeded = true;
+        const family = store.createFamily('Novákovci');
+        const rules = store.getOrCreateFamilyRules(family.familyId);
+        rules.blockedServices = ['tiktok', 'roblox'];
+        rules.browserMode = 'BLOCKLIST_PLUS_SERVICES';
+        rules.allowlist = ['wikipedia.org', 'khanacademy.org', 'scratch.mit.edu'];
+
+        const passwordHash = localAuth.hashPassword
+          ? await localAuth.hashPassword(DEMO_PARENT_PASSWORD)
+          : DEMO_PARENT_PASSWORD;
+        existingParent = store.createUser({
+          familyId: family.familyId,
+          email: DEMO_PARENT_EMAIL,
+          passwordHash,
+          role: 'PARENT',
+        });
+
+        const child = store.createChild({ familyId: family.familyId, name: 'Alex', age: 10 });
+        child.level = 3;
+        child.xp = 240;
+        child.coins = 120;
+        child.streakDays = 5;
+        child.lastQuestDate = new Date().toISOString().slice(0, 10);
+        child.badges = ['FIRST_QUEST', 'STREAK_3'];
+
+        store.upsertTimePool({
+          familyId: family.familyId,
+          childId: child.childId,
+          category: 'SHARED',
+          dailyLimitMinutes: 120,
+          weekendLimitMinutes: 180,
+          usedMinutesToday: 25,
+          bonusMinutesToday: 15,
+        });
+        store.upsertTimePool({
+          familyId: family.familyId,
+          childId: child.childId,
+          category: 'GAMING',
+          dailyLimitMinutes: 60,
+          weekendLimitMinutes: 90,
+          usedMinutesToday: 10,
+          bonusMinutesToday: 0,
+        });
+
+        const now = new Date().toISOString();
+        const q1 = {
+          questId: crypto.randomUUID(),
+          familyId: family.familyId,
+          childId: child.childId,
+          title: 'Upratať izbu',
+          type: 'CHORE' as const,
+          xpReward: 50,
+          coinsReward: 40,
+          active: true,
+          createdAt: now,
+        };
+        const q2 = {
+          questId: crypto.randomUUID(),
+          familyId: family.familyId,
+          childId: child.childId,
+          title: 'Domáca úloha z matematiky',
+          type: 'HOMEWORK' as const,
+          xpReward: 70,
+          coinsReward: 50,
+          active: true,
+          createdAt: now,
+        };
+        const q3 = {
+          questId: crypto.randomUUID(),
+          familyId: family.familyId,
+          childId: child.childId,
+          title: '20 min čítanie',
+          type: 'READING' as const,
+          xpReward: 40,
+          coinsReward: 30,
+          active: true,
+          createdAt: now,
+        };
+        store.quests.set(q1.questId, q1);
+        store.quests.set(q2.questId, q2);
+        store.quests.set(q3.questId, q3);
+
+        const sub = {
+          submissionId: crypto.randomUUID(),
+          familyId: family.familyId,
+          questId: q1.questId,
+          childId: child.childId,
+          status: 'PENDING' as const,
+          note: 'Izba uprataná, posteľ ustlaná!',
+          submittedAt: now,
+        };
+        store.submissions.set(sub.submissionId, sub);
+
+        const items = [
+          {
+            id: crypto.randomUUID(),
+            familyId: family.familyId,
+            title: '+15 min Zábava',
+            kind: 'SYSTEM_BONUS_MINUTES' as const,
+            costCoins: 40,
+            dailyCapPerChild: 2,
+            minutesDelta: 15,
+          },
+          {
+            id: crypto.randomUUID(),
+            familyId: family.familyId,
+            title: '+30 min Večierka',
+            kind: 'SYSTEM_BEDTIME_EXTENSION' as const,
+            costCoins: 60,
+            dailyCapPerChild: 1,
+            minutesDelta: 30,
+          },
+          {
+            id: crypto.randomUUID(),
+            familyId: family.familyId,
+            title: 'Zmrzlina',
+            kind: 'REAL_WORLD' as const,
+            costCoins: 80,
+            dailyCapPerChild: 1,
+          },
+        ];
+        for (const item of items) store.rewardItems.set(item.id, item);
+
+        const androidDevice: DeviceRecord = {
+          deviceId: crypto.randomUUID(),
+          familyId: family.familyId,
+          childId: child.childId,
+          platform: 'ANDROID',
+          bindingMode: 'DEVICE_1_TO_1',
+          displayName: 'Pixel 8 (Alex)',
+          lastSyncAt: now,
+          createdAt: now,
+        };
+        const windowsDevice: DeviceRecord = {
+          deviceId: crypto.randomUUID(),
+          familyId: family.familyId,
+          childId: child.childId,
+          platform: 'WINDOWS',
+          bindingMode: 'OS_USER_SID',
+          osSubjectId: 'S-1-5-21-1001',
+          displayName: 'Rodinné PC',
+          lastSyncAt: now,
+          createdAt: now,
+        };
+        store.devices.set(androidDevice.deviceId, androidDevice);
+        store.devices.set(windowsDevice.deviceId, windowsDevice);
+
+        const zone = {
+          zoneId: crypto.randomUUID(),
+          familyId: family.familyId,
+          name: 'Domov',
+          lat: 48.1486,
+          lng: 17.1077,
+          radiusMeters: 150,
+          createdAt: now,
+        };
+        store.geofenceZones.set(zone.zoneId, zone);
+        store.locationPings.push({
+          pingId: crypto.randomUUID(),
+          familyId: family.familyId,
+          childId: child.childId,
+          lat: 48.1487,
+          lng: 17.1078,
+          accuracyMeters: 12,
+          recordedAt: now,
+        });
+
+        persist();
+      }
+
+      const family = store.families.get(existingParent.familyId)!;
+      const children = [...store.children.values()].filter((c) => c.familyId === family.familyId);
+      const child = children[0];
+      const devices = [...store.devices.values()].filter((d) => d.familyId === family.familyId);
+      const parentToken = await issueTokenFor({
+        userId: existingParent.userId,
+        familyId: family.familyId,
+        role: 'PARENT',
+        email: existingParent.email,
+      });
+      const childToken = child
+        ? await issueTokenFor({
+            userId: child.childId,
+            familyId: family.familyId,
+            role: 'CHILD',
+            childId: child.childId,
           })
         : '';
-      return { statusCode: 200, body: { token, userId: user.userId, familyId: user.familyId } };
+
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          seeded,
+          familyId: family.familyId,
+          familyName: family.familyName,
+          parentEmail: DEMO_PARENT_EMAIL,
+          parentPassword: DEMO_PARENT_PASSWORD,
+          parentToken,
+          childId: child?.childId,
+          childName: child?.name,
+          childToken,
+          signingPublicKeyPem: family.signingPublicKeyPem,
+          devices,
+        },
+      };
+    }
+
+    // Device enroll: allow unauthenticated code-based exchange OR authenticated parent enrollment
+    if (method === 'POST' && pathname === '/api/devices/enroll') {
+      const codeRaw = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+      if (codeRaw) {
+        const record = store.enrollTokens.get(codeRaw);
+        if (!record) {
+          return { statusCode: 404, headers: cors, body: { error: 'INVALID_ENROLL_CODE' } };
+        }
+        if (record.usedAt) {
+          return { statusCode: 409, headers: cors, body: { error: 'ENROLL_CODE_USED' } };
+        }
+        if (Date.parse(record.expiresAt) < Date.now()) {
+          return { statusCode: 410, headers: cors, body: { error: 'ENROLL_CODE_EXPIRED' } };
+        }
+        const family = store.families.get(record.familyId);
+        if (!family) {
+          return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
+        }
+        const platformCandidate = String(body.platform ?? record.platform ?? 'ANDROID').toUpperCase() as DeviceRecord['platform'];
+        const platform = VALID_PLATFORMS.has(platformCandidate) ? platformCandidate : 'ANDROID';
+        const device: DeviceRecord = {
+          deviceId: crypto.randomUUID(),
+          familyId: record.familyId,
+          childId: record.childId,
+          platform,
+          bindingMode: record.bindingMode,
+          osSubjectId: typeof body.osSubjectId === 'string' ? body.osSubjectId : record.osSubjectId,
+          displayName: String(body.displayName ?? record.displayName ?? `${platform} Device`).trim(),
+          publicKeyPem: typeof body.publicKeyPem === 'string' ? body.publicKeyPem : undefined,
+          createdAt: new Date().toISOString(),
+        };
+        record.usedAt = device.createdAt;
+        store.devices.set(device.deviceId, device);
+        if (pgStore) await pgStore.upsertDevice(device);
+        persist();
+
+        const deviceToken = await issueTokenFor({
+          userId: device.deviceId,
+          familyId: device.familyId,
+          role: 'CHILD',
+          childId: device.childId,
+          deviceId: device.deviceId,
+        });
+        const signed = buildSignedPolicy(device);
+        await broadcast(device.familyId, {
+          type: 'DEVICE_ENROLLED',
+          deviceId: device.deviceId,
+          childId: device.childId,
+          platform: device.platform,
+        });
+
+        return {
+          statusCode: 201,
+          headers: cors,
+          body: {
+            device,
+            deviceToken,
+            serverPublicKeyPem: family.signingPublicKeyPem,
+            snapshot: signed?.snapshot,
+            signature: signed?.signature,
+          },
+        };
+      }
     }
 
     // Authenticated endpoints below
-    const principal = await requireAuth(headersRaw);
+    const principal = await requireAuth(headersRaw, parsedUrl.searchParams.get('token'));
     if (!principal) {
-      return { statusCode: 401, body: { error: 'UNAUTHORIZED' } };
+      return { statusCode: 401, headers: cors, body: { error: 'UNAUTHORIZED' } };
+    }
+
+    // Parent live overview
+    if (method === 'GET' && pathname === '/api/families/overview') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const family = store.families.get(principal.familyId);
+      if (!family) return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
+      const children = [...store.children.values()].filter((c) => c.familyId === principal.familyId);
+      const timePools = [...store.timePools.values()].filter((p) => p.familyId === principal.familyId);
+      const devices = [...store.devices.values()].filter((d) => d.familyId === principal.familyId);
+      const quests = [...store.quests.values()].filter((q) => q.familyId === principal.familyId);
+      const submissions = [...store.submissions.values()].filter((s) => s.familyId === principal.familyId);
+      const rewardItems = [...store.rewardItems.values()].filter((i) => i.familyId === principal.familyId);
+      const exceptionRequests = [...store.exceptionRequests.values()].filter(
+        (e) => e.familyId === principal.familyId,
+      );
+      const geofenceZones = [...store.geofenceZones.values()].filter(
+        (z) => z.familyId === principal.familyId,
+      );
+      const locationPings = store.locationPings
+        .filter((p) => p.familyId === principal.familyId)
+        .slice(-50);
+      const tamperEvents = store.tamperEvents
+        .filter((t) => t.familyId === principal.familyId)
+        .slice(-50);
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          family: {
+            familyId: family.familyId,
+            familyName: family.familyName,
+            signingPublicKeyPem: family.signingPublicKeyPem,
+            createdAt: family.createdAt,
+          },
+          children,
+          timePools,
+          devices,
+          quests,
+          submissions,
+          pendingSubmissions: submissions.filter((s) => s.status === 'PENDING'),
+          rewardItems,
+          exceptionRequests,
+          pendingExceptions: exceptionRequests.filter((e) => e.status === 'PENDING'),
+          rules,
+          geofenceZones,
+          locationPings,
+          tamperEvents,
+        },
+      };
+    }
+
+    // Child-only RPG profile & active status (strictly NO parent data!)
+    if (method === 'GET' && pathname === '/api/child/me') {
+      const targetChildId =
+        principal.role === 'CHILD' && principal.childId
+          ? principal.childId
+          : parsedUrl.searchParams.get('childId') ?? '';
+      const child = store.children.get(targetChildId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== child.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const timePools = store.listTimePoolsForChild(principal.familyId, child.childId);
+      const sharedPool = timePools.find((p) => p.category === 'SHARED');
+      const remainingSharedMinutes = sharedPool ? remainingMinutesForPool(sharedPool) : 120;
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const quests = [...store.quests.values()].filter(
+        (q) => q.familyId === principal.familyId && q.childId === child.childId && q.active,
+      );
+      const submissions = [...store.submissions.values()].filter(
+        (s) => s.familyId === principal.familyId && s.childId === child.childId,
+      );
+      const rewardItems = [...store.rewardItems.values()].filter(
+        (i) => i.familyId === principal.familyId,
+      );
+      const exceptionRequests = [...store.exceptionRequests.values()].filter(
+        (e) => e.familyId === principal.familyId && e.childId === child.childId,
+      );
+
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          child,
+          timePools,
+          remainingSharedMinutes,
+          rules: {
+            browserMode: rules.browserMode,
+            blockedServices: rules.blockedServices,
+            allowedApps: rules.allowedApps,
+            lockedApps: rules.lockedApps,
+          },
+          quests,
+          submissions,
+          rewardItems,
+          exceptionRequests,
+        },
+      };
+    }
+
+    // Proof blob download (family scoped)
+    const proofParams = matchPath('/api/proofs/:storageKey', pathname);
+    if (method === 'GET' && proofParams) {
+      const meta = store.proofBlobs.get(proofParams.storageKey);
+      if (!meta || meta.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
+      }
+      const data = await storage.get(proofParams.storageKey);
+      if (!data) {
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
+      }
+      return {
+        statusCode: 200,
+        headers: { ...cors, 'content-type': meta.mime },
+        body: null,
+        rawBody: data,
+      };
+    }
+
+    // Rules & blocked services + browser mode + pool limits
+    if (method === 'POST' && pathname === '/api/rules/services') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      if (Array.isArray(body.blockedServices)) {
+        rules.blockedServices = body.blockedServices
+          .map((s) => String(s).trim().toLowerCase())
+          .filter(Boolean);
+      }
+      if (
+        body.browserMode === 'BLOCKLIST_PLUS_SERVICES' ||
+        body.browserMode === 'ALLOWLIST_ONLY'
+      ) {
+        rules.browserMode = body.browserMode as BrowserMode;
+      }
+      if (Array.isArray(body.allowlist)) {
+        rules.allowlist = body.allowlist.map((d) => String(d).trim().toLowerCase()).filter(Boolean);
+      }
+      if (Array.isArray(body.allowedApps)) {
+        rules.allowedApps = body.allowedApps.map((a) => String(a).trim()).filter(Boolean);
+      }
+      if (Array.isArray(body.lockedApps)) {
+        rules.lockedApps = body.lockedApps.map((a) => String(a).trim()).filter(Boolean);
+      }
+      rules.updatedAt = new Date().toISOString();
+
+      if (Array.isArray(body.poolLimits)) {
+        const familyChildren = [...store.children.values()].filter(
+          (c) => c.familyId === principal.familyId,
+        );
+        for (const rawLimit of body.poolLimits) {
+          const lim = asRecord(rawLimit);
+          const targetChildId =
+            typeof lim.childId === 'string' && lim.childId
+              ? lim.childId
+              : familyChildren[0]?.childId;
+          if (!targetChildId) continue;
+          const child = store.children.get(targetChildId);
+          if (!child || child.familyId !== principal.familyId) continue;
+          const category = String(lim.category ?? 'SHARED');
+          store.upsertTimePool({
+            familyId: principal.familyId,
+            childId: targetChildId,
+            category,
+            dailyLimitMinutes:
+              typeof lim.dailyLimitMinutes === 'number' ? lim.dailyLimitMinutes : undefined,
+            weekendLimitMinutes:
+              typeof lim.weekendLimitMinutes === 'number' ? lim.weekendLimitMinutes : undefined,
+            bonusMinutesToday:
+              typeof lim.bonusMinutesToday === 'number' ? lim.bonusMinutesToday : undefined,
+          });
+        }
+      }
+
+      persist();
+      const timePools = [...store.timePools.values()].filter(
+        (p) => p.familyId === principal.familyId,
+      );
+      await broadcast(principal.familyId, {
+        type: 'RULES_UPDATED',
+        rules,
+        timePools,
+      });
+      return { statusCode: 200, headers: cors, body: { rules, timePools } };
     }
 
     // Co-parent invite/creation
     if (method === 'POST' && pathname === '/api/families/co-parent') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const email = String(body.email ?? '').trim().toLowerCase();
       const password = String(body.password ?? '');
       if (!email || password.length < 6) {
-        return { statusCode: 400, body: { error: 'INVALID_INPUT' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_INPUT' } };
       }
       if (store.findUserByEmail(email)) {
-        return { statusCode: 409, body: { error: 'EMAIL_EXISTS' } };
+        return { statusCode: 409, headers: cors, body: { error: 'EMAIL_EXISTS' } };
       }
       const passwordHash = localAuth.hashPassword
         ? await localAuth.hashPassword(password)
@@ -226,16 +871,16 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         role: 'PARENT',
         pushToken: typeof body.pushToken === 'string' ? body.pushToken : undefined,
       });
-      const token = localAuth.issueToken
-        ? await localAuth.issueToken({
-            userId: user.userId,
-            familyId: principal.familyId,
-            role: 'PARENT',
-            email: user.email,
-          })
-        : '';
+      persist();
+      const token = await issueTokenFor({
+        userId: user.userId,
+        familyId: principal.familyId,
+        role: 'PARENT',
+        email: user.email,
+      });
       return {
         statusCode: 201,
+        headers: cors,
         body: { token, userId: user.userId, familyId: principal.familyId },
       };
     }
@@ -243,23 +888,23 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     // Create child
     if (method === 'POST' && pathname === '/api/families/children') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const name = String(body.name ?? '').trim();
       const age = Number(body.age);
       if (!name || !Number.isFinite(age) || age < 1 || age > 21) {
-        return { statusCode: 400, body: { error: 'INVALID_CHILD' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_CHILD' } };
       }
       const child = store.createChild({ familyId: principal.familyId, name, age });
-      const childToken = localAuth.issueToken
-        ? await localAuth.issueToken({
-            userId: child.childId,
-            familyId: principal.familyId,
-            role: 'CHILD',
-            childId: child.childId,
-          })
-        : '';
-      return { statusCode: 201, body: { ...child, childToken } };
+      if (pgStore) await pgStore.upsertChild(child);
+      persist();
+      const childToken = await issueTokenFor({
+        userId: child.childId,
+        familyId: principal.familyId,
+        role: 'CHILD',
+        childId: child.childId,
+      });
+      return { statusCode: 201, headers: cors, body: { ...child, childToken } };
     }
 
     // Get child profile
@@ -267,30 +912,30 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     if (method === 'GET' && childParams) {
       const child = store.children.get(childParams.childId);
       if (!child || child.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
       }
       if (principal.role === 'CHILD' && principal.childId !== child.childId) {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
-      return { statusCode: 200, body: child };
+      return { statusCode: 200, headers: cors, body: child };
     }
 
     // Create quest
     if (method === 'POST' && pathname === '/api/quests') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const childId = String(body.childId ?? '');
       const child = store.children.get(childId);
       if (!child || child.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'CHILD_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
       }
       const title = String(body.title ?? '').trim();
       const type = String(body.type ?? 'CHORE') as 'CHORE' | 'HOMEWORK' | 'READING' | 'EXERCISE' | 'HABIT';
       const xpReward = Number(body.xpReward ?? 0);
       const coinsReward = Number(body.coinsReward ?? 0);
       if (!title || xpReward < 0 || coinsReward < 0) {
-        return { statusCode: 400, body: { error: 'INVALID_QUEST' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_QUEST' } };
       }
       const quest = {
         questId: crypto.randomUUID(),
@@ -304,7 +949,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         createdAt: new Date().toISOString(),
       };
       store.quests.set(quest.questId, quest);
-      return { statusCode: 201, body: quest };
+      persist();
+      await broadcast(principal.familyId, { type: 'QUEST_CREATED', questId: quest.questId });
+      return { statusCode: 201, headers: cors, body: quest };
     }
 
     // List quests
@@ -314,7 +961,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           q.familyId === principal.familyId &&
           (principal.role !== 'CHILD' || q.childId === principal.childId),
       );
-      return { statusCode: 200, body: { quests } };
+      return { statusCode: 200, headers: cors, body: { quests } };
     }
 
     // Submit quest (child or parent)
@@ -322,10 +969,10 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     if (method === 'POST' && submitParams) {
       const quest = store.quests.get(submitParams.questId);
       if (!quest || quest.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'QUEST_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'QUEST_NOT_FOUND' } };
       }
       if (principal.role === 'CHILD' && principal.childId !== quest.childId) {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
 
       const submissionId = crypto.randomUUID();
@@ -362,6 +1009,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         submittedAt,
       };
       store.submissions.set(submissionId, submission);
+      persist();
 
       // Notify all parents in the family
       const parents = store.listParents(principal.familyId);
@@ -374,24 +1022,24 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           data: { questId: quest.questId, submissionId },
         });
       }
-      await bus.publish(`family:${principal.familyId}`, {
+      await broadcast(principal.familyId, {
         type: 'QUEST_SUBMITTED',
         questId: quest.questId,
         submissionId,
       });
 
-      return { statusCode: 201, body: submission };
+      return { statusCode: 201, headers: cors, body: submission };
     }
 
     // Atomic quest submission review (exactly one 200, concurrent second returns 409)
     const reviewParams = matchPath('/api/quests/:questId/submissions/:submissionId/review', pathname);
     if (method === 'POST' && reviewParams) {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const decisionRaw = String(body.decision ?? '').toUpperCase();
       if (decisionRaw !== 'APPROVE' && decisionRaw !== 'REJECT') {
-        return { statusCode: 400, body: { error: 'INVALID_DECISION' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_DECISION' } };
       }
 
       const result = store.reviewSubmissionAtomic({
@@ -407,20 +1055,26 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         if (result.code === 'CONFLICT') {
           return {
             statusCode: 409,
+            headers: cors,
             body: { error: 'ALREADY_REVIEWED', status: result.status },
           };
         }
-        return { statusCode: 404, body: { error: 'NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
       }
 
-      await bus.publish(`family:${principal.familyId}`, {
+      if (pgStore) await pgStore.upsertChild(result.child);
+      persist();
+      await broadcast(principal.familyId, {
         type: 'QUEST_REVIEWED',
         submissionId: result.submission.submissionId,
         status: result.submission.status,
+        childId: result.child.childId,
+        leveledUp: result.leveledUp,
       });
 
       return {
         statusCode: 200,
+        headers: cors,
         body: {
           submission: result.submission,
           child: result.child,
@@ -432,7 +1086,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     // Reward shop: create item
     if (method === 'POST' && pathname === '/api/shop/items') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const title = String(body.title ?? '').trim();
       const kind = String(body.kind ?? 'SYSTEM_BONUS_MINUTES') as
@@ -442,7 +1096,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       const costCoins = Number(body.costCoins);
       const dailyCapPerChild = Number(body.dailyCapPerChild ?? 1);
       if (!title || !Number.isFinite(costCoins) || costCoins <= 0) {
-        return { statusCode: 400, body: { error: 'INVALID_ITEM' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_ITEM' } };
       }
       const item = {
         id: crypto.randomUUID(),
@@ -454,7 +1108,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         minutesDelta: typeof body.minutesDelta === 'number' ? body.minutesDelta : undefined,
       };
       store.rewardItems.set(item.id, item);
-      return { statusCode: 201, body: item };
+      persist();
+      return { statusCode: 201, headers: cors, body: item };
     }
 
     // Reward shop: redeem item
@@ -470,13 +1125,23 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         itemId,
       });
       if (!result.ok) {
-        if (result.code === 'NOT_FOUND') return { statusCode: 404, body: { error: 'NOT_FOUND' } };
+        if (result.code === 'NOT_FOUND') {
+          return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
+        }
         return {
           statusCode: 400,
+          headers: cors,
           body: { error: result.code, remainingCoins: result.remainingCoins },
         };
       }
-      return { statusCode: 200, body: result };
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'REWARD_REDEEMED',
+        childId,
+        itemId,
+        status: result.status,
+      });
+      return { statusCode: 200, headers: cors, body: result };
     }
 
     // Location ping
@@ -487,12 +1152,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           : String(body.childId ?? '');
       const child = store.children.get(childId);
       if (!child || child.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'CHILD_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
       }
       const lat = Number(body.lat);
       const lng = Number(body.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-        return { statusCode: 400, body: { error: 'INVALID_COORDS' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_COORDS' } };
       }
       const ping = {
         pingId: crypto.randomUUID(),
@@ -504,55 +1169,111 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         recordedAt: typeof body.recordedAt === 'string' ? body.recordedAt : new Date().toISOString(),
       };
       store.locationPings.push(ping);
-      return { statusCode: 201, body: ping };
+      if (pgStore) await pgStore.insertLocationPing(ping);
+      persist();
+      await broadcast(principal.familyId, { type: 'LOCATION_PING', ping });
+      return { statusCode: 201, headers: cors, body: ping };
     }
 
     // GDPR export
     if (method === 'GET' && pathname === '/api/gdpr/export') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
-      return { statusCode: 200, body: store.exportFamilyData(principal.familyId) };
+      return { statusCode: 200, headers: cors, body: store.exportFamilyData(principal.familyId) };
     }
 
     // GDPR erase (right to be forgotten)
     if (method === 'DELETE' && pathname === '/api/gdpr/erase') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const keysToDelete = store.eraseFamilyData(principal.familyId);
       for (const key of keysToDelete) {
         await storage.delete(key);
       }
-      return { statusCode: 200, body: { ok: true, deletedBlobs: keysToDelete.length } };
+      if (pgStore) await pgStore.eraseFamily(principal.familyId);
+      persist();
+      return { statusCode: 200, headers: cors, body: { ok: true, deletedBlobs: keysToDelete.length } };
     }
 
-    // Device enroll
-    if (method === 'POST' && pathname === '/api/devices/enroll') {
+    // Generate 10-min enrollment code + QR payload (parent only)
+    if (method === 'POST' && pathname === '/api/devices/enroll-token') {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const childId = String(body.childId ?? '');
       const child = store.children.get(childId);
       if (!child || child.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'CHILD_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
       }
       const bindingMode = String(body.bindingMode ?? 'DEVICE_1_TO_1') as BindingMode;
-      if (!['DEVICE_1_TO_1', 'OS_USER_SID', 'OS_USER_UID'].includes(bindingMode)) {
-        return { statusCode: 400, body: { error: 'INVALID_BINDING_MODE' } };
+      if (!VALID_BINDING_MODES.has(bindingMode)) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_BINDING_MODE' } };
       }
-      const device = {
+      const platformCandidate = body.platform
+        ? (String(body.platform).toUpperCase() as DeviceRecord['platform'])
+        : undefined;
+      const now = Date.now();
+      const record: EnrollTokenRecord = {
+        code: generateEnrollCode(),
+        familyId: principal.familyId,
+        childId,
+        platform: platformCandidate && VALID_PLATFORMS.has(platformCandidate) ? platformCandidate : undefined,
+        bindingMode,
+        osSubjectId: typeof body.osSubjectId === 'string' ? body.osSubjectId : undefined,
+        displayName: typeof body.displayName === 'string' ? body.displayName.trim() : undefined,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 10 * 60_000).toISOString(),
+      };
+      store.enrollTokens.set(record.code, record);
+      persist();
+
+      const family = store.families.get(principal.familyId);
+      const qrPayload = JSON.stringify({
+        v: 1,
+        code: record.code,
+        familyId: record.familyId,
+        childId: record.childId,
+        serverPublicKeyPem: family?.signingPublicKeyPem,
+        expiresAt: record.expiresAt,
+      });
+
+      return {
+        statusCode: 201,
+        headers: cors,
+        body: {
+          code: record.code,
+          childId: record.childId,
+          bindingMode: record.bindingMode,
+          platform: record.platform,
+          displayName: record.displayName,
+          expiresAt: record.expiresAt,
+          qrPayload,
+        },
+      };
+    }
+
+    // Device enroll (direct parent enrollment - backward compatible)
+    if (method === 'POST' && pathname === '/api/devices/enroll') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const childId = String(body.childId ?? '');
+      const child = store.children.get(childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      const bindingMode = String(body.bindingMode ?? 'DEVICE_1_TO_1') as BindingMode;
+      if (!VALID_BINDING_MODES.has(bindingMode)) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_BINDING_MODE' } };
+      }
+      const platformCandidate = String(body.platform ?? 'LINUX').toUpperCase() as DeviceRecord['platform'];
+      const device: DeviceRecord = {
         deviceId: crypto.randomUUID(),
         familyId: principal.familyId,
         childId,
-        platform: (String(body.platform ?? 'LINUX').toUpperCase()) as
-          | 'ANDROID'
-          | 'IOS'
-          | 'WINDOWS'
-          | 'MACOS'
-          | 'LINUX'
-          | 'CHROMEOS'
-          | 'TV',
+        platform: VALID_PLATFORMS.has(platformCandidate) ? platformCandidate : 'LINUX',
         bindingMode,
         osSubjectId: typeof body.osSubjectId === 'string' ? body.osSubjectId : undefined,
         displayName: String(body.displayName ?? 'Device').trim(),
@@ -560,48 +1281,175 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         createdAt: new Date().toISOString(),
       };
       store.devices.set(device.deviceId, device);
-      return { statusCode: 201, body: device };
+      if (pgStore) await pgStore.upsertDevice(device);
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'DEVICE_ENROLLED',
+        deviceId: device.deviceId,
+        childId: device.childId,
+        platform: device.platform,
+      });
+      return { statusCode: 201, headers: cors, body: device };
     }
 
-    // Device sync (returns ES256-signed policy snapshot)
+    // Fetch fresh ES256-signed policy snapshot for device
+    const policyParams = matchPath('/api/devices/:id/policy', pathname);
+    if (method === 'GET' && policyParams) {
+      const device = store.devices.get(policyParams.id);
+      if (!device || device.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'DEVICE_NOT_FOUND' } };
+      }
+      const signed = buildSignedPolicy(device);
+      if (!signed) {
+        return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
+      }
+      return { statusCode: 200, headers: cors, body: signed };
+    }
+
+    // Device sync (reconciles offline usage deltas, tamper events & GPS ping; returns ES256-signed snapshot)
     const syncParams = matchPath('/api/devices/:id/sync', pathname);
     if (method === 'POST' && syncParams) {
       const device = store.devices.get(syncParams.id);
       if (!device || device.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'DEVICE_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'DEVICE_NOT_FOUND' } };
       }
       const family = store.families.get(principal.familyId);
-      if (!family) return { statusCode: 404, body: { error: 'FAMILY_NOT_FOUND' } };
+      if (!family) return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
 
-      device.lastSyncAt = new Date().toISOString();
-      const snapshot = {
-        schemaVersion: '1.0.0',
-        familyId: device.familyId,
+      const nowIso = new Date().toISOString();
+      const alerts: string[] = [];
+
+      // Reconcile offline usage deltas into shared/category pools
+      if (Array.isArray(body.usageDeltas)) {
+        for (const rawDelta of body.usageDeltas) {
+          const delta = asRecord(rawDelta);
+          const category = String(delta.category ?? 'SHARED').trim().toUpperCase();
+          const minutesDelta = Math.max(0, Math.round(Number(delta.minutesDelta ?? 0)));
+          if (minutesDelta <= 0) continue;
+          const entry = {
+            entryId: crypto.randomUUID(),
+            familyId: device.familyId,
+            childId: device.childId,
+            deviceId: device.deviceId,
+            category,
+            minutesDelta,
+            recordedAt: typeof delta.recordedAt === 'string' ? delta.recordedAt : nowIso,
+          };
+          store.usageLogs.push(entry);
+          if (pgStore) await pgStore.insertUsageLog(entry);
+
+          const pool = store.upsertTimePool({
+            familyId: device.familyId,
+            childId: device.childId,
+            category,
+          });
+          pool.usedMinutesToday += minutesDelta;
+          pool.updatedAt = nowIso;
+          if (remainingMinutesForPool(pool) === 0) {
+            alerts.push(`POOL_EXHAUSTED:${category}`);
+          }
+        }
+      }
+
+      // Ingest tamper events and alert parents
+      if (Array.isArray(body.tamperEvents)) {
+        for (const rawEv of body.tamperEvents) {
+          const ev = asRecord(rawEv);
+          const severityRaw = String(ev.severity ?? 'WARN').toUpperCase();
+          const severity = (
+            severityRaw === 'INFO' || severityRaw === 'CRITICAL' ? severityRaw : 'WARN'
+          ) as 'INFO' | 'WARN' | 'CRITICAL';
+          const tamper = {
+            eventId: crypto.randomUUID(),
+            familyId: device.familyId,
+            deviceId: device.deviceId,
+            eventType: String(ev.eventType ?? 'UNKNOWN_TAMPER'),
+            severity,
+            details: asRecord(ev.details),
+            recordedAt: typeof ev.recordedAt === 'string' ? ev.recordedAt : nowIso,
+          };
+          store.tamperEvents.push(tamper);
+          if (pgStore) await pgStore.insertTamperEvent(tamper);
+          alerts.push(`TAMPER:${tamper.eventType}`);
+
+          await broadcast(device.familyId, { type: 'TAMPER_EVENT', event: tamper });
+          if (severity !== 'INFO') {
+            for (const parent of store.listParents(device.familyId)) {
+              await push.sendPush({
+                targetToken: parent.pushToken ?? `parent-${parent.userId}`,
+                title: `AegisQuest Alert: ${tamper.eventType}`,
+                body: `Device ${device.displayName} reported ${severity} event.`,
+                data: { deviceId: device.deviceId, eventId: tamper.eventId },
+              });
+            }
+          }
+        }
+      }
+
+      // Optional live GPS ping
+      if (body.locationPing && typeof body.locationPing === 'object') {
+        const lp = asRecord(body.locationPing);
+        const lat = Number(lp.lat);
+        const lng = Number(lp.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          const ping = {
+            pingId: crypto.randomUUID(),
+            familyId: device.familyId,
+            childId: device.childId,
+            lat,
+            lng,
+            accuracyMeters: typeof lp.accuracyMeters === 'number' ? lp.accuracyMeters : undefined,
+            recordedAt: typeof lp.recordedAt === 'string' ? lp.recordedAt : nowIso,
+          };
+          store.locationPings.push(ping);
+          if (pgStore) await pgStore.insertLocationPing(ping);
+          await broadcast(device.familyId, { type: 'LOCATION_PING', ping });
+        }
+      }
+
+      device.lastSyncAt = nowIso;
+      if (pgStore) await pgStore.upsertDevice(device);
+      persist();
+
+      const signed = buildSignedPolicy(device)!;
+      await broadcast(device.familyId, {
+        type: 'DEVICE_SYNCED',
         deviceId: device.deviceId,
-        childId: device.childId,
-        bindingMode: device.bindingMode,
-        issuedAt: device.lastSyncAt,
+        alerts,
+      });
+
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          snapshot: signed.snapshot,
+          signature: signed.signature,
+          alerts,
+          timePools: signed.timePools,
+        },
       };
-      const signature = signCanonicalJson(snapshot, family.signingPrivateKeyPem);
-      return { statusCode: 200, body: { snapshot, signature } };
     }
 
     // Break-glass challenge signing (parent only)
     const bgParams = matchPath('/api/devices/:id/break-glass/sign', pathname);
     if (method === 'POST' && bgParams) {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const device = store.devices.get(bgParams.id);
       if (!device || device.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'DEVICE_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'DEVICE_NOT_FOUND' } };
       }
       const family = store.families.get(principal.familyId);
-      if (!family) return { statusCode: 404, body: { error: 'FAMILY_NOT_FOUND' } };
+      if (!family) return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
       const nonce = String(body.nonce ?? '').trim();
-      if (!nonce) return { statusCode: 400, body: { error: 'MISSING_NONCE' } };
+      if (!nonce) return { statusCode: 400, headers: cors, body: { error: 'MISSING_NONCE' } };
       const signature = signBreakGlassChallenge(device.deviceId, nonce, family.signingPrivateKeyPem);
-      return { statusCode: 200, body: { deviceId: device.deviceId, nonce, signature } };
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { deviceId: device.deviceId, nonce, signature },
+      };
     }
 
     // Exception request
@@ -612,12 +1460,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           : String(body.childId ?? '');
       const child = store.children.get(childId);
       if (!child || child.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'CHILD_NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
       }
       const reason = String(body.reason ?? '').trim();
       const requestedMinutes = Number(body.requestedMinutes ?? 15);
       if (!reason || !Number.isFinite(requestedMinutes) || requestedMinutes <= 0) {
-        return { statusCode: 400, body: { error: 'INVALID_REQUEST' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_REQUEST' } };
       }
       const exception = {
         exceptionId: crypto.randomUUID(),
@@ -630,35 +1478,95 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         createdAt: new Date().toISOString(),
       };
       store.exceptionRequests.set(exception.exceptionId, exception);
-      return { statusCode: 201, body: exception };
+      persist();
+      await broadcast(principal.familyId, { type: 'EXCEPTION_REQUESTED', exception });
+      return { statusCode: 201, headers: cors, body: exception };
     }
 
     // Exception review
     const excParams = matchPath('/api/exceptions/:id/review', pathname);
     if (method === 'POST' && excParams) {
       if (principal.role !== 'PARENT') {
-        return { statusCode: 403, body: { error: 'FORBIDDEN' } };
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
       const exc = store.exceptionRequests.get(excParams.id);
       if (!exc || exc.familyId !== principal.familyId) {
-        return { statusCode: 404, body: { error: 'NOT_FOUND' } };
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
       }
       if (exc.status !== 'PENDING') {
-        return { statusCode: 409, body: { error: 'ALREADY_REVIEWED' } };
+        return { statusCode: 409, headers: cors, body: { error: 'ALREADY_REVIEWED' } };
       }
       const decision = String(body.decision ?? '').toUpperCase();
       if (decision !== 'APPROVE' && decision !== 'REJECT') {
-        return { statusCode: 400, body: { error: 'INVALID_DECISION' } };
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_DECISION' } };
       }
       exc.status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       exc.reviewedAt = new Date().toISOString();
-      return { statusCode: 200, body: exc };
+      if (exc.status === 'APPROVED') {
+        const pool = store.upsertTimePool({
+          familyId: principal.familyId,
+          childId: exc.childId,
+          category: 'SHARED',
+        });
+        pool.bonusMinutesToday += Math.max(0, Math.round(exc.requestedMinutes));
+        pool.updatedAt = exc.reviewedAt;
+      }
+      persist();
+      await broadcast(principal.familyId, { type: 'EXCEPTION_REVIEWED', exception: exc });
+      return { statusCode: 200, headers: cors, body: exc };
     }
 
-    return { statusCode: 404, body: { error: 'ROUTE_NOT_FOUND' } };
+    return { statusCode: 404, headers: cors, body: { error: 'ROUTE_NOT_FOUND' } };
   }
 
   const httpServer = http.createServer(async (req, res) => {
+    const reqUrl = req.url ?? '/';
+    const headers = normalizeHeaders(req.headers);
+    const cors = buildCorsHeaders(headers['origin'], opts.corsOrigins);
+    const parsedUrl = new URL(reqUrl, 'http://localhost');
+
+    // Live Server-Sent Events stream
+    if ((req.method ?? 'GET').toUpperCase() === 'GET' && parsedUrl.pathname === '/api/realtime/stream') {
+      const principal = await requireAuth(headers, parsedUrl.searchParams.get('token'));
+      if (!principal) {
+        res.writeHead(401, { 'content-type': 'application/json', ...cors });
+        res.end(JSON.stringify({ error: 'UNAUTHORIZED' }));
+        return;
+      }
+
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        ...cors,
+      });
+      res.write(
+        `event: connected\ndata: ${JSON.stringify({ familyId: principal.familyId, role: principal.role })}\n\n`,
+      );
+      activeSseResponses.add(res);
+
+      const unsubscribe = bus.subscribe(`family:${principal.familyId}`, (event) => {
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        }
+      });
+
+      const keepAlive = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(': keep-alive\n\n');
+        }
+      }, 25_000);
+
+      const cleanup = () => {
+        clearInterval(keepAlive);
+        unsubscribe();
+        activeSseResponses.delete(res);
+      };
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      return;
+    }
+
     try {
       const chunks: Buffer[] = [];
       for await (const chunk of req) {
@@ -670,26 +1578,39 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         try {
           parsedBody = JSON.parse(rawText);
         } catch {
-          res.writeHead(400, { 'content-type': 'application/json' });
+          res.writeHead(400, { 'content-type': 'application/json', ...cors });
           res.end(JSON.stringify({ error: 'INVALID_JSON' }));
           return;
         }
       }
 
+      const clientIp =
+        headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+        req.socket.remoteAddress ||
+        '127.0.0.1';
+
       const result = await handleRequest(
         req.method ?? 'GET',
-        req.url ?? '/',
-        normalizeHeaders(req.headers),
+        reqUrl,
+        headers,
         parsedBody,
+        clientIp,
       );
+
+      if (result.rawBody) {
+        res.writeHead(result.statusCode, result.headers ?? {});
+        res.end(result.rawBody);
+        return;
+      }
+
       res.writeHead(result.statusCode, {
-        'content-type': 'application/json',
+        'content-type': result.statusCode === 204 ? 'text/plain' : 'application/json',
         ...(result.headers ?? {}),
       });
-      res.end(JSON.stringify(result.body));
+      res.end(result.statusCode === 204 ? '' : JSON.stringify(result.body));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'INTERNAL_ERROR';
-      res.writeHead(500, { 'content-type': 'application/json' });
+      res.writeHead(500, { 'content-type': 'application/json', ...cors });
       res.end(JSON.stringify({ error: msg }));
     }
   });
@@ -700,6 +1621,14 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       // No async plugin graph to boot; kept for Fastify compatibility.
     },
     async close() {
+      for (const res of activeSseResponses) {
+        try {
+          res.end();
+        } catch {
+          // ignore
+        }
+      }
+      activeSseResponses.clear();
       if (!httpServer.listening) return;
       await new Promise<void>((resolve, reject) => {
         httpServer.close((err) => (err ? reject(err) : resolve()));
@@ -721,10 +1650,17 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     async inject(req: InjectRequest): Promise<InjectResponse> {
       const headers = normalizeHeaders(req.headers);
       const result = await handleRequest(req.method, req.url, headers, req.payload);
-      const bodyStr = JSON.stringify(result.body);
+      const bodyStr = result.rawBody
+        ? result.rawBody.toString('base64')
+        : result.statusCode === 204
+          ? ''
+          : JSON.stringify(result.body);
       return {
         statusCode: result.statusCode,
-        headers: { 'content-type': 'application/json', ...(result.headers ?? {}) },
+        headers: {
+          'content-type': result.statusCode === 204 ? 'text/plain' : 'application/json',
+          ...(result.headers ?? {}),
+        },
         body: bodyStr,
         json<T = any>() {
           return JSON.parse(bodyStr) as T;

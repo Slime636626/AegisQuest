@@ -4,13 +4,16 @@
 
 ## Package Structure
 
-- `Package.swift` — Swift Package definition (`AegisQuestCore`, `ScreenTimeEnforcer`, `NetworkFilterExtension`).
+- `Package.swift` — Swift Package definition (`AegisQuestCore`, `AegisQuestUI`, `ScreenTimeEnforcer`, `NetworkFilterExtension`).
 - `Sources/AegisQuestCore/`
   - `Es256Verifier.swift` — CryptoKit P-256 (`ES256`) signature verification over canonical sorted-key JSON.
   - `OfflineBudgetLedger.swift` — Tamper-resistant `mach_continuous_time()` metering with SHA-256 sealed atomic persistence surviving device reboots without resetting limits or triggering false lockouts.
   - `GateEvaluator.swift` — Policy Gate AST evaluator (`AND`/`OR`/`NOT`, `TIME_WINDOW`, `GEOFENCE_ZONE` with hysteresis & `isMock` anti-tamper, `QUEST_COMPLETED`, `EDU_MINUTES_MET`) with hard-gate override precedence.
   - `DnsSniMatcher.swift` — Synchronized 15-service signature catalog & DoH blocklist for DNS/SNI filtering (no Root CA / no HTTPS MITM).
   - `ChallengeResponseBreakGlass.swift` — `deviceId||nonce||UNENROLL` ES256 challenge-response verifier with replay protection.
+  - `BackendSyncClient.swift` — `URLSession` client for device enrollment (`POST /api/devices/enroll`), ES256-signed policy fetching (`GET /api/devices/:id/policy`), offline ledger/tamper sync (`POST /api/devices/:id/sync`), and Break-Glass challenge verification.
+- `Sources/AegisQuestUI/`
+  - `AegisQuestStatusView.swift` — Nordic Carbon & Gold (`#141413` / `#20201E` / `#EAB308` / `#FACC15`) SwiftUI status dashboard showing shield state, remaining time, active quests, sync trigger, and Break-Glass nonce challenge.
 - `Sources/ScreenTimeEnforcer/`
   - `FamilyControlsManager.swift` — `AuthorizationCenter.shared.requestAuthorization(for: .child)` wrapper.
   - `ManagedSettingsEnforcer.swift` — `ManagedSettingsStore` shielding and baseline lockdown restrictions.
@@ -39,6 +42,18 @@
    - `allowAccountModification = false`
    - `forceAutomaticDateAndTime = true`
    - Encrypted DNS / NetworkExtension payload (`app.aegisquest.mdm.*`)
+
+### Building with Swift / Xcode (macOS)
+
+```bash
+cd agents/apple-swift
+# Build all Swift package library targets (AegisQuestCore, AegisQuestUI, ScreenTimeEnforcer, NetworkFilterExtension)
+swift build -c release
+
+# Or build via Xcode for an iOS device / Simulator archive
+xcodebuild -scheme AegisQuestCore -destination 'generic/platform=iOS' build
+xcodebuild -scheme AegisQuestUI -destination 'generic/platform=iOS' build
+```
 
 ## Running the MDM Profile Generator Tests (Linux / macOS)
 

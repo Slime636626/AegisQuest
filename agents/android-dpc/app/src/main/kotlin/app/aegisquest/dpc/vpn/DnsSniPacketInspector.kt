@@ -288,6 +288,120 @@ object DnsSniPacketInspector {
         }
     }
 
+    /**
+     * Builds a valid IPv4 + UDP DNS NXDOMAIN (RCODE=3) response packet by swapping
+     * source/destination IPs and ports from the original query packet.
+     */
+    fun buildDnsNxdomainResponse(queryPacket: ByteArray, length: Int): ByteArray? {
+        if (length < 20) return null
+        val version = (queryPacket[0].toInt() shr 4) and 0x0F
+        if (version != 4) return null
+        val ihl = (queryPacket[0].toInt() and 0x0F) * 4
+        if (length < ihl + 8 + 12) return null
+
+        val dnsOffset = ihl + 8
+        val dnsLen = length - dnsOffset
+        val txId0 = queryPacket[dnsOffset]
+        val txId1 = queryPacket[dnsOffset + 1]
+
+        // Locate end of the question section (QNAME + QTYPE(2) + QCLASS(2))
+        var qEnd = dnsOffset + 12
+        while (qEnd < length) {
+            val labelLen = queryPacket[qEnd].toInt() and 0xFF
+            if (labelLen == 0) {
+                qEnd += 1 // null terminator
+                break
+            }
+            if ((labelLen and 0xC0) != 0) {
+                qEnd += 2
+                break
+            }
+            qEnd += 1 + labelLen
+        }
+        val questionEnd = minOf(length, qEnd + 4)
+        val questionLen = (questionEnd - (dnsOffset + 12)).coerceAtLeast(0)
+
+        val responseDns = ByteArray(12 + questionLen)
+        responseDns[0] = txId0
+        responseDns[1] = txId1
+        // Flags: QR=1 (response), RD=1, RA=1, RCODE=3 (NXDOMAIN) => 0x8183
+        responseDns[2] = 0x81.toByte()
+        responseDns[3] = 0x83.toByte()
+        // QDCOUNT = 1, ANCOUNT = 0, NSCOUNT = 0, ARCOUNT = 0
+        responseDns[4] = 0x00
+        responseDns[5] = 0x01
+        if (questionLen > 0) {
+            System.arraycopy(queryPacket, dnsOffset + 12, responseDns, 12, questionLen)
+        }
+        return wrapUdpReplyIpv4(queryPacket, ihl, responseDns, responseDns.size)
+    }
+
+    /**
+     * Wraps a raw DNS (or other UDP) reply payload into a valid IPv4 + UDP packet
+     * addressed back to the original sender of [requestPacket].
+     */
+    fun wrapUdpReplyIpv4(
+        requestPacket: ByteArray,
+        requestIhl: Int,
+        payload: ByteArray,
+        payloadLength: Int = payload.size,
+    ): ByteArray? {
+        if (requestPacket.size < requestIhl + 8 || requestIhl < 20) return null
+        val ipHeaderLen = 20
+        val udpLen = 8 + payloadLength
+        val totalLen = ipHeaderLen + udpLen
+        val packet = ByteArray(totalLen)
+
+        // IPv4 Header
+        packet[0] = 0x45.toByte() // Version=4, IHL=5 (20 bytes)
+        packet[1] = 0x00
+        writeUint16(packet, 2, totalLen)
+        packet[4] = 0x00; packet[5] = 0x00 // Identification
+        packet[6] = 0x40; packet[7] = 0x00 // Flags: Don't Fragment
+        packet[8] = 64.toByte() // TTL
+        packet[9] = PROTOCOL_UDP.toByte()
+        // Swap src and dst IP addresses
+        System.arraycopy(requestPacket, 16, packet, 12, 4) // new src = old dst
+        System.arraycopy(requestPacket, 12, packet, 16, 4) // new dst = old src
+        val ipChecksum = computeChecksum(packet, 0, ipHeaderLen)
+        writeUint16(packet, 10, ipChecksum)
+
+        // UDP Header (swap src and dst ports)
+        val reqSrcPort = readUint16(requestPacket, requestIhl)
+        val reqDstPort = readUint16(requestPacket, requestIhl + 2)
+        writeUint16(packet, ipHeaderLen, reqDstPort) // new src port = old dst port
+        writeUint16(packet, ipHeaderLen + 2, reqSrcPort) // new dst port = old src port
+        writeUint16(packet, ipHeaderLen + 4, udpLen)
+        // Checksum = 0 (optional for UDP over IPv4)
+        packet[ipHeaderLen + 6] = 0x00
+        packet[ipHeaderLen + 7] = 0x00
+
+        System.arraycopy(payload, 0, packet, ipHeaderLen + 8, payloadLength)
+        return packet
+    }
+
+    internal fun computeChecksum(data: ByteArray, offset: Int, length: Int): Int {
+        var sum = 0L
+        var i = offset
+        val end = offset + length
+        while (i + 1 < end) {
+            sum += readUint16(data, i)
+            i += 2
+        }
+        if (i < end) {
+            sum += (data[i].toInt() and 0xFF) shl 8
+        }
+        while ((sum shr 16) != 0L) {
+            sum = (sum and 0xFFFF) + (sum shr 16)
+        }
+        return (sum.inv() and 0xFFFF).toInt()
+    }
+
     private fun readUint16(data: ByteArray, offset: Int): Int =
         ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
+
+    private fun writeUint16(data: ByteArray, offset: Int, value: Int) {
+        data[offset] = ((value shr 8) and 0xFF).toByte()
+        data[offset + 1] = (value and 0xFF).toByte()
+    }
 }

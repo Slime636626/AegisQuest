@@ -1,9 +1,13 @@
 import { t, ll, type Locale } from './lib/i18n';
 import { icons } from './components/icons';
 import { LocalAgentBridge } from './bridge/LocalAgentBridge';
+import { ChildApiClient } from './lib/child-api';
 import { createInitialChildState } from './data/child-state';
 import {
   type ChildLauncherState,
+  type ChildAppItem,
+  type QuestItem,
+  type RewardItem,
   type QuestType,
   xpPercent,
   getLockMessage,
@@ -20,13 +24,42 @@ function esc(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function asArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+}
+
+function readFileAsDataUrl(file: File): Promise<{ dataUrl: string; base64: string; mime: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? '');
+      const commaIdx = dataUrl.indexOf(',');
+      const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+      resolve({
+        dataUrl,
+        base64,
+        mime: file.type || 'image/jpeg',
+      });
+    };
+    reader.onerror = () => reject(new Error('FILE_READ_ERROR'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function mountChildLauncher(root: HTMLElement): void {
   const bridge = new LocalAgentBridge();
+  const api = new ChildApiClient();
   let state: ChildLauncherState = {
     ...createInitialChildState(),
     agentTransport: bridge.detectTransport(),
   };
   let toastTimer: number | undefined;
+  let isLive = false;
+  let sseConnected = false;
+  let agentConnected = false;
+  let stopSse: (() => void) | null = null;
+  let pairModalOpen = false;
+  let pairError: string | null = null;
 
   const showToast = (msg: string): void => {
     state = { ...state, toast: msg };
@@ -36,6 +69,148 @@ export function mountChildLauncher(root: HTMLElement): void {
       state = { ...state, toast: null };
       render();
     }, 2600);
+  };
+
+  const disconnectSse = (): void => {
+    if (stopSse) {
+      stopSse();
+      stopSse = null;
+    }
+    sseConnected = false;
+  };
+
+  const refreshMe = async (silent = false): Promise<void> => {
+    if (!api.getChildToken()) return;
+    const res = await api.getMe();
+    if (!res.ok || !res.data) {
+      if (res.offline) {
+        isLive = false;
+        if (!silent) showToast(ll(state.locale, 'offlinePreview'));
+      } else if (res.status === 401) {
+        api.setChildToken(null);
+        disconnectSse();
+        isLive = false;
+      }
+      render();
+      return;
+    }
+
+    isLive = true;
+    const data = res.data;
+    const profile = (data.child && typeof data.child === 'object' ? data.child : data) as Record<string, unknown>;
+    const rawApps = asArray(data.apps);
+    const nextApps: ChildAppItem[] =
+      rawApps.length > 0
+        ? rawApps.map((a, idx) => ({
+            id: String(a.id ?? `app-${idx}`),
+            name: String(a.name ?? 'App'),
+            category: String(a.category ?? 'General'),
+            locked: Boolean(a.locked),
+            lockReason:
+              a.lockReason === 'lockedBedtime' || a.lockReason === 'lockedSchool' || a.lockReason === 'lockedBudget'
+                ? a.lockReason
+                : a.locked
+                  ? 'lockedBudget'
+                  : undefined,
+          }))
+        : state.apps;
+
+    const rawQuests = asArray(data.quests);
+    const nextQuests: QuestItem[] =
+      rawQuests.length > 0
+        ? rawQuests.map((q, idx) => {
+            const qt = String(q.type ?? 'DAILY').toUpperCase();
+            const type: QuestType =
+              qt === 'PHOTO_PROOF' || qt === 'CHORE'
+                ? 'PHOTO_PROOF'
+                : qt === 'EDUCATION' || qt === 'HOMEWORK' || qt === 'READING'
+                  ? 'EDUCATION'
+                  : 'DAILY';
+            const st = String(q.status ?? 'available').toLowerCase();
+            const status: QuestItem['status'] =
+              st === 'pending' ? 'pending' : st === 'completed' || st === 'approved' ? 'completed' : 'available';
+            return {
+              id: String(q.questId ?? q.id ?? `q-${idx}`),
+              title: String(q.title ?? 'Quest'),
+              type,
+              rewardCoins: Number(q.coinsReward ?? q.rewardCoins ?? 30),
+              rewardXp: Number(q.xpReward ?? q.rewardXp ?? 60),
+              rewardMinutes: Number(q.minutesReward ?? q.rewardMinutes ?? 15),
+              status,
+              photoAttached: Boolean(q.photoAttached || status === 'pending'),
+              progressPercent: status === 'available' ? Number(q.progressPercent ?? 0) : 100,
+            };
+          })
+        : state.quests;
+
+    const rawRewards = asArray(data.rewards ?? data.shopItems);
+    const nextRewards: RewardItem[] =
+      rawRewards.length > 0
+        ? rawRewards.map((r, idx) => ({
+            id: String(r.id ?? `rw-${idx}`),
+            title: String(r.title ?? 'Reward'),
+            costCoins: Number(r.costCoins ?? 50),
+            kind: String(r.kind ?? '').toUpperCase() === 'REAL_WORLD' || r.kind === 'real_world' ? 'real_world' : 'instant',
+            dailyCap: Number(r.dailyCapPerChild ?? r.dailyCap ?? 1),
+            claimedToday: Number(r.claimedToday ?? 0),
+            pendingApproval: Boolean(r.pendingApproval),
+            bonusMinutes: typeof r.minutesDelta === 'number' ? r.minutesDelta : typeof r.bonusMinutes === 'number' ? r.bonusMinutes : undefined,
+          }))
+        : state.rewards;
+
+    state = {
+      ...state,
+      heroName: String(profile.name ?? state.heroName),
+      level: Number(profile.level ?? state.level),
+      xp: Number(profile.xp ?? state.xp),
+      xpToNextLevel: Number(profile.xpToNextLevel ?? state.xpToNextLevel),
+      streakDays: Number(profile.streakDays ?? state.streakDays),
+      coins: Number(profile.coins ?? state.coins),
+      sharedRemainingMinutes: Number(
+        data.sharedRemainingMinutes ?? profile.sharedRemainingMinutes ?? state.sharedRemainingMinutes,
+      ),
+      sharedLimitMinutes: Number(
+        data.sharedLimitMinutes ?? profile.sharedLimitMinutes ?? state.sharedLimitMinutes,
+      ),
+      deviceRemainingMinutes: Number(
+        data.deviceRemainingMinutes ?? profile.deviceRemainingMinutes ?? state.deviceRemainingMinutes,
+      ),
+      deviceLimitMinutes: Number(
+        data.deviceLimitMinutes ?? profile.deviceLimitMinutes ?? state.deviceLimitMinutes,
+      ),
+      apps: nextApps,
+      quests: nextQuests,
+      rewards: nextRewards,
+    };
+    render();
+  };
+
+  const connectRealtime = (): void => {
+    disconnectSse();
+    if (!api.getChildToken()) return;
+    stopSse = api.subscribeRealtime(
+      () => {
+        void refreshMe(true);
+      },
+      (connected) => {
+        sseConnected = connected;
+        render();
+      },
+    );
+  };
+
+  const checkBridgeStatus = async (): Promise<void> => {
+    try {
+      const status = await bridge.getStatus();
+      agentConnected = status.connected;
+      state = {
+        ...state,
+        agentTransport: status.transport,
+      };
+    } catch {
+      agentConnected = false;
+    }
+    render();
   };
 
   const renderApps = (): string => {
@@ -113,6 +288,12 @@ export function mountChildLauncher(root: HTMLElement): void {
 
                 <h3 style="margin:2px 0;font-size:16px">${esc(q.title)}</h3>
 
+                ${
+                  q.photoPreviewUrl
+                    ? `<img src="${esc(q.photoPreviewUrl)}" alt="${esc(ll(L, 'photoAttached'))}" style="width:100%;max-height:140px;object-fit:cover;border-radius:10px;border:1px solid var(--border)" />`
+                    : ''
+                }
+
                 <div class="bar-box" style="padding:8px 10px">
                   <div class="bar-label">
                     <span>Progress</span>
@@ -127,9 +308,21 @@ export function mountChildLauncher(root: HTMLElement): void {
                   <span class="tabular" style="font-size:12px;color:var(--online);font-weight:600">+${q.rewardMinutes} min</span>
                   ${
                     q.status === 'available'
-                      ? `<button class="btn btn-gold" data-action="submit-quest" data-id="${esc(q.id)}">
-                           ${icons.camera(15)} ${esc(t(L, 'child.submitProof'))}
-                         </button>`
+                      ? `<div class="row-wrap">
+                           <label class="btn" style="position:relative;overflow:hidden">
+                             ${icons.camera(15)} ${esc(ll(L, 'choosePhoto'))}
+                             <input
+                               type="file"
+                               accept="image/*"
+                               capture="environment"
+                               data-photo-quest-id="${esc(q.id)}"
+                               style="position:absolute;inset:0;opacity:0;cursor:pointer"
+                             />
+                           </label>
+                           <button class="btn btn-gold" data-action="submit-quest" data-id="${esc(q.id)}">
+                             ${icons.check(15)} ${esc(t(L, 'child.submitProof'))}
+                           </button>
+                         </div>`
                       : `<span style="font-size:12px;color:var(--text-muted)">${icons.check(13)} ${esc(ll(L, 'photoAttached'))}</span>`
                   }
                 </div>
@@ -188,8 +381,9 @@ export function mountChildLauncher(root: HTMLElement): void {
   const render = (): void => {
     const L = state.locale;
     const xpPct = xpPercent(state);
-    const sharedPct = Math.min(100, Math.round((state.sharedRemainingMinutes / state.sharedLimitMinutes) * 100));
-    const devicePct = Math.min(100, Math.round((state.deviceRemainingMinutes / state.deviceLimitMinutes) * 100));
+    const sharedPct = Math.min(100, Math.round((state.sharedRemainingMinutes / Math.max(1, state.sharedLimitMinutes)) * 100));
+    const devicePct = Math.min(100, Math.round((state.deviceRemainingMinutes / Math.max(1, state.deviceLimitMinutes)) * 100));
+    const hasToken = Boolean(api.getChildToken());
 
     const content =
       state.activeTab === 'apps'
@@ -210,12 +404,25 @@ export function mountChildLauncher(root: HTMLElement): void {
                   <span class="stat-pill stat-xp tabular">${icons.sparkles(13)} ${esc(t(L, 'child.level', { level: state.level }))}</span>
                   <span class="stat-pill stat-streak tabular">${icons.flame(13)} ${esc(t(L, 'child.streak', { days: state.streakDays }))}</span>
                   <span class="stat-pill stat-coins tabular">${icons.coin(13)} ${state.coins} ${esc(t(L, 'child.coins'))}</span>
-                  <span class="stat-pill stat-online">IPC: ${esc(state.agentTransport)}</span>
+                  <span class="stat-pill ${agentConnected ? 'stat-online' : ''}" style="${agentConnected ? '' : 'color:var(--text-muted)'}">
+                    IPC: ${esc(state.agentTransport)} (${agentConnected ? esc(ll(L, 'agentOnline')) : esc(ll(L, 'agentOffline'))})
+                  </span>
+                  <span class="stat-pill" style="color:${isLive ? 'var(--online)' : 'var(--gold)'}">
+                    ${isLive ? esc(ll(L, 'liveConnected')) : esc(ll(L, 'offlinePreview'))}${sseConnected ? ' · SSE' : ''}
+                  </span>
                 </div>
               </div>
             </div>
 
             <div class="row-wrap">
+              ${
+                hasToken
+                  ? `<button class="btn" data-action="disconnect-child">${esc(ll(L, 'disconnect'))}</button>`
+                  : `
+                    <button class="btn btn-victory" data-action="demo-connect">${esc(ll(L, 'demoConnect'))}</button>
+                    <button class="btn" data-action="open-pair">${esc(ll(L, 'pairDevice'))}</button>
+                  `
+              }
               <button class="btn btn-gold" data-action="open-ask" data-app="General">
                 ${icons.message(15)} ${esc(ll(L, 'askParent'))}
               </button>
@@ -272,6 +479,22 @@ export function mountChildLauncher(root: HTMLElement): void {
       </div>
 
       ${
+        pairModalOpen
+          ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
+               <div class="modal">
+                 <h2 style="margin:0;font-size:18px">${esc(ll(L, 'pairTitle'))}</h2>
+                 <input id="pair-token-input" class="input" placeholder="${esc(ll(L, 'pairPlaceholder'))}" />
+                 ${pairError ? `<div class="lock-reason">${esc(pairError)}</div>` : ''}
+                 <div class="row-wrap" style="justify-content:flex-end">
+                   <button class="btn" data-action="close-pair">${esc(t(L, 'common.cancel'))}</button>
+                   <button class="btn btn-gold" data-action="save-pair">${esc(ll(L, 'saveToken'))}</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
+
+      ${
         state.askModalOpen
           ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
                <div class="modal">
@@ -293,6 +516,41 @@ export function mountChildLauncher(root: HTMLElement): void {
   };
 
   const bindEvents = (): void => {
+    root.querySelectorAll<HTMLInputElement>('[data-photo-quest-id]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const questId = input.dataset.photoQuestId ?? '';
+        const file = input.files?.[0];
+        if (!file || !questId) return;
+        void (async () => {
+          try {
+            const { dataUrl, base64, mime } = await readFileAsDataUrl(file);
+            state = {
+              ...state,
+              quests: state.quests.map((q) =>
+                q.id === questId
+                  ? { ...q, status: 'pending', photoAttached: true, photoPreviewUrl: dataUrl, progressPercent: 100 }
+                  : q,
+              ),
+            };
+            if (api.getChildToken()) {
+              const res = await api.submitQuest(questId, {
+                note: file.name,
+                proofBase64: base64,
+                proofMime: mime,
+              });
+              if (!res.ok && res.offline) {
+                showToast(ll(state.locale, 'offlinePreview'));
+                return;
+              }
+            }
+            showToast(ll(state.locale, 'pendingApproval'));
+          } catch {
+            showToast('Could not read photo');
+          }
+        })();
+      });
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
@@ -305,6 +563,40 @@ export function mountChildLauncher(root: HTMLElement): void {
         } else if (action === 'filter-quest') {
           state = { ...state, questFilter: btn.dataset.filter as ChildLauncherState['questFilter'] };
           render();
+        } else if (action === 'demo-connect') {
+          void (async () => {
+            const res = await api.connectDemoChild();
+            if (!res.ok) {
+              showToast(res.offline ? ll(state.locale, 'offlinePreview') : (res.error ?? 'CONNECT_FAILED'));
+              return;
+            }
+            connectRealtime();
+            await refreshMe(true);
+            showToast(ll(state.locale, 'liveConnected'));
+          })();
+        } else if (action === 'open-pair') {
+          pairError = null;
+          pairModalOpen = true;
+          render();
+        } else if (action === 'close-pair') {
+          pairModalOpen = false;
+          render();
+        } else if (action === 'save-pair') {
+          const val = root.querySelector<HTMLInputElement>('#pair-token-input')?.value.trim() ?? '';
+          if (!val) {
+            pairError = 'Token required';
+            render();
+            return;
+          }
+          api.setChildToken(val);
+          pairModalOpen = false;
+          connectRealtime();
+          void refreshMe(false);
+        } else if (action === 'disconnect-child') {
+          api.setChildToken(null);
+          disconnectSse();
+          isLive = false;
+          showToast(ll(state.locale, 'offlinePreview'));
         } else if (action === 'launch-app') {
           const appId = btn.dataset.app ?? '';
           const appName = btn.dataset.name ?? appId;
@@ -315,12 +607,20 @@ export function mountChildLauncher(root: HTMLElement): void {
           const id = btn.dataset.id ?? '';
           state = { ...state, quests: submitQuestProof(state.quests, id) };
           showToast(ll(state.locale, 'pendingApproval'));
+          if (api.getChildToken()) {
+            void api.submitQuest(id, { note: 'Completed quest' });
+          }
         } else if (action === 'redeem') {
           const id = btn.dataset.id ?? '';
           const res = redeemReward(state, id);
           if (res.ok) {
             state = res.state;
             showToast(ll(state.locale, 'redeemed'));
+            if (api.getChildToken()) {
+              void api.redeemReward(id).then((apiRes) => {
+                if (apiRes.ok) void refreshMe(true);
+              });
+            }
           } else {
             showToast(res.reason ?? 'Cannot redeem');
           }
@@ -332,17 +632,27 @@ export function mountChildLauncher(root: HTMLElement): void {
           render();
         } else if (action === 'send-ask') {
           const ta = root.querySelector<HTMLTextAreaElement>('#ask-input');
+          const reason = (ta?.value ?? '').trim() || 'Requesting extra time';
+          const appName = state.askTargetApp;
           state = {
             ...state,
             askModalOpen: false,
-            askMessage: ta?.value ?? '',
+            askMessage: reason,
             askSentCount: state.askSentCount + 1,
           };
           showToast(ll(state.locale, 'pendingApproval'));
+          if (api.getChildToken()) {
+            void api.requestException(appName, 15, reason);
+          }
         }
       });
     });
   };
 
   render();
+  void checkBridgeStatus();
+  if (api.getChildToken()) {
+    connectRealtime();
+    void refreshMe(true);
+  }
 }

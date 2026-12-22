@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .library(name: "AegisQuestCore", targets: ["AegisQuestCore"]),
+        .library(name: "AegisQuestUI", targets: ["AegisQuestUI"]),
         .library(name: "ScreenTimeEnforcer", targets: ["ScreenTimeEnforcer"]),
         .library(name: "NetworkFilterExtension", targets: ["NetworkFilterExtension"]),
     ],
@@ -16,6 +17,11 @@ let package = Package(
         .target(
             name: "AegisQuestCore",
             path: "Sources/AegisQuestCore"
+        ),
+        .target(
+            name: "AegisQuestUI",
+            dependencies: ["AegisQuestCore"],
+            path: "Sources/AegisQuestUI"
         ),
         .target(
             name: "ScreenTimeEnforcer",

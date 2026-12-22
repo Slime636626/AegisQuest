@@ -26,13 +26,23 @@ class DpcPolicyEnforcerTest {
             UserManager.DISALLOW_CONFIG_VPN,
             UserManager.DISALLOW_CONFIG_PRIVATE_DNS,
             UserManager.DISALLOW_CONFIG_DATE_TIME,
+            UserManager.DISALLOW_APPS_CONTROL,
         )
         assertTrue(spec.userRestrictions.containsAll(expectedRestrictions))
         assertTrue(spec.uninstallBlockedPackages.contains("app.aegisquest.dpc"))
         assertTrue(spec.uninstallBlockedPackages.contains("app.aegisquest.launcher"))
         assertEquals("app.aegisquest.dpc", spec.alwaysOnVpnPackage)
         assertTrue(spec.alwaysOnVpnLockdown)
+        assertTrue(spec.autoTimeRequired)
         assertEquals("app.aegisquest.launcher", spec.persistentHomePackage)
+
+        val prod = DpcHardeningSpec.PRODUCTION_HARDENED
+        assertTrue(prod.effectiveRestrictions().contains(UserManager.DISALLOW_DEBUGGING_FEATURES))
+
+        val emuTest = DpcHardeningSpec.forEmulatorTest()
+        assertFalse(emuTest.effectiveRestrictions().contains(UserManager.DISALLOW_DEBUGGING_FEATURES))
+        assertTrue(emuTest.effectiveRestrictions().contains(UserManager.DISALLOW_APPS_CONTROL))
+        assertTrue(emuTest.effectiveRestrictions().contains(UserManager.DISALLOW_CONFIG_DATE_TIME))
     }
 
     @Test

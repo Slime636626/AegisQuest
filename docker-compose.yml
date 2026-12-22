@@ -30,20 +30,22 @@ services:
       retries: 5
 
   backend:
-    image: node:22-alpine
-    working_dir: /app
-    command: sh -c "node apps/backend/dist/main.js"
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
     restart: unless-stopped
     environment:
       PORT: "4000"
       DATABASE_URL: postgres://${POSTGRES_USER:-aegisquest}:${POSTGRES_PASSWORD:-aegisquest_dev}@postgres:5432/${POSTGRES_DB:-aegisquest}
       REDIS_URL: redis://redis:6379
+      AEGIS_DATA_FILE: /app/data/aegis-store.json
+      AEGIS_STORAGE_DIR: /app/data/blobs
       AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-change-me-in-production}
+      AEGIS_PUSH_WEBHOOK_URL: ${AEGIS_PUSH_WEBHOOK_URL:-}
     ports:
       - "4000:4000"
     volumes:
-      - .:/app
-      - backend_blobs:/app/data/blobs
+      - backend_data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,33 +53,43 @@ services:
         condition: service_healthy
 
   parent-app:
-    image: node:22-alpine
-    working_dir: /app/apps/parent-app
-    command: sh -c "npm run preview -- --host 0.0.0.0 --port 5173"
+    build:
+      context: .
+      dockerfile: apps/parent-app/Dockerfile
     restart: unless-stopped
     environment:
-      VITE_API_URL: http://backend:4000
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
     ports:
       - "5173:5173"
-    volumes:
-      - .:/app
+    depends_on:
+      - backend
+
+  child-launcher:
+    build:
+      context: .
+      dockerfile: apps/child-launcher/Dockerfile
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    ports:
+      - "5174:5174"
     depends_on:
       - backend
 
   network-dns:
-    image: node:22-alpine
-    working_dir: /app
-    command: sh -c "node agents/network-dns/dist/main.js"
+    build:
+      context: .
+      dockerfile: agents/network-dns/Dockerfile
     restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:4000
     ports:
       - "5353:5353/udp"
       - "5353:5353/tcp"
-    volumes:
-      - .:/app
     depends_on:
       - backend
 
 volumes:
   postgres_data:
   redis_data:
-  backend_blobs:
+  backend_data:

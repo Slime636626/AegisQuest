@@ -20,7 +20,20 @@ data class DpcHardeningSpec(
     val alwaysOnVpnLockdown: Boolean = true,
     val persistentHomePackage: String = LAUNCHER_PACKAGE_NAME,
     val suspendedPackages: Set<String> = emptySet(),
+    val autoTimeRequired: Boolean = true,
+    val keepAdbForTest: Boolean = false,
 ) {
+    /**
+     * Effective restriction set: when keepAdbForTest is true, DISALLOW_DEBUGGING_FEATURES
+     * is omitted so automated emulator harnesses remain connected.
+     */
+    fun effectiveRestrictions(): Set<String> =
+        if (keepAdbForTest) {
+            userRestrictions - UserManager.DISALLOW_DEBUGGING_FEATURES
+        } else {
+            userRestrictions
+        }
+
     companion object {
         const val DPC_PACKAGE_NAME = "app.aegisquest.dpc"
         const val LAUNCHER_PACKAGE_NAME = "app.aegisquest.launcher"
@@ -37,7 +50,16 @@ data class DpcHardeningSpec(
             UserManager.DISALLOW_CONFIG_VPN,
             UserManager.DISALLOW_CONFIG_PRIVATE_DNS,
             UserManager.DISALLOW_CONFIG_DATE_TIME,
+            UserManager.DISALLOW_APPS_CONTROL,
         )
+
+        val PRODUCTION_HARDENED: DpcHardeningSpec = DpcHardeningSpec(keepAdbForTest = false)
+
+        fun forEmulatorTest(suspendedPackages: Set<String> = emptySet()): DpcHardeningSpec =
+            DpcHardeningSpec(
+                suspendedPackages = suspendedPackages,
+                keepAdbForTest = true,
+            )
     }
 }
 
@@ -46,6 +68,7 @@ data class DpcEnforcementReport(
     val appliedRestrictions: Set<String>,
     val uninstallBlocked: Set<String>,
     val alwaysOnVpnSet: Boolean,
+    val autoTimeRequiredSet: Boolean,
     val persistentHomeSet: Boolean,
     val suspendedCount: Int,
 )
@@ -54,7 +77,8 @@ data class DpcEnforcementReport(
  * Applies Device Owner protections via Android DevicePolicyManager:
  * - Uninstall block for DPC and companion launcher
  * - Full DISALLOW_* restriction matrix (unknown sources, safe boot, factory reset,
- *   debugging, VPN config, private DNS, date/time, multi-user, managed profile, installs)
+ *   debugging, VPN config, private DNS, date/time, multi-user, managed profile, installs, apps control)
+ * - Automatic network time enforcement (setAutoTimeRequired)
  * - Always-on VPN with lockdownEnabled = true
  * - Package suspension (app freezing)
  * - Persistent HOME activity targeting app.aegisquest.launcher
@@ -68,13 +92,22 @@ class DpcPolicyEnforcer(
     fun isDeviceOwner(): Boolean =
         runCatching { dpm.isDeviceOwnerApp(context.packageName) }.getOrDefault(false)
 
-    fun applyFullHardening(spec: DpcHardeningSpec = DpcHardeningSpec()): DpcEnforcementReport {
+    fun activeRestrictionCount(): Int {
+        if (!isDeviceOwner()) return 0
+        return runCatching {
+            val bundle = dpm.getUserRestrictions(adminComponent)
+            bundle.keySet().count { bundle.getBoolean(it, false) }
+        }.getOrDefault(0)
+    }
+
+    fun applyFullHardening(spec: DpcHardeningSpec = DpcHardeningSpec.PRODUCTION_HARDENED): DpcEnforcementReport {
         if (!isDeviceOwner()) {
             return DpcEnforcementReport(
                 isDeviceOwner = false,
                 appliedRestrictions = emptySet(),
                 uninstallBlocked = emptySet(),
                 alwaysOnVpnSet = false,
+                autoTimeRequiredSet = false,
                 persistentHomeSet = false,
                 suspendedCount = 0,
             )
@@ -89,11 +122,26 @@ class DpcPolicyEnforcer(
         }
 
         val appliedRestrictions = mutableSetOf<String>()
-        for (restriction in spec.userRestrictions) {
+        for (restriction in spec.effectiveRestrictions()) {
             runCatching {
                 dpm.addUserRestriction(adminComponent, restriction)
                 appliedRestrictions.add(restriction)
             }
+        }
+
+        // Explicitly clear DISALLOW_DEBUGGING_FEATURES only when keepAdbForTest is true
+        if (spec.keepAdbForTest) {
+            runCatching { dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_DEBUGGING_FEATURES) }
+        }
+
+        @Suppress("DEPRECATION")
+        val autoTimeSet = if (spec.autoTimeRequired) {
+            runCatching {
+                dpm.setAutoTimeRequired(adminComponent, true)
+                true
+            }.getOrDefault(false)
+        } else {
+            false
         }
 
         val vpnSet = runCatching {
@@ -118,6 +166,7 @@ class DpcPolicyEnforcer(
             appliedRestrictions = appliedRestrictions,
             uninstallBlocked = blockedPackages,
             alwaysOnVpnSet = vpnSet,
+            autoTimeRequiredSet = autoTimeSet,
             persistentHomeSet = homeSet,
             suspendedCount = suspendedCount,
         )
@@ -146,7 +195,7 @@ class DpcPolicyEnforcer(
         }.getOrDefault(false)
     }
 
-    fun releaseForBreakGlassUnenroll(spec: DpcHardeningSpec = DpcHardeningSpec()): Boolean {
+    fun releaseForBreakGlassUnenroll(spec: DpcHardeningSpec = DpcHardeningSpec.PRODUCTION_HARDENED): Boolean {
         if (!isDeviceOwner()) return false
         return runCatching {
             for (pkg in spec.uninstallBlockedPackages) {
@@ -155,6 +204,8 @@ class DpcPolicyEnforcer(
             for (restriction in spec.userRestrictions) {
                 runCatching { dpm.clearUserRestriction(adminComponent, restriction) }
             }
+            @Suppress("DEPRECATION")
+            runCatching { dpm.setAutoTimeRequired(adminComponent, false) }
             runCatching { dpm.setAlwaysOnVpnPackage(adminComponent, null, false) }
             runCatching { dpm.clearPackagePersistentPreferredActivities(adminComponent, context.packageName) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

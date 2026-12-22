@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   applyQuestReward,
   generateEs256KeyPair,
@@ -140,6 +142,74 @@ export interface ProofBlobRecord {
   createdAt: string;
 }
 
+export type BrowserMode = 'BLOCKLIST_PLUS_SERVICES' | 'ALLOWLIST_ONLY';
+
+export interface FamilyRulesRecord {
+  familyId: string;
+  blockedServices: string[];
+  browserMode: BrowserMode;
+  allowlist: string[];
+  allowedApps: string[];
+  lockedApps: string[];
+  updatedAt: string;
+}
+
+export interface TimePoolRecord {
+  poolId: string;
+  familyId: string;
+  childId: string;
+  category: string;
+  dailyLimitMinutes: number;
+  weekendLimitMinutes: number;
+  bonusMinutesToday: number;
+  usedMinutesToday: number;
+  updatedAt: string;
+}
+
+export interface GeofenceZoneRecord {
+  zoneId: string;
+  familyId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  createdAt: string;
+}
+
+export interface EnrollTokenRecord {
+  code: string;
+  familyId: string;
+  childId: string;
+  platform?: DeviceRecord['platform'];
+  bindingMode: BindingMode;
+  osSubjectId?: string;
+  displayName?: string;
+  expiresAt: string;
+  usedAt?: string;
+  createdAt: string;
+}
+
+export interface StoreSnapshot {
+  version: 1;
+  families: FamilyRecord[];
+  users: UserRecord[];
+  children: ChildRecord[];
+  devices: DeviceRecord[];
+  quests: QuestRecord[];
+  submissions: QuestSubmissionRecord[];
+  rewardItems: RewardItemRecord[];
+  rewardLedger: RewardLedgerRecord[];
+  locationPings: LocationPingRecord[];
+  usageLogs: UsageLogRecord[];
+  tamperEvents: TamperEventRecord[];
+  proofBlobs: ProofBlobRecord[];
+  exceptionRequests: ExceptionRequestRecord[];
+  familyRules: FamilyRulesRecord[];
+  timePools: TimePoolRecord[];
+  geofenceZones: GeofenceZoneRecord[];
+  enrollTokens: EnrollTokenRecord[];
+}
+
 export class AegisStore {
   public readonly families = new Map<string, FamilyRecord>();
   public readonly users = new Map<string, UserRecord>();
@@ -155,6 +225,10 @@ export class AegisStore {
   public readonly tamperEvents: TamperEventRecord[] = [];
   public readonly proofBlobs = new Map<string, ProofBlobRecord>();
   public readonly exceptionRequests = new Map<string, ExceptionRequestRecord>();
+  public readonly familyRules = new Map<string, FamilyRulesRecord>();
+  public readonly timePools = new Map<string, TimePoolRecord>();
+  public readonly geofenceZones = new Map<string, GeofenceZoneRecord>();
+  public readonly enrollTokens = new Map<string, EnrollTokenRecord>();
 
   createFamily(familyName: string): FamilyRecord {
     const keys = generateEs256KeyPair();
@@ -167,6 +241,81 @@ export class AegisStore {
     };
     this.families.set(family.familyId, family);
     return family;
+  }
+
+  getOrCreateFamilyRules(familyId: string): FamilyRulesRecord {
+    let rules = this.familyRules.get(familyId);
+    if (!rules) {
+      rules = {
+        familyId,
+        blockedServices: [],
+        browserMode: 'BLOCKLIST_PLUS_SERVICES',
+        allowlist: [],
+        allowedApps: ['Khan Academy', 'Duolingo', 'Scratch', 'Wikipedia'],
+        lockedApps: ['TikTok', 'Roblox', 'YouTube Shorts'],
+        updatedAt: new Date().toISOString(),
+      };
+      this.familyRules.set(familyId, rules);
+    }
+    return rules;
+  }
+
+  listTimePoolsForChild(familyId: string, childId: string): TimePoolRecord[] {
+    const out: TimePoolRecord[] = [];
+    for (const pool of this.timePools.values()) {
+      if (pool.familyId === familyId && pool.childId === childId) {
+        out.push(pool);
+      }
+    }
+    return out;
+  }
+
+  upsertTimePool(params: {
+    familyId: string;
+    childId: string;
+    category: string;
+    dailyLimitMinutes?: number;
+    weekendLimitMinutes?: number;
+    bonusMinutesToday?: number;
+    usedMinutesToday?: number;
+  }): TimePoolRecord {
+    const normalizedCategory = params.category.trim().toUpperCase();
+    for (const existing of this.timePools.values()) {
+      if (
+        existing.familyId === params.familyId &&
+        existing.childId === params.childId &&
+        existing.category === normalizedCategory
+      ) {
+        if (typeof params.dailyLimitMinutes === 'number') {
+          existing.dailyLimitMinutes = Math.max(0, Math.round(params.dailyLimitMinutes));
+        }
+        if (typeof params.weekendLimitMinutes === 'number') {
+          existing.weekendLimitMinutes = Math.max(0, Math.round(params.weekendLimitMinutes));
+        }
+        if (typeof params.bonusMinutesToday === 'number') {
+          existing.bonusMinutesToday = Math.max(0, Math.round(params.bonusMinutesToday));
+        }
+        if (typeof params.usedMinutesToday === 'number') {
+          existing.usedMinutesToday = Math.max(0, Math.round(params.usedMinutesToday));
+        }
+        existing.updatedAt = new Date().toISOString();
+        return existing;
+      }
+    }
+
+    const pool: TimePoolRecord = {
+      poolId: crypto.randomUUID(),
+      familyId: params.familyId,
+      childId: params.childId,
+      category: normalizedCategory,
+      dailyLimitMinutes: Math.max(0, Math.round(params.dailyLimitMinutes ?? 120)),
+      weekendLimitMinutes: Math.max(0, Math.round(params.weekendLimitMinutes ?? 180)),
+      bonusMinutesToday: Math.max(0, Math.round(params.bonusMinutesToday ?? 0)),
+      usedMinutesToday: Math.max(0, Math.round(params.usedMinutesToday ?? 0)),
+      updatedAt: new Date().toISOString(),
+    };
+    this.timePools.set(pool.poolId, pool);
+    return pool;
   }
 
   createUser(params: {
@@ -329,6 +478,17 @@ export class AegisStore {
     };
     this.rewardLedger.push(ledger);
 
+    // Automatically credit bonus minutes to SHARED pool when system bonus is applied
+    if (result.status === 'APPLIED' && item.kind === 'SYSTEM_BONUS_MINUTES' && item.minutesDelta) {
+      const pool = this.upsertTimePool({
+        familyId: params.familyId,
+        childId: params.childId,
+        category: 'SHARED',
+      });
+      pool.bonusMinutesToday += Math.max(0, Math.round(item.minutesDelta));
+      pool.updatedAt = nowIso;
+    }
+
     return { ok: true, status: result.status, remainingCoins: result.remainingCoins, ledger };
   }
 
@@ -357,6 +517,9 @@ export class AegisStore {
       usageLogs: this.usageLogs.filter((u) => u.familyId === familyId),
       tamperEvents: this.tamperEvents.filter((t) => t.familyId === familyId),
       exceptionRequests: [...this.exceptionRequests.values()].filter((e) => e.familyId === familyId),
+      rules: this.familyRules.get(familyId) ?? null,
+      timePools: [...this.timePools.values()].filter((p) => p.familyId === familyId),
+      geofenceZones: [...this.geofenceZones.values()].filter((z) => z.familyId === familyId),
     };
   }
 
@@ -394,6 +557,16 @@ export class AegisStore {
     for (const [id, e] of this.exceptionRequests.entries()) {
       if (e.familyId === familyId) this.exceptionRequests.delete(id);
     }
+    for (const [id, p] of this.timePools.entries()) {
+      if (p.familyId === familyId) this.timePools.delete(id);
+    }
+    for (const [id, z] of this.geofenceZones.entries()) {
+      if (z.familyId === familyId) this.geofenceZones.delete(id);
+    }
+    for (const [code, t] of this.enrollTokens.entries()) {
+      if (t.familyId === familyId) this.enrollTokens.delete(code);
+    }
+    this.familyRules.delete(familyId);
 
     this.pruneArray(this.rewardLedger, (r) => r.familyId === familyId);
     this.pruneArray(this.locationPings, (r) => r.familyId === familyId);
@@ -402,6 +575,75 @@ export class AegisStore {
 
     this.families.delete(familyId);
     return proofKeysToDelete;
+  }
+
+  toSnapshot(): StoreSnapshot {
+    return {
+      version: 1,
+      families: [...this.families.values()],
+      users: [...this.users.values()],
+      children: [...this.children.values()],
+      devices: [...this.devices.values()],
+      quests: [...this.quests.values()],
+      submissions: [...this.submissions.values()],
+      rewardItems: [...this.rewardItems.values()],
+      rewardLedger: [...this.rewardLedger],
+      locationPings: [...this.locationPings],
+      usageLogs: [...this.usageLogs],
+      tamperEvents: [...this.tamperEvents],
+      proofBlobs: [...this.proofBlobs.values()],
+      exceptionRequests: [...this.exceptionRequests.values()],
+      familyRules: [...this.familyRules.values()],
+      timePools: [...this.timePools.values()],
+      geofenceZones: [...this.geofenceZones.values()],
+      enrollTokens: [...this.enrollTokens.values()],
+    };
+  }
+
+  loadSnapshot(snap: Partial<StoreSnapshot>): void {
+    this.families.clear();
+    this.users.clear();
+    this.usersByEmail.clear();
+    this.children.clear();
+    this.devices.clear();
+    this.quests.clear();
+    this.submissions.clear();
+    this.rewardItems.clear();
+    this.rewardLedger.length = 0;
+    this.locationPings.length = 0;
+    this.usageLogs.length = 0;
+    this.tamperEvents.length = 0;
+    this.proofBlobs.clear();
+    this.exceptionRequests.clear();
+    this.familyRules.clear();
+    this.timePools.clear();
+    this.geofenceZones.clear();
+    this.enrollTokens.clear();
+
+    for (const f of snap.families ?? []) this.families.set(f.familyId, f);
+    for (const u of snap.users ?? []) {
+      this.users.set(u.userId, u);
+      this.usersByEmail.set(u.email.trim().toLowerCase(), u.userId);
+    }
+    for (const c of snap.children ?? []) this.children.set(c.childId, c);
+    for (const d of snap.devices ?? []) this.devices.set(d.deviceId, d);
+    for (const q of snap.quests ?? []) this.quests.set(q.questId, q);
+    for (const s of snap.submissions ?? []) this.submissions.set(s.submissionId, s);
+    for (const i of snap.rewardItems ?? []) this.rewardItems.set(i.id, i);
+    for (const l of snap.rewardLedger ?? []) this.rewardLedger.push(l);
+    for (const p of snap.locationPings ?? []) this.locationPings.push(p);
+    for (const u of snap.usageLogs ?? []) this.usageLogs.push(u);
+    for (const t of snap.tamperEvents ?? []) this.tamperEvents.push(t);
+    for (const b of snap.proofBlobs ?? []) this.proofBlobs.set(b.storageKey, b);
+    for (const e of snap.exceptionRequests ?? []) this.exceptionRequests.set(e.exceptionId, e);
+    for (const r of snap.familyRules ?? []) this.familyRules.set(r.familyId, r);
+    for (const tp of snap.timePools ?? []) this.timePools.set(tp.poolId, tp);
+    for (const z of snap.geofenceZones ?? []) this.geofenceZones.set(z.zoneId, z);
+    for (const et of snap.enrollTokens ?? []) this.enrollTokens.set(et.code, et);
+  }
+
+  save(): void {
+    // No-op for pure in-memory store; overridden by LocalFileStore.
   }
 
   private pruneArray<T>(arr: T[], shouldRemove: (item: T) => boolean): number {
@@ -413,5 +655,41 @@ export class AegisStore {
       }
     }
     return removed;
+  }
+}
+
+/**
+ * Atomic JSON file-backed store. Writes to a temporary sibling file and renames
+ * over the target path so crashes never leave a half-written JSON database.
+ */
+export class LocalFileStore extends AegisStore {
+  public readonly filePath: string;
+
+  constructor(filePath: string) {
+    super();
+    this.filePath = path.resolve(filePath);
+    this.load();
+  }
+
+  load(): boolean {
+    try {
+      if (!fs.existsSync(this.filePath)) return false;
+      const raw = fs.readFileSync(this.filePath, 'utf8');
+      if (!raw.trim()) return false;
+      const parsed = JSON.parse(raw) as Partial<StoreSnapshot>;
+      this.loadSnapshot(parsed);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  override save(): void {
+    const dir = path.dirname(this.filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${this.filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    const serialized = JSON.stringify(this.toSnapshot(), null, 2);
+    fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, this.filePath);
   }
 }

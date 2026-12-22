@@ -85,11 +85,39 @@ export class LocalAuthAdapter implements IAuthProvider {
   }
 }
 
+export interface LocalPushAdapterOptions {
+  webhookUrl?: string;
+  fetchImpl?: typeof fetch;
+}
+
 export class LocalPushAdapter implements IPushProvider {
   public readonly sent: PushPayload[] = [];
+  private readonly webhookUrl?: string;
+  private readonly fetchImpl?: typeof fetch;
+
+  constructor(opts: LocalPushAdapterOptions = {}) {
+    this.webhookUrl = opts.webhookUrl ?? process.env.AEGIS_PUSH_WEBHOOK_URL;
+    this.fetchImpl = opts.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
+  }
 
   async sendPush(payload: PushPayload): Promise<void> {
     this.sent.push(payload);
+    if (!this.webhookUrl || !this.fetchImpl) return;
+    try {
+      await this.fetchImpl(this.webhookUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          target: payload.targetToken,
+          title: payload.title,
+          message: payload.body,
+          actions: payload.actions ?? [],
+          data: payload.data ?? {},
+        }),
+      });
+    } catch {
+      // Push webhook delivery is best-effort; never fail the primary API mutation.
+    }
   }
 }
 

@@ -79,6 +79,67 @@ class DnsSniPacketInspectorTest {
         assertNull(DnsSniPacketInspector.extractTlsClientHelloSni(ByteArray(10)))
     }
 
+    @Test
+    fun `buildDnsNxdomainResponse constructs valid IPv4 UDP NXDOMAIN reply`() {
+        val dnsQuery = buildDnsQuery("m.youtube.com")
+        val ipv4Packet = wrapIpv4Udp(
+            srcIp = byteArrayOf(10, 88, 0, 2),
+            dstIp = byteArrayOf(8, 8, 8, 8),
+            srcPort = 54321,
+            dstPort = 53,
+            payload = dnsQuery,
+        )
+        val reply = DnsSniPacketInspector.buildDnsNxdomainResponse(ipv4Packet, ipv4Packet.size)
+        assertTrue(reply != null)
+        reply!!
+
+        // Version 4, IHL 5
+        assertEquals(0x45, reply[0].toInt() and 0xFF)
+        // Protocol UDP (17)
+        assertEquals(17, reply[9].toInt() and 0xFF)
+        // IPv4 header checksum validates to 0
+        assertEquals(0, DnsSniPacketInspector.computeChecksum(reply, 0, 20))
+        // Swapped src IP (8.8.8.8) and dst IP (10.88.0.2)
+        assertEquals(8, reply[12].toInt() and 0xFF)
+        assertEquals(10, reply[16].toInt() and 0xFF)
+        // Swapped ports: src=53, dst=54321
+        assertEquals(53, ((reply[20].toInt() and 0xFF) shl 8) or (reply[21].toInt() and 0xFF))
+        assertEquals(54321, ((reply[22].toInt() and 0xFF) shl 8) or (reply[23].toInt() and 0xFF))
+        // Transaction ID preserved (0x1234)
+        assertEquals(0x12, reply[28].toInt() and 0xFF)
+        assertEquals(0x34, reply[29].toInt() and 0xFF)
+        // Flags: QR=1, RD=1, RA=1, RCODE=3 (0x8183)
+        assertEquals(0x81, reply[30].toInt() and 0xFF)
+        assertEquals(0x83, reply[31].toInt() and 0xFF)
+    }
+
+    private fun wrapIpv4Udp(
+        srcIp: ByteArray,
+        dstIp: ByteArray,
+        srcPort: Int,
+        dstPort: Int,
+        payload: ByteArray,
+    ): ByteArray {
+        val totalLen = 20 + 8 + payload.size
+        val pkt = ByteArray(totalLen)
+        pkt[0] = 0x45.toByte()
+        pkt[2] = ((totalLen shr 8) and 0xFF).toByte()
+        pkt[3] = (totalLen and 0xFF).toByte()
+        pkt[8] = 64.toByte()
+        pkt[9] = 17.toByte()
+        System.arraycopy(srcIp, 0, pkt, 12, 4)
+        System.arraycopy(dstIp, 0, pkt, 16, 4)
+        val udpLen = 8 + payload.size
+        pkt[20] = ((srcPort shr 8) and 0xFF).toByte()
+        pkt[21] = (srcPort and 0xFF).toByte()
+        pkt[22] = ((dstPort shr 8) and 0xFF).toByte()
+        pkt[23] = (dstPort and 0xFF).toByte()
+        pkt[24] = ((udpLen shr 8) and 0xFF).toByte()
+        pkt[25] = (udpLen and 0xFF).toByte()
+        System.arraycopy(payload, 0, pkt, 28, payload.size)
+        return pkt
+    }
+
     private fun buildDnsQuery(domain: String): ByteArray {
         val out = ByteArrayOutputStream()
         // 12-byte header: ID=0x1234, flags=0x0100, QDCOUNT=1

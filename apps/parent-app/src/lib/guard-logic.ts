@@ -33,12 +33,15 @@ export interface ChildProfile {
 
 export interface QuestProofItem {
   id: string;
+  questId?: string;
+  submissionId?: string;
   childName: string;
   title: string;
   questType: 'CHORE' | 'READING' | 'EDUCATION';
   rewardCoins: number;
   rewardMinutes: number;
   proofCaption: string;
+  proofDataUrl?: string;
   submittedAt: string;
   status: ApprovalStatus;
   parentComment: string;

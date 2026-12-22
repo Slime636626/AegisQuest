@@ -69,7 +69,30 @@ foreach ($policy in $browserPolicies) {
   New-ItemProperty -Path $policy.Path -Name $policy.Name -PropertyType $policy.Type -Value $policy.Value -Force | Out-Null
 }
 
-# 6. Write enrollment token pairing file (if provided)
+# 6. Apply Windows Firewall anti-bypass rules (UDP/TCP 53, 853, QUIC UDP/443, and known DoH IPs)
+$FirewallRulePrefix = "AegisQuest-AntiBypass"
+Get-NetFirewallRule -Name "$FirewallRulePrefix-*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+
+New-NetFirewallRule -Name "$FirewallRulePrefix-Allow-Service-UDP53" -DisplayName "AegisQuest Guard Service Allow Outbound DNS UDP" -Direction Outbound -Action Allow -Protocol UDP -RemotePort 53 -Program $BinaryPath -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Allow-Service-TCP53" -DisplayName "AegisQuest Guard Service Allow Outbound DNS TCP" -Direction Outbound -Action Allow -Protocol TCP -RemotePort 53 -Program $BinaryPath -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-UDP53" -DisplayName "AegisQuest Block Bypass Outbound DNS UDP/53" -Direction Outbound -Action Block -Protocol UDP -RemotePort 53 -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-TCP53" -DisplayName "AegisQuest Block Bypass Outbound DNS TCP/53" -Direction Outbound -Action Block -Protocol TCP -RemotePort 53 -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-DoT-TCP853" -DisplayName "AegisQuest Block Outbound DoT TCP/853" -Direction Outbound -Action Block -Protocol TCP -RemotePort 853 -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-DoQ-UDP853" -DisplayName "AegisQuest Block Outbound DoQ UDP/853" -Direction Outbound -Action Block -Protocol UDP -RemotePort 853 -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-QUIC-UDP443" -DisplayName "AegisQuest Block Outbound QUIC UDP/443" -Direction Outbound -Action Block -Protocol UDP -RemotePort 443 -Profile Any -Enabled True | Out-Null
+
+$KnownDohIps = @(
+  "1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001",
+  "8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844",
+  "9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9",
+  "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff",
+  "208.67.222.222", "208.67.220.220", "45.90.28.0", "45.90.30.0",
+  "185.228.168.168", "185.228.169.168"
+)
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-DoH-IPs-TCP443" -DisplayName "AegisQuest Block Known DoH Resolvers TCP/443" -Direction Outbound -Action Block -Protocol TCP -RemotePort 443 -RemoteAddress $KnownDohIps -Profile Any -Enabled True | Out-Null
+New-NetFirewallRule -Name "$FirewallRulePrefix-Block-DoH-IPs-UDP443" -DisplayName "AegisQuest Block Known DoH Resolvers UDP/443" -Direction Outbound -Action Block -Protocol UDP -RemotePort 443 -RemoteAddress $KnownDohIps -Profile Any -Enabled True | Out-Null
+
+# 7. Write enrollment token pairing file (if provided)
 if (-not [string]::IsNullOrWhiteSpace($EnrollmentToken)) {
   $enrollment = @{
     serverUrl       = $ServerUrl
@@ -82,6 +105,6 @@ if (-not [string]::IsNullOrWhiteSpace($EnrollmentToken)) {
   Write-Host "[AegisQuest] Saved enrollment pairing config to $enrollmentPath"
 }
 
-# 7. Start service
+# 8. Start service
 Start-Service -Name $ServiceName
-Write-Host "[AegisQuest] $ServiceName installed, DACL hardened, DoH disabled, and started."
+Write-Host "[AegisQuest] $ServiceName installed, DACL hardened, DoH disabled, Firewall anti-bypass rules applied, and started."

@@ -21,6 +21,7 @@ export interface QuestItem {
   rewardMinutes: number;
   status: QuestStatus;
   photoAttached: boolean;
+  photoPreviewUrl?: string;
   progressPercent: number;
 }
 

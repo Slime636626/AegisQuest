@@ -2,8 +2,13 @@ import { SERVICE_SIGNATURES } from '@shared-core/services';
 import { t, gl, type Locale } from './lib/i18n';
 import { icons } from './components/icons';
 import { createInitialState } from './data/mock-state';
+import { ParentApiClient, type EnrollmentTokenResponse } from './lib/api-client';
 import {
   type GuardState,
+  type ChildProfile,
+  type QuestProofItem,
+  type AskParentItem,
+  type TamperEvent,
   poolPercent,
   totalOverdraftMinutes,
   formatOverdraftAlert,
@@ -24,10 +29,151 @@ function esc(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+interface LocationPingView {
+  childName: string;
+  lat: number;
+  lng: number;
+  recordedAt: string;
+}
+
+function asArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+}
+
+function mapOverviewChildren(rawChildren: Record<string, unknown>[], fallback: ChildProfile[]): ChildProfile[] {
+  if (rawChildren.length === 0) return fallback;
+  return rawChildren.map((c, idx) => {
+    const id = String(c.childId ?? c.id ?? `child-${idx}`);
+    const name = String(c.name ?? 'Child');
+    const age = Number(c.age ?? 10);
+    const sharedUsed = Number(
+      (c.sharedPool && typeof c.sharedPool === 'object'
+        ? (c.sharedPool as Record<string, unknown>).usedMinutes
+        : c.usedMinutes) ?? 0,
+    );
+    const sharedLimit = Number(
+      (c.sharedPool && typeof c.sharedPool === 'object'
+        ? (c.sharedPool as Record<string, unknown>).limitMinutes
+        : c.dailyLimitMinutes) ?? 120,
+    );
+    const rawDevices = asArray(c.devices);
+    const devices = rawDevices.map((d, di) => {
+      const platRaw = String(d.platform ?? 'android').toLowerCase();
+      const platform = (['android', 'windows', 'linux', 'apple', 'smart-tv'].includes(platRaw)
+        ? platRaw
+        : platRaw === 'ios' || platRaw === 'macos'
+          ? 'apple'
+          : 'android') as ChildProfile['devices'][number]['platform'];
+      return {
+        id: String(d.deviceId ?? d.id ?? `dev-${idx}-${di}`),
+        name: String(d.name ?? d.label ?? `${platform.toUpperCase()} Device`),
+        platform,
+        online: Boolean(d.online ?? true),
+        lastSeen: String(d.lastSeen ?? 'Just now'),
+        devicePool: {
+          usedMinutes: Number(
+            (d.devicePool && typeof d.devicePool === 'object'
+              ? (d.devicePool as Record<string, unknown>).usedMinutes
+              : d.usedMinutes) ?? 0,
+          ),
+          limitMinutes: Number(
+            (d.devicePool && typeof d.devicePool === 'object'
+              ? (d.devicePool as Record<string, unknown>).limitMinutes
+              : d.limitMinutes) ?? 90,
+          ),
+        },
+        offlineOverdraftMinutes: Number(d.offlineOverdraftMinutes ?? 0),
+      };
+    });
+    return {
+      id,
+      name,
+      age,
+      zone: String(c.zone ?? 'Home'),
+      sharedPool: { usedMinutes: sharedUsed, limitMinutes: sharedLimit || 120 },
+      devices,
+    };
+  });
+}
+
+function mapOverviewProofs(
+  rawSubmissions: Record<string, unknown>[],
+  childrenById: Map<string, string>,
+): QuestProofItem[] {
+  return rawSubmissions.map((s, idx) => {
+    const statusRaw = String(s.status ?? 'PENDING').toUpperCase();
+    const status: QuestProofItem['status'] =
+      statusRaw === 'APPROVED' ? 'approved' : statusRaw === 'REJECTED' || statusRaw === 'DENIED' ? 'denied' : 'pending';
+    const childId = String(s.childId ?? '');
+    const proofBase64 = typeof s.proofBase64 === 'string' && s.proofBase64.length > 0 ? s.proofBase64 : undefined;
+    const proofMime = typeof s.proofMime === 'string' ? s.proofMime : 'image/jpeg';
+    const proofDataUrl =
+      typeof s.proofDataUrl === 'string'
+        ? s.proofDataUrl
+        : proofBase64
+          ? proofBase64.startsWith('data:')
+            ? proofBase64
+            : `data:${proofMime};base64,${proofBase64}`
+          : undefined;
+    const qType = String(s.questType ?? s.type ?? 'CHORE').toUpperCase();
+    const questType: QuestProofItem['questType'] =
+      qType === 'READING' ? 'READING' : qType === 'EDUCATION' || qType === 'HOMEWORK' ? 'EDUCATION' : 'CHORE';
+
+    return {
+      id: String(s.submissionId ?? s.id ?? `sub-${idx}`),
+      questId: typeof s.questId === 'string' ? s.questId : undefined,
+      submissionId: typeof s.submissionId === 'string' ? s.submissionId : undefined,
+      childName: String(s.childName ?? childrenById.get(childId) ?? 'Child'),
+      title: String(s.questTitle ?? s.title ?? 'Quest Submission'),
+      questType,
+      rewardCoins: Number(s.coinsReward ?? s.rewardCoins ?? 30),
+      rewardMinutes: Number(s.minutesReward ?? s.rewardMinutes ?? 15),
+      proofCaption: String(s.note ?? s.proofCaption ?? 'Photo proof attached'),
+      proofDataUrl,
+      submittedAt: String(s.submittedAt ?? '').slice(11, 16) || 'Now',
+      status,
+      parentComment: String(s.parentComment ?? s.comment ?? ''),
+    };
+  });
+}
+
+function mapOverviewExceptions(
+  rawExceptions: Record<string, unknown>[],
+  childrenById: Map<string, string>,
+): AskParentItem[] {
+  return rawExceptions.map((ex, idx) => {
+    const statusRaw = String(ex.status ?? 'PENDING').toUpperCase();
+    const status: AskParentItem['status'] =
+      statusRaw === 'APPROVED' ? 'approved' : statusRaw === 'REJECTED' || statusRaw === 'DENIED' ? 'denied' : 'pending';
+    const childId = String(ex.childId ?? '');
+    return {
+      id: String(ex.requestId ?? ex.id ?? `ex-${idx}`),
+      childName: String(ex.childName ?? childrenById.get(childId) ?? 'Child'),
+      appName: String(ex.appName ?? 'App'),
+      requestedMinutes: Number(ex.requestedMinutes ?? 15),
+      reason: String(ex.reason ?? ''),
+      submittedAt: String(ex.createdAt ?? ex.submittedAt ?? '').slice(11, 16) || 'Now',
+      status,
+      parentComment: String(ex.parentComment ?? ''),
+    };
+  });
+}
+
 export function mountParentApp(root: HTMLElement): void {
+  const api = new ParentApiClient();
   let state: GuardState = createInitialState();
   let toastTimer: number | undefined;
   const draftComments = new Map<string, string>();
+
+  let isLive = false;
+  let sseConnected = false;
+  let stopSse: (() => void) | null = null;
+  let authModalOpen = false;
+  let authMode: 'login' | 'register' = 'login';
+  let authError: string | null = null;
+  let enrollResult: EnrollmentTokenResponse | null = null;
+  let breakGlassNonce = '';
+  let recentPings: LocationPingView[] = [];
 
   const showToast = (msg: string): void => {
     state = { ...state, toast: msg };
@@ -42,6 +188,130 @@ export function mountParentApp(root: HTMLElement): void {
   const pendingCount = (): number =>
     state.questProofs.filter((q) => q.status === 'pending').length +
     state.askRequests.filter((a) => a.status === 'pending').length;
+
+  const disconnectSse = (): void => {
+    if (stopSse) {
+      stopSse();
+      stopSse = null;
+    }
+    sseConnected = false;
+  };
+
+  const refreshOverview = async (silent = false): Promise<void> => {
+    const res = await api.getOverview();
+    if (!res.ok || !res.data) {
+      if (res.offline) {
+        isLive = false;
+        if (!silent) showToast(`${gl(state.locale, 'offlineMode')}`);
+      } else if (res.status === 401) {
+        api.logout();
+        disconnectSse();
+        isLive = false;
+      }
+      render();
+      return;
+    }
+
+    isLive = true;
+    const data = res.data;
+    const rawChildren = asArray(data.children);
+    const nextChildren = mapOverviewChildren(rawChildren, state.children);
+    const childrenById = new Map<string, string>(nextChildren.map((c) => [c.id, c.name]));
+
+    const rawProofs = asArray(data.pendingSubmissions ?? data.submissions ?? data.questSubmissions);
+    const nextProofs = rawProofs.length > 0 ? mapOverviewProofs(rawProofs, childrenById) : state.questProofs;
+
+    const rawExceptions = asArray(data.pendingExceptions ?? data.exceptions);
+    const nextExceptions =
+      rawExceptions.length > 0 ? mapOverviewExceptions(rawExceptions, childrenById) : state.askRequests;
+
+    const rawTamper = asArray(data.tamperEvents);
+    const nextTamper: TamperEvent[] =
+      rawTamper.length > 0
+        ? rawTamper.map((ev, idx) => ({
+            id: String(ev.id ?? `tm-${idx}`),
+            deviceName: String(ev.deviceName ?? ev.deviceId ?? 'Device'),
+            severity: String(ev.severity ?? 'MEDIUM').toUpperCase() === 'HIGH' ? 'HIGH' : 'MEDIUM',
+            message: String(ev.message ?? ev.type ?? 'Tamper event'),
+            timestamp: String(ev.timestamp ?? ev.recordedAt ?? '').slice(11, 16) || 'Now',
+          }))
+        : state.tamperLog;
+
+    const rawPings = asArray(data.locationPings);
+    recentPings = rawPings.slice(-5).reverse().map((p) => ({
+      childName: childrenById.get(String(p.childId ?? '')) ?? String(p.childName ?? 'Child'),
+      lat: Number(p.lat ?? 0),
+      lng: Number(p.lng ?? 0),
+      recordedAt: String(p.recordedAt ?? '').slice(11, 19) || 'Now',
+    }));
+
+    const rulesObj = data.rules && typeof data.rules === 'object' ? (data.rules as Record<string, unknown>) : null;
+    const nextNetworkPolicy = rulesObj
+      ? {
+          ...state.networkPolicy,
+          browserMode:
+            rulesObj.browserMode === 'ALLOWLIST_ONLY'
+              ? ('ALLOWLIST_ONLY' as const)
+              : ('BLOCKLIST_PLUS_SERVICES' as const),
+          blockedServices: Array.isArray(rulesObj.blockedServices)
+            ? rulesObj.blockedServices.map(String)
+            : state.networkPolicy.blockedServices,
+          allowlistDomains: Array.isArray(rulesObj.allowlistDomains)
+            ? rulesObj.allowlistDomains.map(String)
+            : state.networkPolicy.allowlistDomains,
+          blockedDomains: Array.isArray(rulesObj.blockedDomains)
+            ? rulesObj.blockedDomains.map(String)
+            : state.networkPolicy.blockedDomains,
+        }
+      : state.networkPolicy;
+
+    const firstDevice = nextChildren.flatMap((c) => c.devices)[0];
+    state = {
+      ...state,
+      children: nextChildren,
+      questProofs: nextProofs,
+      askRequests: nextExceptions,
+      tamperLog: nextTamper,
+      networkPolicy: nextNetworkPolicy,
+      selectedDeviceForBreakGlass:
+        nextChildren.flatMap((c) => c.devices).some((d) => d.id === state.selectedDeviceForBreakGlass)
+          ? state.selectedDeviceForBreakGlass
+          : (firstDevice?.id ?? state.selectedDeviceForBreakGlass),
+    };
+    render();
+  };
+
+  const connectRealtime = (): void => {
+    disconnectSse();
+    if (!api.getToken()) return;
+    stopSse = api.subscribeRealtime(
+      (ev) => {
+        void refreshOverview(true);
+        if (ev.type === 'TAMPER_EVENT') {
+          showToast('Tamper alert received');
+        } else if (ev.type === 'QUEST_SUBMITTED') {
+          showToast('New quest proof submitted');
+        }
+      },
+      (connected) => {
+        sseConnected = connected;
+        render();
+      },
+    );
+  };
+
+  const syncPolicyToBackend = async (): Promise<void> => {
+    if (!api.getToken()) return;
+    const res = await api.updateServices({
+      blockedServices: state.networkPolicy.blockedServices,
+      browserMode: state.networkPolicy.browserMode,
+      allowlistDomains: state.networkPolicy.allowlistDomains,
+      blockedDomains: state.networkPolicy.blockedDomains,
+    });
+    if (!res.ok && res.offline) {
+      showToast(gl(state.locale, 'offlineMode'));
+    }
+  };
 
   const renderOverview = (): string => {
     const L = state.locale;
@@ -168,7 +438,11 @@ export function mountParentApp(root: HTMLElement): void {
                   </div>
 
                   <div class="proof-preview">
-                    <div class="proof-thumb">${icons.camera(22)}</div>
+                    ${
+                      item.proofDataUrl
+                        ? `<img class="proof-thumb" style="object-fit:cover" src="${esc(item.proofDataUrl)}" alt="${esc(gl(L, 'photoProofAlt'))}" />`
+                        : `<div class="proof-thumb">${icons.camera(22)}</div>`
+                    }
                     <div style="font-size:13px">
                       <div>${esc(item.proofCaption)}</div>
                       <div style="margin-top:4px;font-size:12px;color:var(--safe);font-weight:600" class="tabular">
@@ -390,6 +664,26 @@ export function mountParentApp(root: HTMLElement): void {
               .join('')}
           </svg>
         </div>
+        ${
+          recentPings.length > 0
+            ? `<div class="table-wrap">
+                 <table>
+                   <thead><tr><th>Time</th><th>Child</th><th>Coords</th></tr></thead>
+                   <tbody>
+                     ${recentPings
+                       .map(
+                         (p) => `<tr>
+                                   <td class="tabular">${esc(p.recordedAt)}</td>
+                                   <td><strong>${esc(p.childName)}</strong></td>
+                                   <td class="tabular">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</td>
+                                 </tr>`,
+                       )
+                       .join('')}
+                   </tbody>
+                 </table>
+               </div>`
+            : ''
+        }
       </section>
 
       <section class="card">
@@ -405,7 +699,7 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         ${
           state.gdprEraseCompleted
-            ? `<div class="status-pill pill-danger" style="align-self:flex-start">Erasure request queued via /api/gdpr/erase</div>`
+            ? `<div class="status-pill pill-danger" style="align-self:flex-start">Erasure request processed via /api/gdpr/erase</div>`
             : ''
         }
       </section>
@@ -423,10 +717,16 @@ export function mountParentApp(root: HTMLElement): void {
     ];
     const info = getEnrollmentCommand(state.enrollmentPlatform);
     const allDevices = state.children.flatMap((c) => c.devices);
+    const enrollCode = enrollResult?.enrollmentCode ?? enrollResult?.code ?? enrollResult?.token;
 
     return `
       <section class="card">
-        <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'enrollment'))}</h2>
+        <div class="row" style="flex-wrap:wrap">
+          <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'enrollment'))}</h2>
+          <button class="btn btn-safe" data-action="generate-enroll">
+            ${icons.key(14)} ${esc(gl(L, 'generateEnrollCode'))}
+          </button>
+        </div>
         <div class="row-wrap">
           ${platforms
             .map(
@@ -437,19 +737,41 @@ export function mountParentApp(root: HTMLElement): void {
         <div style="font-size:14px;font-weight:600">${esc(info.title)}</div>
         <div class="code-block">${esc(info.command)}</div>
         <div style="font-size:13px;color:var(--text-muted)">${esc(info.hint)}</div>
+        ${
+          enrollCode
+            ? `<div class="card" style="box-shadow:none;background:var(--bg-canvas)">
+                 <div class="row">
+                   <strong style="font-size:13px">${esc(gl(L, 'enrollCodeLabel'))}</strong>
+                   <span class="status-pill pill-safe tabular">${esc(String(enrollCode))}</span>
+                 </div>
+                 ${
+                   enrollResult?.qrPayload
+                     ? `<div class="code-block">${esc(enrollResult.qrPayload)}</div>`
+                     : ''
+                 }
+               </div>`
+            : ''
+        }
       </section>
 
       <section class="card">
         <h2 class="card-title">${icons.key(18)} ${esc(gl(L, 'breakGlassTitle'))}</h2>
         <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'breakGlassDesc'))}</p>
-        <div class="row">
-          <select id="bg-device-select" class="select">
+        <div class="row" style="flex-wrap:wrap">
+          <select id="bg-device-select" class="select" style="flex:1;min-width:200px">
             ${allDevices
               .map(
                 (d) => `<option value="${esc(d.id)}" ${d.id === state.selectedDeviceForBreakGlass ? 'selected' : ''}>${esc(d.name)} (${esc(d.platform)})</option>`,
               )
               .join('')}
           </select>
+          <input
+            id="bg-nonce-input"
+            class="input"
+            style="flex:1;min-width:200px"
+            placeholder="${esc(gl(L, 'breakGlassNoncePlaceholder'))}"
+            value="${esc(breakGlassNonce)}"
+          />
           <button class="btn btn-primary" data-action="sign-break-glass">
             ${icons.key(15)} ${esc(gl(L, 'generateToken'))}
           </button>
@@ -495,6 +817,7 @@ export function mountParentApp(root: HTMLElement): void {
 
   const render = (): void => {
     const L = state.locale;
+    const session = api.getSession();
     const navItems: { id: GuardState['activeTab']; label: string; icon: string; badge?: number }[] = [
       { id: 'overview', label: t(L, 'parent.overview'), icon: icons.overview(17) },
       { id: 'inbox', label: gl(L, 'inbox'), icon: icons.inbox(17), badge: pendingCount() },
@@ -540,6 +863,10 @@ export function mountParentApp(root: HTMLElement): void {
           </nav>
 
           <div class="sidebar-footer">
+            <div style="font-size:11px;color:var(--text-muted);padding:0 4px">
+              ${isLive ? esc(gl(L, 'liveMode')) : esc(gl(L, 'offlineMode'))}
+              · ${sseConnected ? esc(gl(L, 'sseConnected')) : esc(gl(L, 'sseOffline'))}
+            </div>
             <div class="lang-toggle" role="group" aria-label="Language switcher">
               <button class="lang-btn ${L === 'sk' ? 'active' : ''}" data-action="set-locale" data-locale="sk">SK</button>
               <button class="lang-btn ${L === 'en' ? 'active' : ''}" data-action="set-locale" data-locale="en">EN</button>
@@ -553,12 +880,52 @@ export function mountParentApp(root: HTMLElement): void {
               <h1 class="page-title">${esc(navItems.find((n) => n.id === state.activeTab)?.label ?? '')}</h1>
               <p class="page-subtitle">${esc(t(L, 'parent.title'))} · Nordic Carbon &amp; Gold</p>
             </div>
-            <span class="status-pill pill-safe">${icons.shield(14)} ${esc(t(L, 'common.online'))}</span>
+            <div class="row-wrap">
+              <span class="status-pill ${isLive ? 'pill-safe' : 'pill-pending'}">
+                ${icons.shield(14)} ${isLive ? esc(gl(L, 'liveMode')) : esc(gl(L, 'offlineMode'))}
+              </span>
+              ${
+                session
+                  ? `
+                    <button class="btn" data-action="sync-overview">${esc(gl(L, 'syncNow'))}</button>
+                    <button class="btn" data-action="logout">${esc(gl(L, 'signOut'))}</button>
+                  `
+                  : `
+                    <button class="btn btn-safe" data-action="demo-seed">${esc(gl(L, 'demoLiveBtn'))}</button>
+                    <button class="btn btn-primary" data-action="open-auth">${esc(gl(L, 'signIn'))}</button>
+                  `
+              }
+            </div>
           </header>
 
           ${body}
         </main>
       </div>
+
+      ${
+        authModalOpen
+          ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
+               <div class="modal">
+                 <div class="row">
+                   <h2 class="card-title">${authMode === 'login' ? esc(gl(L, 'signIn')) : esc(gl(L, 'register'))}</h2>
+                   <button class="btn" data-action="toggle-auth-mode">${authMode === 'login' ? esc(gl(L, 'register')) : esc(gl(L, 'signIn'))}</button>
+                 </div>
+                 ${
+                   authMode === 'register'
+                     ? `<input id="auth-family" class="input" placeholder="Family name (e.g. Novákovci)" />`
+                     : ''
+                 }
+                 <input id="auth-email" class="input" type="email" placeholder="parent@example.com" />
+                 <input id="auth-password" class="input" type="password" placeholder="Password (min 6 chars)" />
+                 ${authError ? `<div class="status-pill pill-danger">${esc(authError)}</div>` : ''}
+                 <div class="row-wrap" style="justify-content:flex-end">
+                   <button class="btn" data-action="close-auth">${esc(t(L, 'common.cancel'))}</button>
+                   <button class="btn btn-primary" data-action="submit-auth">${authMode === 'login' ? esc(gl(L, 'signIn')) : esc(gl(L, 'register'))}</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
 
       ${
         state.gdprModalOpen
@@ -593,6 +960,11 @@ export function mountParentApp(root: HTMLElement): void {
       state = { ...state, selectedDeviceForBreakGlass: bgSelect.value };
     });
 
+    const bgNonceInput = root.querySelector<HTMLInputElement>('#bg-nonce-input');
+    bgNonceInput?.addEventListener('input', () => {
+      breakGlassNonce = bgNonceInput.value;
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
@@ -602,14 +974,72 @@ export function mountParentApp(root: HTMLElement): void {
         } else if (action === 'set-locale') {
           state = { ...state, locale: btn.dataset.locale as Locale };
           render();
+        } else if (action === 'open-auth') {
+          authError = null;
+          authModalOpen = true;
+          render();
+        } else if (action === 'close-auth') {
+          authModalOpen = false;
+          render();
+        } else if (action === 'toggle-auth-mode') {
+          authMode = authMode === 'login' ? 'register' : 'login';
+          authError = null;
+          render();
+        } else if (action === 'submit-auth') {
+          const email = root.querySelector<HTMLInputElement>('#auth-email')?.value.trim() ?? '';
+          const password = root.querySelector<HTMLInputElement>('#auth-password')?.value ?? '';
+          const familyName = root.querySelector<HTMLInputElement>('#auth-family')?.value.trim() ?? '';
+          void (async () => {
+            const res =
+              authMode === 'login'
+                ? await api.login(email, password)
+                : await api.register(familyName || 'Family', email, password);
+            if (!res.ok) {
+              authError = res.offline ? gl(state.locale, 'offlineMode') : (res.error ?? 'AUTH_FAILED');
+              render();
+              return;
+            }
+            authModalOpen = false;
+            connectRealtime();
+            await refreshOverview(true);
+            showToast(gl(state.locale, 'liveMode'));
+          })();
+        } else if (action === 'demo-seed') {
+          void (async () => {
+            const res = await api.seedDemo();
+            if (!res.ok) {
+              showToast(res.offline ? gl(state.locale, 'offlineMode') : (res.error ?? 'DEMO_FAILED'));
+              return;
+            }
+            connectRealtime();
+            await refreshOverview(true);
+            showToast('Demo Live Mode connected');
+          })();
+        } else if (action === 'logout') {
+          api.logout();
+          disconnectSse();
+          isLive = false;
+          showToast(gl(state.locale, 'offlineMode'));
+        } else if (action === 'sync-overview') {
+          void refreshOverview(false);
         } else if (action === 'approve-quest' || action === 'deny-quest') {
           const id = btn.dataset.id ?? '';
           const status = action === 'approve-quest' ? 'approved' : 'denied';
+          const comment = draftComments.get(id) ?? '';
+          const target = state.questProofs.find((q) => q.id === id);
           state = {
             ...state,
-            questProofs: reviewQuestProof(state.questProofs, id, status, draftComments.get(id) ?? ''),
+            questProofs: reviewQuestProof(state.questProofs, id, status, comment),
           };
           showToast(`${gl(state.locale, status)}`);
+          if (api.getToken() && target?.questId && target?.submissionId) {
+            void api.reviewQuestSubmission(
+              target.questId,
+              target.submissionId,
+              status === 'approved' ? 'APPROVE' : 'REJECT',
+              comment,
+            );
+          }
         } else if (action === 'approve-ask' || action === 'deny-ask') {
           const id = btn.dataset.id ?? '';
           const status = action === 'approve-ask' ? 'approved' : 'denied';
@@ -618,6 +1048,9 @@ export function mountParentApp(root: HTMLElement): void {
             askRequests: reviewAskRequest(state.askRequests, id, status, ''),
           };
           showToast(`${gl(state.locale, status)}`);
+          if (api.getToken()) {
+            void api.reviewException(id, status === 'approved' ? 'APPROVE' : 'REJECT', '');
+          }
         } else if (action === 'toggle-rule') {
           const id = btn.dataset.id;
           state = {
@@ -635,10 +1068,12 @@ export function mountParentApp(root: HTMLElement): void {
             networkPolicy: { ...state.networkPolicy, blockedServices: [...set] },
           };
           render();
+          void syncPolicyToBackend();
         } else if (action === 'set-browser-mode') {
           const mode = btn.dataset.mode as GuardState['networkPolicy']['browserMode'];
           state = { ...state, networkPolicy: { ...state.networkPolicy, browserMode: mode } };
           render();
+          void syncPolicyToBackend();
         } else if (action === 'add-allow') {
           const input = root.querySelector<HTMLInputElement>('#allow-input');
           const d = (input?.value ?? '').trim().toLowerCase();
@@ -651,6 +1086,7 @@ export function mountParentApp(root: HTMLElement): void {
               },
             };
             render();
+            void syncPolicyToBackend();
           }
         } else if (action === 'remove-allow') {
           const d = btn.dataset.domain;
@@ -662,6 +1098,7 @@ export function mountParentApp(root: HTMLElement): void {
             },
           };
           render();
+          void syncPolicyToBackend();
         } else if (action === 'add-block') {
           const input = root.querySelector<HTMLInputElement>('#block-input');
           const d = (input?.value ?? '').trim().toLowerCase();
@@ -674,6 +1111,7 @@ export function mountParentApp(root: HTMLElement): void {
               },
             };
             render();
+            void syncPolicyToBackend();
           }
         } else if (action === 'remove-block') {
           const d = btn.dataset.domain;
@@ -685,6 +1123,7 @@ export function mountParentApp(root: HTMLElement): void {
             },
           };
           render();
+          void syncPolicyToBackend();
         } else if (action === 'test-domain') {
           const input = root.querySelector<HTMLInputElement>('#domain-test-input');
           const domain = (input?.value ?? '').trim();
@@ -700,20 +1139,66 @@ export function mountParentApp(root: HTMLElement): void {
             enrollmentPlatform: btn.dataset.platform as GuardState['enrollmentPlatform'],
           };
           render();
+        } else if (action === 'generate-enroll') {
+          const childId = state.children[0]?.id ?? '';
+          void (async () => {
+            if (api.getToken() && childId) {
+              const res = await api.createEnrollToken(childId, state.enrollmentPlatform);
+              if (res.ok && res.data) {
+                enrollResult = res.data;
+                showToast('Enrollment code generated');
+                return;
+              }
+            }
+            const fallbackCode = `AQ-${Math.floor(1000 + Math.random() * 9000)}`;
+            enrollResult = {
+              code: fallbackCode,
+              qrPayload: JSON.stringify({
+                server: api.baseUrl,
+                code: fallbackCode,
+                platform: state.enrollmentPlatform,
+              }),
+            };
+            showToast('Offline enrollment code generated');
+          })();
         } else if (action === 'sign-break-glass') {
-          const signed = buildBreakGlassSignature(state.selectedDeviceForBreakGlass);
-          state = { ...state, breakGlassToken: signed.token };
-          showToast(`Signed via ${signed.endpoint}`);
+          void (async () => {
+            if (api.getToken()) {
+              const res = await api.signBreakGlass(
+                state.selectedDeviceForBreakGlass,
+                breakGlassNonce.trim() || undefined,
+              );
+              if (res.ok && res.data) {
+                state = {
+                  ...state,
+                  breakGlassToken: String(res.data.signature ?? res.data.token ?? JSON.stringify(res.data)),
+                };
+                showToast('Signed via /api/devices/:id/break-glass/sign');
+                return;
+              }
+            }
+            const signed = buildBreakGlassSignature(state.selectedDeviceForBreakGlass);
+            state = { ...state, breakGlassToken: signed.token };
+            showToast(`Signed via ${signed.endpoint}`);
+          })();
         } else if (action === 'gdpr-export') {
-          const json = buildGdprExportPayload(state);
-          const blob = new Blob([json], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'aegisquest-gdpr-export.json';
-          a.click();
-          URL.revokeObjectURL(url);
-          showToast('GDPR export downloaded');
+          void (async () => {
+            let json = buildGdprExportPayload(state);
+            if (api.getToken()) {
+              const res = await api.gdprExport();
+              if (res.ok && res.data) {
+                json = JSON.stringify(res.data, null, 2);
+              }
+            }
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'aegisquest-gdpr-export.json';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('GDPR export downloaded');
+          })();
         } else if (action === 'gdpr-open-erase') {
           state = { ...state, gdprModalOpen: true };
           render();
@@ -721,12 +1206,25 @@ export function mountParentApp(root: HTMLElement): void {
           state = { ...state, gdprModalOpen: false };
           render();
         } else if (action === 'gdpr-confirm-erase') {
-          state = { ...state, gdprModalOpen: false, gdprEraseCompleted: true };
-          showToast('GDPR erase request queued');
+          void (async () => {
+            if (api.getToken()) {
+              await api.gdprErase();
+              api.logout();
+              disconnectSse();
+              isLive = false;
+            }
+            state = { ...state, gdprModalOpen: false, gdprEraseCompleted: true };
+            showToast('GDPR erase request queued');
+          })();
         }
       });
     });
   };
 
   render();
+
+  if (api.getToken()) {
+    connectRealtime();
+    void refreshOverview(true);
+  }
 }
