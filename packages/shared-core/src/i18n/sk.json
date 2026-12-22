@@ -1,0 +1,41 @@
+{
+  "brand": {
+    "name": "AegisQuest",
+    "tagline": "Štít pre rodičov, dobrodružstvo pre deti."
+  },
+  "common": {
+    "save": "Uložiť",
+    "cancel": "Zrušiť",
+    "approve": "Schváliť",
+    "deny": "Zamietnuť",
+    "loading": "Načítavam...",
+    "offline": "Offline režim",
+    "online": "Online"
+  },
+  "parent": {
+    "title": "AegisQuest Guard",
+    "overview": "Prehľad rodiny",
+    "devices": "Zariadenia",
+    "timePools": "Časové limity",
+    "rules": "Pravidlá a zámky",
+    "quests": "Úlohy na schválenie",
+    "location": "Poloha a zóny",
+    "tamperAlerts": "Bezpečnostné upozornenia",
+    "gdprExport": "Exportovať dáta (GDPR)",
+    "gdprErase": "Vymazať všetky dáta",
+    "offlineOverdraftAlert": "Offline čerpanie prekročilo limit o {{minutes}} min."
+  },
+  "child": {
+    "title": "AegisQuest Launcher",
+    "level": "Úroveň {{level}}",
+    "coins": "Mince",
+    "streak": "Séria {{days}} dní",
+    "remainingTime": "Zostávajúci čas",
+    "quests": "Moje úlohy",
+    "shop": "Obchod s odmenami",
+    "submitProof": "Odoslať dôkaz",
+    "lockedBedtime": "Čas na spánok. Aplikácie sú uzamknuté.",
+    "lockedSchool": "Školský režim. Hry sú počas školy uzamknuté.",
+    "lockedBudget": "Dnešný limit vypršal."
+  }
+}

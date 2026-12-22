@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: AegisQuest API
+  version: 0.1.0
+  description: Shield for Parents, Adventure for Kids — Self-hosted parental control, offline-resilient budget enforcement, rule gate AST, RPG quests, live location/geofencing, tamper audit, GDPR, and break-glass unenroll API.
+servers:
+  - url: http://localhost:4000
+    description: Local self-hosted server
+paths:
+  /api/auth/register:
+    post:
+      summary: Register family and primary parent account
+      operationId: registerFamily
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [familyName, email, password]
+              properties:
+                familyName: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        '201':
+          description: Family and parent created
+  /api/auth/login:
+    post:
+      summary: Login parent or child account
+      operationId: login
+      tags: [Auth]
+      responses:
+        '200': { description: Authenticated }
+        '401': { description: Invalid credentials }
+  /api/families/co-parent:
+    post:
+      summary: Invite or add a co-parent to the family
+      operationId: addCoParent
+      tags: [Families]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Co-parent added }
+  /api/families/children:
+    post:
+      summary: Create a child profile
+      operationId: createChild
+      tags: [Families]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Child created }
+  /api/families/children/{childId}:
+    get:
+      summary: Fetch child profile including RPG stats and coins
+      operationId: getChild
+      tags: [Families]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: childId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Child profile }
+  /api/devices:
+    post:
+      summary: Enroll device with binding mode DEVICE_1_TO_1, OS_USER_SID, or OS_USER_UID
+      operationId: enrollDevice
+      tags: [Devices]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [childId, name, platform, bindingMode]
+              properties:
+                childId: { type: string }
+                name: { type: string }
+                platform: { type: string, enum: [android, android-tv, windows, linux, ios, macos, smart-tv] }
+                bindingMode: { type: string, enum: [DEVICE_1_TO_1, OS_USER_SID, OS_USER_UID] }
+                osPrincipalId: { type: string }
+      responses:
+        '201': { description: Device enrolled }
+  /api/time-pools:
+    get:
+      summary: List shared and per-device time pools
+      operationId: listTimePools
+      tags: [TimePools]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Time pools }
+    put:
+      summary: Upsert time pool configuration
+      operationId: upsertTimePool
+      tags: [TimePools]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Updated time pool }
+  /api/policy/snapshot:
+    get:
+      summary: Fetch ES256-signed offline PolicySnapshot
+      operationId: getPolicySnapshot
+      tags: [OfflinePolicy]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Signed PolicySnapshot
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/policy-snapshot.schema.json'
+  /api/policy/sync:
+    post:
+      summary: Upload heartbeat and sealed offline usage deltas for reconciliation
+      operationId: syncOfflineUsage
+      tags: [OfflinePolicy]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/heartbeat.schema.json'
+      responses:
+        '200': { description: Reconciled budget and alerts }
+  /api/gates:
+    put:
+      summary: Update conditional Rule Gate AST
+      operationId: updateRuleGates
+      tags: [RuleGates]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Gate AST updated }
+  /api/quests:
+    get:
+      summary: List quests for family or child
+      operationId: listQuests
+      tags: [Quests]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Quest list }
+    post:
+      summary: Create a quest
+      operationId: createQuest
+      tags: [Quests]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Quest created }
+  /api/quests/{questId}/submit:
+    post:
+      summary: Submit quest completion with optional photo proof
+      operationId: submitQuest
+      tags: [Quests]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: questId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Submission created }
+  /api/quests/{questId}/submissions/{submissionId}/review:
+    post:
+      summary: Atomically approve or deny a quest submission (first parent wins, second gets 409)
+      operationId: reviewQuestSubmission
+      tags: [Quests]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: questId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: submissionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Submission reviewed }
+        '409': { description: Already reviewed by another co-parent }
+  /api/shop/items:
+    get:
+      summary: List reward shop items
+      operationId: listShopItems
+      tags: [RewardShop]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Shop items }
+  /api/shop/redeem:
+    post:
+      summary: Redeem a reward shop item with coins
+      operationId: redeemShopItem
+      tags: [RewardShop]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Redemption applied or pending parent approval }
+  /api/location/ping:
+    post:
+      summary: Record live location ping and evaluate geofences
+      operationId: recordLocationPing
+      tags: [Location]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Location recorded }
+  /api/location/geofences:
+    put:
+      summary: Configure geofence zones with hysteresis
+      operationId: updateGeofences
+      tags: [Location]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Geofences saved }
+  /api/tamper/events:
+    get:
+      summary: List tamper audit events for family
+      operationId: listTamperEvents
+      tags: [Tamper]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Tamper events }
+    post:
+      summary: Report tamper event from OS agent
+      operationId: reportTamperEvent
+      tags: [Tamper]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/tamper-event.schema.json'
+      responses:
+        '201': { description: Event recorded }
+  /api/gdpr/export:
+    get:
+      summary: Export all family data (GDPR Article 20)
+      operationId: gdprExport
+      tags: [GDPR]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Export bundle }
+  /api/gdpr/erase:
+    delete:
+      summary: Erase all family data (GDPR Article 17)
+      operationId: gdprErase
+      tags: [GDPR]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Family data erased }
+  /api/devices/{deviceId}/break-glass/challenge:
+    post:
+      summary: Issue break-glass unenroll challenge nonce
+      operationId: issueBreakGlassChallenge
+      tags: [BreakGlass]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Unenroll challenge
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/unenroll-challenge.schema.json'
+  /api/devices/{deviceId}/break-glass/sign:
+    post:
+      summary: Sign unenroll challenge for deviceId || nonce || UNENROLL
+      operationId: signBreakGlassChallenge
+      tags: [BreakGlass]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Signed unenroll authorization }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegisquest.app/schemas/policy-snapshot.schema.json",
+  "title": "PolicySnapshot",
+  "description": "ES256-signed offline policy and budget snapshot issued by the backend for monotonic local consumption.",
+  "type": "object",
+  "required": ["keyId", "payload", "signatureB64Url"],
+  "additionalProperties": false,
+  "properties": {
+    "keyId": { "type": "string", "minLength": 1 },
+    "signatureB64Url": { "type": "string", "minLength": 1 },
+    "payload": {
+      "type": "object",
+      "required": [
+        "childId",
+        "deviceId",
+        "issuedAtServerMs",
+        "globalSharedPoolSec",
+        "globalSharedUsedSec",
+        "categorySharedPoolSec",
+        "categorySharedUsedSec",
+        "deviceDailyCapSec",
+        "deviceDailyUsedSec",
+        "appDailyUsedSec"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "childId": { "type": "string", "minLength": 1 },
+        "deviceId": { "type": "string", "minLength": 1 },
+        "appId": { "type": "string" },
+        "category": { "type": "string" },
+        "consumesPool": { "type": "boolean" },
+        "issuedAtServerMs": { "type": "integer", "minimum": 0 },
+        "expiresAtServerMs": { "type": "integer", "minimum": 0 },
+        "policyVersion": { "type": "integer", "minimum": 1 },
+        "globalSharedPoolSec": { "type": "integer", "minimum": 0 },
+        "globalSharedUsedSec": { "type": "integer", "minimum": 0 },
+        "categorySharedPoolSec": { "type": "integer", "minimum": 0 },
+        "categorySharedUsedSec": { "type": "integer", "minimum": 0 },
+        "deviceDailyCapSec": { "type": "integer", "minimum": 0 },
+        "deviceDailyUsedSec": { "type": "integer", "minimum": 0 },
+        "appDailyCapSec": { "type": ["integer", "null"], "minimum": 0 },
+        "appDailyUsedSec": { "type": "integer", "minimum": 0 },
+        "activeOverrides": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["BONUS_MINUTES", "BEDTIME_EXTENSION", "PARENT_OVERRIDE"]
+          }
+        }
+      }
+    }
+  }
+}

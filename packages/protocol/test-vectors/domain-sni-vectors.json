@@ -1,0 +1,59 @@
+{
+  "description": "Golden vectors for DNS/SNI matching, DoH blocking, and allowlist-only mode.",
+  "cases": [
+    {
+      "name": "block-youtube-subdomain",
+      "domain": "m.youtube.com",
+      "policy": {
+        "browserMode": "BLOCKLIST_PLUS_SERVICES",
+        "blockedServices": ["youtube"],
+        "blockedDomains": [],
+        "allowlistDomains": ["khanacademy.org"],
+        "blockDoh": true,
+        "blockQuic": true
+      },
+      "expectedBlocked": true,
+      "expectedMatchedService": "youtube"
+    },
+    {
+      "name": "block-youtube-cdn",
+      "domain": "rr1---sn-abcd.googlevideo.com",
+      "policy": {
+        "browserMode": "BLOCKLIST_PLUS_SERVICES",
+        "blockedServices": ["youtube"],
+        "blockedDomains": [],
+        "allowlistDomains": ["khanacademy.org"],
+        "blockDoh": true,
+        "blockQuic": true
+      },
+      "expectedBlocked": true,
+      "expectedMatchedService": "youtube"
+    },
+    {
+      "name": "block-doh-google",
+      "domain": "dns.google",
+      "policy": {
+        "browserMode": "BLOCKLIST_PLUS_SERVICES",
+        "blockedServices": [],
+        "blockedDomains": [],
+        "allowlistDomains": [],
+        "blockDoh": true,
+        "blockQuic": true
+      },
+      "expectedBlocked": true
+    },
+    {
+      "name": "allow-edu-domain",
+      "domain": "khanacademy.org",
+      "policy": {
+        "browserMode": "ALLOWLIST_ONLY",
+        "blockedServices": [],
+        "blockedDomains": [],
+        "allowlistDomains": ["khanacademy.org", "duolingo.com"],
+        "blockDoh": true,
+        "blockQuic": true
+      },
+      "expectedBlocked": false
+    }
+  ]
+}

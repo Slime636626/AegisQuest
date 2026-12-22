@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegisquest.app/schemas/heartbeat.schema.json",
+  "title": "DeviceHeartbeat",
+  "description": "Periodic device heartbeat carrying monotonic usage deltas, optional location ping, and tamper status.",
+  "type": "object",
+  "required": ["deviceId", "bootId", "monotonicMs", "timestamp", "usageDeltas"],
+  "additionalProperties": false,
+  "properties": {
+    "deviceId": { "type": "string", "minLength": 1 },
+    "osUserBinding": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["DEVICE_1_TO_1", "OS_USER_SID", "OS_USER_UID"] },
+        "principalId": { "type": "string" }
+      }
+    },
+    "bootId": { "type": "string", "minLength": 1 },
+    "monotonicMs": { "type": "integer", "minimum": 0 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "policyVersion": { "type": "integer", "minimum": 0 },
+    "batteryPct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "usageDeltas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "deltaSec", "category", "appId", "consumesPool"],
+        "additionalProperties": false,
+        "properties": {
+          "seq": { "type": "integer", "minimum": 1 },
+          "deltaSec": { "type": "integer", "minimum": 0 },
+          "category": { "type": "string", "minLength": 1 },
+          "appId": { "type": "string", "minLength": 1 },
+          "consumesPool": { "type": "boolean" }
+        }
+      }
+    },
+    "location": {
+      "type": ["object", "null"],
+      "required": ["lat", "lng", "accuracyMeters", "isMock"],
+      "additionalProperties": false,
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "accuracyMeters": { "type": "number", "minimum": 0 },
+        "isMock": { "type": "boolean" }
+      }
+    },
+    "tamperEvents": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegisquest.app/schemas/unenroll-challenge.schema.json",
+  "title": "UnenrollChallenge",
+  "description": "Break-glass challenge-response payload signed with ES256 over deviceId || nonce || UNENROLL.",
+  "type": "object",
+  "required": ["deviceId", "nonce", "action", "expiresAt"],
+  "additionalProperties": false,
+  "properties": {
+    "deviceId": { "type": "string", "minLength": 1 },
+    "nonce": { "type": "string", "minLength": 16 },
+    "action": { "type": "string", "const": "UNENROLL" },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "signatureB64Url": { "type": "string", "minLength": 1 },
+    "keyId": { "type": "string", "minLength": 1 },
+    "recoveryMode": { "type": "string", "enum": ["SERVER_SIGNED", "OFFLINE_RECOVERY_KEY"] }
+  }
+}

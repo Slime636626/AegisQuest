@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegisquest.app/schemas/tamper-event.schema.json",
+  "title": "TamperEvent",
+  "description": "Security or anti-bypass tamper alert emitted by native OS agents.",
+  "type": "object",
+  "required": ["eventId", "deviceId", "type", "severity", "detectedAt"],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": { "type": "string", "minLength": 1 },
+    "deviceId": { "type": "string", "minLength": 1 },
+    "childId": { "type": "string" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "MOCK_LOCATION_TAMPER",
+        "OFFLINE_OVERDRAFT",
+        "CLOCK_ROLLBACK",
+        "DOH_BYPASS_ATTEMPT",
+        "QUIC_BYPASS_ATTEMPT",
+        "VPN_DISCONNECTED",
+        "SERVICE_STOP_ATTEMPT",
+        "LEDGER_SEAL_INVALID",
+        "UNENROLL_ATTEMPT"
+      ]
+    },
+    "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    "detectedAt": { "type": "string", "format": "date-time" },
+    "details": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

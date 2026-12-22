@@ -1,0 +1,41 @@
+{
+  "brand": {
+    "name": "AegisQuest",
+    "tagline": "Shield for Parents, Adventure for Kids."
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "approve": "Approve",
+    "deny": "Deny",
+    "loading": "Loading...",
+    "offline": "Offline mode",
+    "online": "Online"
+  },
+  "parent": {
+    "title": "AegisQuest Guard",
+    "overview": "Family overview",
+    "devices": "Devices",
+    "timePools": "Time pools",
+    "rules": "Rules & gates",
+    "quests": "Quest approvals",
+    "location": "Location & zones",
+    "tamperAlerts": "Security alerts",
+    "gdprExport": "Export data (GDPR)",
+    "gdprErase": "Erase all data",
+    "offlineOverdraftAlert": "Offline usage exceeded the limit by {{minutes}} min."
+  },
+  "child": {
+    "title": "AegisQuest Launcher",
+    "level": "Level {{level}}",
+    "coins": "Coins",
+    "streak": "{{days}}-day streak",
+    "remainingTime": "Time remaining",
+    "quests": "My quests",
+    "shop": "Reward shop",
+    "submitProof": "Submit proof",
+    "lockedBedtime": "Bedtime. Apps are locked.",
+    "lockedSchool": "School mode. Games are locked during school.",
+    "lockedBudget": "Today's limit has run out."
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "description": "Golden vectors for Gate AST, Haversine geofencing, mock location tamper, and Hard Gate precedence.",
+  "cases": [
+    {
+      "name": "bonus-minutes-cannot-bypass-bedtime",
+      "gate": {
+        "type": "TIME_WINDOW",
+        "daysOfWeek": [0, 1, 2, 3, 4, 5, 6],
+        "startHHMM": "21:00",
+        "endHHMM": "07:00",
+        "mode": "BLOCK_INSIDE",
+        "hardGate": true
+      },
+      "context": {
+        "nowMs": 1797977700000,
+        "dayOfWeek": 2,
+        "zones": [],
+        "location": null,
+        "completedQuestIds": [],
+        "eduMinutesToday": 30,
+        "activeOverrides": ["BONUS_MINUTES"]
+      },
+      "expectedAllowed": false,
+      "expectedTamper": []
+    },
+    {
+      "name": "bedtime-extension-bypasses-bedtime",
+      "gate": {
+        "type": "TIME_WINDOW",
+        "daysOfWeek": [0, 1, 2, 3, 4, 5, 6],
+        "startHHMM": "21:00",
+        "endHHMM": "07:00",
+        "mode": "BLOCK_INSIDE",
+        "hardGate": true
+      },
+      "context": {
+        "nowMs": 1797977700000,
+        "dayOfWeek": 2,
+        "zones": [],
+        "location": null,
+        "completedQuestIds": [],
+        "eduMinutesToday": 30,
+        "activeOverrides": ["BEDTIME_EXTENSION"]
+      },
+      "expectedAllowed": true,
+      "expectedTamper": []
+    },
+    {
+      "name": "homework-and-edu-minutes-pass",
+      "gate": {
+        "type": "AND",
+        "children": [
+          { "type": "QUEST_COMPLETED", "questId": "quest-homework" },
+          { "type": "EDU_MINUTES_MET", "minutesRequired": 20 }
+        ]
+      },
+      "context": {
+        "nowMs": 1797955200000,
+        "dayOfWeek": 2,
+        "zones": [],
+        "location": null,
+        "completedQuestIds": ["quest-homework"],
+        "eduMinutesToday": 20,
+        "activeOverrides": []
+      },
+      "expectedAllowed": true,
+      "expectedTamper": []
+    }
+  ]
+}

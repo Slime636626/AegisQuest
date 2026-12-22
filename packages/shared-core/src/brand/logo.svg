@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="AegisQuest Shield">
+  <defs>
+    <linearGradient id="shieldFacetLeft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#27272A" />
+      <stop offset="100%" stop-color="#141413" />
+    </linearGradient>
+    <linearGradient id="shieldFacetRight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18181B" />
+      <stop offset="100%" stop-color="#09090B" />
+    </linearGradient>
+    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FACC15" />
+      <stop offset="50%" stop-color="#EAB308" />
+      <stop offset="100%" stop-color="#CA8A04" />
+    </linearGradient>
+    <radialGradient id="compassGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FACC15" stop-opacity="0.9" />
+      <stop offset="60%" stop-color="#EAB308" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#EAB308" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <!-- Outer faceted crystalline shield -->
+  <polygon points="64,6 112,26 104,78 64,122 24,78 16,26" fill="url(#goldRim)" />
+  <!-- Inner left crystal facet -->
+  <polygon points="64,14 23,31 30,75 64,113" fill="url(#shieldFacetLeft)" />
+  <!-- Inner right crystal facet -->
+  <polygon points="64,14 105,31 98,75 64,113" fill="url(#shieldFacetRight)" />
+  <!-- Upper highlight bevels -->
+  <polygon points="64,14 23,31 64,58" fill="#3F3F46" fill-opacity="0.4" />
+  <polygon points="64,14 105,31 64,58" fill="#27272A" fill-opacity="0.35" />
+  <!-- Glowing gold compass aura -->
+  <circle cx="64" cy="58" r="28" fill="url(#compassGlow)" />
+  <!-- Compass star (8-point RPG crest) -->
+  <polygon points="64,30 70,52 92,58 70,64 64,86 58,64 36,58 58,52" fill="#FACC15" />
+  <polygon points="64,40 68,54 82,58 68,62 64,76 60,62 46,58 60,54" fill="#EAB308" />
+  <circle cx="64" cy="58" r="4.5" fill="#141413" />
+  <circle cx="64" cy="58" r="2" fill="#F9F9F8" />
+</svg>

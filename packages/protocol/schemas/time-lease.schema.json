@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegisquest.app/schemas/time-lease.schema.json",
+  "title": "TimeLease",
+  "description": "Short-lived signed time lease granted to a specific device/OS-user session.",
+  "type": "object",
+  "required": ["leaseId", "childId", "deviceId", "grantedSec", "issuedAt", "expiresAt", "signatureB64Url"],
+  "additionalProperties": false,
+  "properties": {
+    "leaseId": { "type": "string", "minLength": 1 },
+    "childId": { "type": "string", "minLength": 1 },
+    "deviceId": { "type": "string", "minLength": 1 },
+    "category": { "type": "string" },
+    "grantedSec": { "type": "integer", "minimum": 0 },
+    "issuedAt": { "type": "string", "format": "date-time" },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "keyId": { "type": "string", "minLength": 1 },
+    "signatureB64Url": { "type": "string", "minLength": 1 }
+  }
+}

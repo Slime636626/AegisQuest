@@ -1,0 +1,97 @@
+{
+  "description": "Golden vectors for hierarchical time pools and offline overdraft reconciliation.",
+  "effectiveRemainingCases": [
+    {
+      "name": "device-cap-limits-android",
+      "input": {
+        "childId": "child-alex",
+        "deviceId": "dev-android-1",
+        "appId": "com.roblox.client",
+        "category": "entertainment",
+        "consumesPool": true,
+        "globalSharedPoolSec": 10800,
+        "globalSharedUsedSec": 3000,
+        "categorySharedPoolSec": 5400,
+        "categorySharedUsedSec": 3000,
+        "deviceDailyCapSec": 3600,
+        "deviceDailyUsedSec": 3000,
+        "appDailyCapSec": 5400,
+        "appDailyUsedSec": 3000
+      },
+      "expected": {
+        "exempt": false,
+        "allowed": true,
+        "effectiveRemainingSec": 600,
+        "limitingFactor": "DEVICE_CAP"
+      }
+    },
+    {
+      "name": "category-pool-limits-windows",
+      "input": {
+        "childId": "child-alex",
+        "deviceId": "dev-windows-1",
+        "appId": "RobloxPlayerBeta.exe",
+        "category": "entertainment",
+        "consumesPool": true,
+        "globalSharedPoolSec": 10800,
+        "globalSharedUsedSec": 3000,
+        "categorySharedPoolSec": 5400,
+        "categorySharedUsedSec": 3000,
+        "deviceDailyCapSec": 7200,
+        "deviceDailyUsedSec": 0,
+        "appDailyCapSec": 5400,
+        "appDailyUsedSec": 3000
+      },
+      "expected": {
+        "exempt": false,
+        "allowed": true,
+        "effectiveRemainingSec": 2400,
+        "limitingFactor": "CATEGORY_POOL"
+      }
+    },
+    {
+      "name": "education-app-exempt-at-zero",
+      "input": {
+        "childId": "child-alex",
+        "deviceId": "dev-android-1",
+        "appId": "com.duolingo",
+        "category": "education",
+        "consumesPool": false,
+        "globalSharedPoolSec": 5400,
+        "globalSharedUsedSec": 5400,
+        "categorySharedPoolSec": 3600,
+        "categorySharedUsedSec": 3600,
+        "deviceDailyCapSec": 3600,
+        "deviceDailyUsedSec": 3600,
+        "appDailyCapSec": null,
+        "appDailyUsedSec": 1500
+      },
+      "expected": {
+        "exempt": true,
+        "allowed": true,
+        "limitingFactor": "EXEMPT"
+      }
+    }
+  ],
+  "reconcileCases": [
+    {
+      "name": "dual-device-overdraft",
+      "serverState": {
+        "globalSharedPoolSec": 3600,
+        "globalSharedUsedSec": 0,
+        "categorySharedPoolsSec": { "entertainment": 3600 },
+        "categorySharedUsedSec": { "entertainment": 0 }
+      },
+      "deltas": [
+        { "deviceId": "dev-android-1", "seq": 1, "deltaSec": 2700, "category": "entertainment", "appId": "roblox", "consumesPool": true },
+        { "deviceId": "dev-windows-1", "seq": 1, "deltaSec": 2100, "category": "entertainment", "appId": "minecraft", "consumesPool": true }
+      ],
+      "expected": {
+        "remainingGlobalSec": 0,
+        "remainingEntertainmentSec": 0,
+        "overdraftSec": 1200,
+        "alertTypes": ["OFFLINE_OVERDRAFT"]
+      }
+    }
+  ]
+}

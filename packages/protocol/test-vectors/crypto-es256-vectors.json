@@ -1,0 +1,25 @@
+{
+  "description": "Golden vectors for canonical JSON ES256 (NIST P-256) signing and break-glass verification.",
+  "algorithm": "ES256",
+  "curve": "prime256v1",
+  "canonicalizationVectors": [
+    {
+      "name": "nested-object-key-sorting",
+      "input": { "z": 1, "a": { "d": true, "b": "hello" }, "m": [3, 1, 2] },
+      "expectedCanonical": "{\"a\":{\"b\":\"hello\",\"d\":true},\"m\":[3,1,2],\"z\":1}"
+    },
+    {
+      "name": "empty-object",
+      "input": {},
+      "expectedCanonical": "{}"
+    }
+  ],
+  "breakGlassVectors": [
+    {
+      "name": "standard-unenroll",
+      "deviceId": "dev-android-1",
+      "nonce": "abcdef0123456789",
+      "expectedMessage": "dev-android-1||abcdef0123456789||UNENROLL"
+    }
+  ]
+}
