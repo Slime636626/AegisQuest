@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "AegisQuest Guard",
+    "slug": "aegisquest-guard",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "aegisquest-guard",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F9F9F8",
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "name": "AegisQuest Guard",
+      "themeColor": "#18181B",
+      "backgroundColor": "#F9F9F8"
+    }
+  }
+}

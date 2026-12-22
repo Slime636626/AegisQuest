@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AegisQuest DPC</string>
+    <string name="dpc_description">AegisQuest Device Policy Controller — Shield for Parents, Adventure for Kids.</string>
+    <string name="vpn_service_label">AegisQuest Traffic Shield</string>
+    <string name="location_service_label">AegisQuest Safety Geofence</string>
+</resources>

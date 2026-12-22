@@ -1,0 +1,32 @@
+[Unit]
+Description=AegisQuest Parental Control Enforcement Daemon
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/aegisquest/linux-daemon/dist/index.js
+Restart=on-failure
+RestartSec=5s
+
+# Security hardening
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+RuntimeDirectory=aegisquest
+RuntimeDirectoryMode=0750
+StateDirectory=aegisquest
+StateDirectoryMode=0700
+ConfigurationDirectory=aegisquest
+ConfigurationDirectoryMode=0750
+ReadWritePaths=/var/lib/aegisquest /run/aegisquest
+ReadOnlyPaths=/etc/aegisquest
+
+[Install]
+WantedBy=multi-user.target

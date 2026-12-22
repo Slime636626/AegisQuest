@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Optional hardware features for both Phone/Tablet and Android TV compatibility -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
+
+    <!-- Permissions -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <!-- Custom signature-level permission for companion launcher IPC -->
+    <permission
+        android:name="app.aegisquest.dpc.permission.LAUNCHER_IPC"
+        android:protectionLevel="signature" />
+
+    <application
+        android:name=".AegisQuestApp"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AegisQuestDpc">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Device Admin / Device Owner Receiver -->
+        <receiver
+            android:name=".dpc.AegisQuestDeviceAdminReceiver"
+            android:description="@string/dpc_description"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_policies" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLE_REQUESTED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
+                <action android:name="app.aegisquest.dpc.ACTION_APPLY_TEST_POLICY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Always-on VPN / DNS + SNI Packet Inspection Service -->
+        <service
+            android:name=".vpn.AegisQuestVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:label="@string/vpn_service_label"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="parental_control_vpn_dns_sni_filter" />
+        </service>
+
+        <!-- Live Location & Geofence Service with Mock-Location Tamper Detection -->
+        <service
+            android:name=".location.LiveLocationGeofenceService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:label="@string/location_service_label" />
+
+        <!-- Signature-verified Binder IPC Service for app.aegisquest.launcher -->
+        <service
+            android:name=".ipc.LauncherIpcService"
+            android:exported="true"
+            android:permission="app.aegisquest.dpc.permission.LAUNCHER_IPC">
+            <intent-filter>
+                <action android:name="app.aegisquest.dpc.action.BIND_LAUNCHER_IPC" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

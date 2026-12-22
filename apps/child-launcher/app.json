@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "AegisQuest Launcher",
+    "slug": "aegisquest-launcher",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "aegisquest-launcher",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#141413",
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "name": "AegisQuest Launcher",
+      "themeColor": "#141413",
+      "backgroundColor": "#141413"
+    }
+  }
+}

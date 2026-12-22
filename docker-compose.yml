@@ -1,0 +1,83 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aegisquest}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegisquest_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-aegisquest}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aegisquest}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "node apps/backend/dist/main.js"
+    restart: unless-stopped
+    environment:
+      PORT: "4000"
+      DATABASE_URL: postgres://${POSTGRES_USER:-aegisquest}:${POSTGRES_PASSWORD:-aegisquest_dev}@postgres:5432/${POSTGRES_DB:-aegisquest}
+      REDIS_URL: redis://redis:6379
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET:-change-me-in-production}
+    ports:
+      - "4000:4000"
+    volumes:
+      - .:/app
+      - backend_blobs:/app/data/blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  parent-app:
+    image: node:22-alpine
+    working_dir: /app/apps/parent-app
+    command: sh -c "npm run preview -- --host 0.0.0.0 --port 5173"
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://backend:4000
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app
+    depends_on:
+      - backend
+
+  network-dns:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "node agents/network-dns/dist/main.js"
+    restart: unless-stopped
+    ports:
+      - "5353:5353/udp"
+      - "5353:5353/tcp"
+    volumes:
+      - .:/app
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:
+  backend_blobs:
