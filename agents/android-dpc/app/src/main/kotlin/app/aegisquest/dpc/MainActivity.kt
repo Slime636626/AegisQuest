@@ -1,101 +1,79 @@
 package app.aegisquest.dpc
 
-import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
-import android.webkit.ConsoleMessage
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import app.aegisquest.dpc.bridge.AndroidWebViewBridge
-import app.aegisquest.dpc.bridge.LocalAssetWebViewClient
 import app.aegisquest.dpc.crypto.Es256Verifier
+import app.aegisquest.dpc.data.AegisLocalStore
+import app.aegisquest.dpc.data.FirebaseClient
+import app.aegisquest.dpc.domain.AlertSeverity
+import app.aegisquest.dpc.domain.AppMode
+import app.aegisquest.dpc.domain.AppRule
+import app.aegisquest.dpc.domain.ChildProfile
+import app.aegisquest.dpc.domain.FamilyAlert
+import app.aegisquest.dpc.domain.FamilyState
+import app.aegisquest.dpc.domain.QuestItem
+import app.aegisquest.dpc.domain.QuestStatus
+import app.aegisquest.dpc.domain.QuestSubmissionValidator
+import app.aegisquest.dpc.domain.RewardItem
+import app.aegisquest.dpc.domain.ScheduleRule
 import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
 import app.aegisquest.dpc.guard.AegisQuestAccessibilityService
+import app.aegisquest.dpc.guard.LockOverlayActivity
 import app.aegisquest.dpc.guard.ProtectionTier
 import app.aegisquest.dpc.guard.UsageStatsTracker
 import app.aegisquest.dpc.sync.BackendSyncClient
 import app.aegisquest.dpc.sync.SyncConfig
 import app.aegisquest.dpc.sync.SyncStateStore
 import app.aegisquest.dpc.sync.SyncStatus
+import app.aegisquest.dpc.ui.screens.ChildLauncherScreen
+import app.aegisquest.dpc.ui.screens.EnrollmentWizardScreen
+import app.aegisquest.dpc.ui.screens.OnboardingScreen
+import app.aegisquest.dpc.ui.screens.ParentDashboardScreen
 import app.aegisquest.dpc.ui.theme.AegisQuestTheme
-import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
-import app.aegisquest.dpc.ui.theme.NordicCream
-import app.aegisquest.dpc.ui.theme.NordicGold
-import app.aegisquest.dpc.ui.theme.NordicMuted
-import app.aegisquest.dpc.ui.theme.NordicSuccess
-import app.aegisquest.dpc.ui.theme.NordicSurface
 import app.aegisquest.dpc.vpn.AegisQuestVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
+import kotlin.random.Random
 
 /**
- * All-in-One AegisQuest Android Activity:
- * - Default view: fullscreen embedded Child Launcher (`file:///android_asset/child-launcher/index.html`)
- *   with native `window.AegisQuestAndroid` bridge and Nordic Carbon background (zero white flash).
- * - Wizard view (opened via `window.AegisQuestAndroid.openEnrollmentWizard()` from the shield button):
- *   2-tab Setup & Higher Enforcement Enrollment Wizard (Standard Guard / Fortress Mode Upgrade).
+ * 100% Native Jetpack Compose + Material 3 Production Activity for AegisQuest.
+ * Zero WebView! Keeps all Dual-Mode enforcement services intact.
  */
 class MainActivity : ComponentActivity() {
 
-    private var showWizardState = mutableStateOf(false)
+    private var openWizardState = mutableStateOf(false)
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.getBooleanExtra(EXTRA_OPEN_WIZARD, false) == true) {
-            showWizardState.value = true
+            openWizardState.value = true
         }
+
         val enforcer = DpcPolicyEnforcer(this)
         val dpm = getSystemService(DevicePolicyManager::class.java)
         val adminComponent = AegisQuestDeviceAdminReceiver.getComponentName(this)
@@ -104,6 +82,8 @@ class MainActivity : ComponentActivity() {
             persistence = SharedPrefsLedgerPersistence(this),
         )
         val syncStore = SyncStateStore(this)
+        val localStore = AegisLocalStore(this)
+        val firebaseClient = FirebaseClient(this)
 
         val tierProvider: () -> ProtectionTier = {
             val isDeviceOwner = enforcer.isDeviceOwner()
@@ -116,35 +96,48 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val bridge = AndroidWebViewBridge(
-            context = this,
-            enforcer = enforcer,
-            leaseStore = leaseStore,
-            tierProvider = tierProvider,
-            backendUrlProvider = {
-                syncStore.loadConfig().backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL }
-            },
-            onOpenEnrollmentWizard = {
-                runOnUiThread { showWizardState.value = true }
-            },
-        )
-
-        val state = leaseStore.currentState()
-        val clockOk = leaseStore.checkClockDrift()
-        val initialSync = syncStore.loadStatus()
         val initialConfig = syncStore.loadConfig()
+        val initialSync = syncStore.loadStatus()
+        val initialLease = leaseStore.currentState()
 
         setContent {
             AegisQuestTheme {
-                val showWizard by showWizardState
                 val scope = rememberCoroutineScope()
+                val showWizard by openWizardState
+
+                var appMode by remember { mutableStateOf(localStore.loadAppMode()) }
+                var familyState by remember { mutableStateOf(localStore.loadFamilyState()) }
+                var authLoading by remember { mutableStateOf(false) }
+                var authError by remember { mutableStateOf<String?>(null) }
+
                 var challengeNonce by remember { mutableStateOf<String?>(null) }
                 var syncInProgress by remember { mutableStateOf(false) }
                 var syncLabel by remember { mutableStateOf(initialSync.lastResult) }
                 var syncError by remember { mutableStateOf(initialSync.lastError) }
-                var policyVersion by remember { mutableLongStateOf(state.policyVersion) }
+                var policyVersion by remember { mutableLongStateOf(initialLease.policyVersion) }
                 var remainingPoolSec by remember { mutableLongStateOf(initialSync.remainingPoolSec) }
-                val activeQuestCount by remember { mutableIntStateOf(initialSync.activeQuestCount) }
+
+                fun persistFamily(updated: FamilyState) {
+                    familyState = updated
+                    localStore.saveFamilyState(updated)
+                    // Mirror parent PIN for LockOverlayActivity
+                    getSharedPreferences(LockOverlayActivity.PREFS_GUARD, MODE_PRIVATE)
+                        .edit()
+                        .putString(LockOverlayActivity.KEY_PARENT_PIN, updated.parentPin)
+                        .apply()
+                    // Best-effort Firestore sync when signed in
+                    val uid = firebaseClient.currentUid()
+                    if (uid != null) {
+                        scope.launch(Dispatchers.IO) {
+                            firebaseClient.syncFamilyState(uid, updated)
+                        }
+                    }
+                }
+
+                fun switchMode(mode: AppMode) {
+                    appMode = mode
+                    localStore.saveAppMode(mode)
+                }
 
                 Box(
                     modifier = Modifier
@@ -153,131 +146,429 @@ class MainActivity : ComponentActivity() {
                         .statusBarsPadding()
                         .navigationBarsPadding(),
                 ) {
-                    if (!showWizard) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    setBackgroundColor(0xFF141413.toInt())
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.allowFileAccess = true
-                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                                    settings.mediaPlaybackRequiresUserGesture = false
-                                    webViewClient = LocalAssetWebViewClient(ctx.assets)
-                                    webChromeClient = object : WebChromeClient() {
-                                        override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                                            val line = "[${msg.sourceId()}:${msg.lineNumber()}] ${msg.message()}"
-                                            if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                                                Log.e(LocalAssetWebViewClient.TAG, line)
-                                            } else {
-                                                Log.i(LocalAssetWebViewClient.TAG, line)
-                                            }
-                                            return true
-                                        }
-                                    }
-                                    addJavascriptInterface(bridge, "AegisQuestAndroid")
-                                    loadUrl(CHILD_LAUNCHER_ASSET_URL)
+                    if (showWizard) {
+                        EnrollmentWizardScreen(
+                            activeTier = tierProvider(),
+                            isDeviceOwner = enforcer.isDeviceOwner(),
+                            isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false),
+                            accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get(),
+                            usageAccessEnabled = UsageStatsTracker.hasUsageAccess(this@MainActivity),
+                            activeRestrictionCount = enforcer.activeRestrictionCount(),
+                            isEnrolled = leaseStore.currentState().enrolled,
+                            deviceId = leaseStore.currentState().deviceId.ifBlank { "unregistered" },
+                            policyVersion = policyVersion,
+                            clockIntegrityOk = leaseStore.checkClockDrift(),
+                            tamperCount = leaseStore.currentState().tamperEvents.size,
+                            vpnActive = AegisQuestVpnService.isVpnActive.get(),
+                            vpnBlockedCount = AegisQuestVpnService.blockedCount.get(),
+                            vpnForwardedCount = AegisQuestVpnService.forwardedDnsCount.get(),
+                            backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
+                            syncStatus = syncLabel,
+                            syncError = syncError,
+                            syncInProgress = syncInProgress,
+                            remainingPoolSec = remainingPoolSec,
+                            activeQuestCount = familyState.quests.count { it.status == QuestStatus.ACTIVE },
+                            challengeNonce = challengeNonce,
+                            onBack = { openWizardState.value = false },
+                            onEnableDeviceAdmin = {
+                                val i = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                                    putExtra(
+                                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                        "Prevents uninstallation and enables AegisQuest Standard Guard.",
+                                    )
+                                }
+                                runCatching { startActivity(i) }
+                            },
+                            onOpenAccessibility = {
+                                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            },
+                            onOpenUsageAccess = {
+                                runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                            },
+                            onStartVpn = {
+                                val prepare = VpnService.prepare(this@MainActivity)
+                                if (prepare != null) {
+                                    runCatching { startActivity(prepare) }
+                                } else {
+                                    enforcer.ensureVpnStarted()
                                 }
                             },
-                        )
-                    } else {
-                    val isDeviceOwner = enforcer.isDeviceOwner()
-                    val isDeviceAdmin = runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)
-                    val accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get()
-                    val usageAccessEnabled = UsageStatsTracker.hasUsageAccess(this@MainActivity)
-                    val vpnActive = AegisQuestVpnService.isVpnActive.get()
-
-                    EnrollmentWizardScreen(
-                        activeTier = tierProvider(),
-                        isDeviceOwner = isDeviceOwner,
-                        isDeviceAdmin = isDeviceAdmin,
-                        accessibilityEnabled = accessibilityEnabled,
-                        usageAccessEnabled = usageAccessEnabled,
-                        activeRestrictionCount = enforcer.activeRestrictionCount(),
-                        isEnrolled = state.enrolled,
-                        deviceId = state.deviceId.ifBlank { "unregistered" },
-                        policyVersion = policyVersion,
-                        clockIntegrityOk = clockOk,
-                        tamperCount = state.tamperEvents.size,
-                        vpnActive = vpnActive,
-                        vpnBlockedCount = AegisQuestVpnService.blockedCount.get(),
-                        vpnForwardedCount = AegisQuestVpnService.forwardedDnsCount.get(),
-                        backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
-                        syncStatus = syncLabel,
-                        syncError = syncError,
-                        syncInProgress = syncInProgress,
-                        remainingPoolSec = remainingPoolSec,
-                        activeQuestCount = activeQuestCount,
-                        challengeNonce = challengeNonce,
-                        onBackToLauncher = { showWizardState.value = false },
-                        onEnableDeviceAdmin = {
-                            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-                                putExtra(
-                                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                    "Prevents uninstallation and enables AegisQuest Standard Guard.",
-                                )
-                            }
-                            runCatching { startActivity(intent) }
-                        },
-                        onOpenAccessibility = {
-                            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                        },
-                        onOpenUsageAccess = {
-                            runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                        },
-                        onStartVpn = {
-                            val prepare = VpnService.prepare(this@MainActivity)
-                            if (prepare != null) {
-                                runCatching { startActivity(prepare) }
-                            } else {
-                                enforcer.ensureVpnStarted()
-                            }
-                        },
-                        onSyncNow = {
-                            if (!syncInProgress) {
-                                syncInProgress = true
-                                syncError = null
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        val cfg = syncStore.loadConfig()
-                                        val pubKey = cfg.serverPublicKeySpki.takeIf { it.isNotBlank() }?.let {
-                                            runCatching { Es256Verifier.loadPublicKeyFromSpkiBase64(it) }.getOrNull()
+                            onSyncNow = {
+                                if (!syncInProgress) {
+                                    syncInProgress = true
+                                    syncError = null
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            val cfg = syncStore.loadConfig()
+                                            val pubKey = cfg.serverPublicKeySpki.takeIf { it.isNotBlank() }?.let {
+                                                runCatching { Es256Verifier.loadPublicKeyFromSpkiBase64(it) }.getOrNull()
+                                            }
+                                            BackendSyncClient(
+                                                backendUrl = cfg.backendUrl,
+                                                deviceToken = cfg.deviceToken,
+                                                deviceId = cfg.deviceId.ifBlank { leaseStore.currentState().deviceId },
+                                                serverPublicKey = pubKey,
+                                            ).syncOfflineLedgerAndTamperEvents(leaseStore)
                                         }
-                                        val client = BackendSyncClient(
-                                            backendUrl = cfg.backendUrl,
-                                            deviceToken = cfg.deviceToken,
-                                            deviceId = cfg.deviceId.ifBlank { leaseStore.currentState().deviceId },
-                                            serverPublicKey = pubKey,
-                                        )
-                                        client.syncOfflineLedgerAndTamperEvents(leaseStore)
-                                    }
-                                    syncInProgress = false
-                                    if (result.ok) {
-                                        syncLabel = "OK"
-                                        policyVersion = result.policyVersion
-                                        remainingPoolSec = result.remainingPoolSec
-                                        syncStore.saveStatus(
-                                            SyncStatus(
-                                                lastSyncAtMs = System.currentTimeMillis(),
-                                                lastResult = "OK",
-                                                lastError = null,
-                                                remainingPoolSec = result.remainingPoolSec,
-                                                activeQuestCount = activeQuestCount,
-                                                policyVersion = result.policyVersion,
-                                                backendUrl = initialConfig.backendUrl,
-                                            ),
-                                        )
-                                    } else {
-                                        syncLabel = "OFFLINE"
-                                        syncError = result.error
+                                        syncInProgress = false
+                                        if (result.ok) {
+                                            syncLabel = "OK"
+                                            policyVersion = result.policyVersion
+                                            remainingPoolSec = result.remainingPoolSec
+                                            syncStore.saveStatus(
+                                                SyncStatus(
+                                                    lastSyncAtMs = System.currentTimeMillis(),
+                                                    lastResult = "OK",
+                                                    lastError = null,
+                                                    remainingPoolSec = result.remainingPoolSec,
+                                                    activeQuestCount = familyState.quests.count { it.status == QuestStatus.ACTIVE },
+                                                    policyVersion = result.policyVersion,
+                                                    backendUrl = initialConfig.backendUrl,
+                                                ),
+                                            )
+                                        } else {
+                                            syncLabel = "OFFLINE"
+                                            syncError = result.error
+                                        }
                                     }
                                 }
+                            },
+                            onGenerateNonce = { challengeNonce = leaseStore.issueBreakGlassNonce() },
+                        )
+                    } else {
+                        when (appMode) {
+                            AppMode.ONBOARDING, AppMode.SHIELD_WIZARD -> {
+                                OnboardingScreen(
+                                    firebaseAvailable = firebaseClient.isAvailable(),
+                                    isLoading = authLoading,
+                                    errorMessage = authError,
+                                    onClearError = { authError = null },
+                                    onOpenShieldWizard = { openWizardState.value = true },
+                                    onParentSignIn = { email, password, onSuccess ->
+                                        authLoading = true
+                                        authError = null
+                                        scope.launch {
+                                            val res = firebaseClient.signIn(email, password)
+                                            authLoading = false
+                                            if (res.ok && res.uid != null) {
+                                                val remote = firebaseClient.loadFamilyState(res.uid)
+                                                if (remote != null && remote.isConfigured) {
+                                                    persistFamily(remote.copy(parentEmail = res.email ?: email))
+                                                    switchMode(AppMode.PARENT_DASHBOARD)
+                                                } else {
+                                                    persistFamily(familyState.copy(parentEmail = res.email ?: email))
+                                                    onSuccess()
+                                                }
+                                            } else {
+                                                authError = res.error
+                                            }
+                                        }
+                                    },
+                                    onParentRegister = { email, password, onSuccess ->
+                                        authLoading = true
+                                        authError = null
+                                        scope.launch {
+                                            val res = firebaseClient.register(email, password)
+                                            authLoading = false
+                                            if (res.ok) {
+                                                persistFamily(familyState.copy(parentEmail = res.email ?: email))
+                                                onSuccess()
+                                            } else {
+                                                authError = res.error
+                                            }
+                                        }
+                                    },
+                                    onCreateFamily = { familyName, childName, childAge, pin ->
+                                        val child = ChildProfile(
+                                            id = UUID.randomUUID().toString(),
+                                            name = childName,
+                                            age = childAge,
+                                            pairingCode = generatePairingCode(),
+                                        )
+                                        persistFamily(
+                                            familyState.copy(
+                                                familyId = familyState.familyId.ifBlank { UUID.randomUUID().toString() },
+                                                familyName = familyName,
+                                                parentPin = pin,
+                                                children = listOf(child),
+                                                selectedChildId = child.id,
+                                            ),
+                                        )
+                                        switchMode(AppMode.PARENT_DASHBOARD)
+                                    },
+                                    onPairChildCode = { code ->
+                                        authLoading = true
+                                        authError = null
+                                        scope.launch {
+                                            val localMatch = familyState.children.firstOrNull {
+                                                it.pairingCode.equals(code, ignoreCase = true)
+                                            }
+                                            if (localMatch != null) {
+                                                authLoading = false
+                                                persistFamily(familyState.copy(selectedChildId = localMatch.id))
+                                                switchMode(AppMode.CHILD_LAUNCHER)
+                                            } else {
+                                                val enrollResult = withContext(Dispatchers.IO) {
+                                                    BackendSyncClient(
+                                                        backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
+                                                    ).enroll(code = code, leaseStore = leaseStore)
+                                                }
+                                                authLoading = false
+                                                if (enrollResult.ok) {
+                                                    syncStore.saveConfig(
+                                                        initialConfig.copy(
+                                                            deviceId = enrollResult.deviceId.orEmpty(),
+                                                            deviceToken = enrollResult.deviceToken.orEmpty(),
+                                                            serverPublicKeySpki = enrollResult.serverPublicKeySpki.orEmpty(),
+                                                        ),
+                                                    )
+                                                    switchMode(AppMode.CHILD_LAUNCHER)
+                                                } else {
+                                                    authError = "Kód sa nepodarilo overiť. Skontroluj kód od rodiča."
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
                             }
-                        },
-                        onGenerateNonce = { challengeNonce = leaseStore.issueBreakGlassNonce() },
-                    )
+
+                            AppMode.CHILD_LAUNCHER -> {
+                                val currentChild = familyState.selectedChild
+                                val childQuests = familyState.quests.filter {
+                                    it.childId.isBlank() || it.childId == currentChild?.id
+                                }
+                                ChildLauncherScreen(
+                                    child = currentChild,
+                                    quests = childQuests,
+                                    rewards = familyState.rewards,
+                                    appRules = familyState.appRules,
+                                    parentPin = familyState.parentPin,
+                                    onSubmitQuest = { questId, photoUri ->
+                                        val target = familyState.quests.firstOrNull { it.id == questId } ?: return@ChildLauncherScreen
+                                        val validation = QuestSubmissionValidator.validate(target, photoUri)
+                                        if (!validation.allowed) {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                validation.errorMessageSk ?: QuestSubmissionValidator.SUBMIT_BLOCKED_SK,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            return@ChildLauncherScreen
+                                        }
+                                        val updatedQuests = familyState.quests.map { q ->
+                                            if (q.id == questId) {
+                                                q.copy(
+                                                    status = QuestStatus.PENDING_APPROVAL,
+                                                    photoUri = photoUri,
+                                                    submittedAtMs = System.currentTimeMillis(),
+                                                )
+                                            } else {
+                                                q
+                                            }
+                                        }
+                                        persistFamily(familyState.copy(quests = updatedQuests))
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Super! Úloha bola poslaná rodičovi.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onRedeemReward = { rewardId ->
+                                        val reward = familyState.rewards.firstOrNull { it.id == rewardId } ?: return@ChildLauncherScreen
+                                        val child = currentChild ?: return@ChildLauncherScreen
+                                        if (child.coins < reward.costCoins) return@ChildLauncherScreen
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == child.id) {
+                                                c.copy(
+                                                    coins = c.coins - reward.costCoins,
+                                                    dailyLimitMinutes = c.dailyLimitMinutes + reward.bonusMinutes,
+                                                )
+                                            } else {
+                                                c
+                                            }
+                                        }
+                                        val updatedRewards = familyState.rewards.map { r ->
+                                            if (r.id == rewardId) r.copy(redeemedCount = r.redeemedCount + 1) else r
+                                        }
+                                        persistFamily(familyState.copy(children = updatedChildren, rewards = updatedRewards))
+                                        Toast.makeText(this@MainActivity, "Odmena odomknutá!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onAskParent = { message ->
+                                        val alert = FamilyAlert(
+                                            id = UUID.randomUUID().toString(),
+                                            title = currentChild?.name?.ifBlank { "Dieťa" } ?: "Správa od dieťaťa",
+                                            message = message,
+                                            timestampMs = System.currentTimeMillis(),
+                                            severity = AlertSeverity.INFO,
+                                        )
+                                        persistFamily(familyState.copy(alerts = listOf(alert) + familyState.alerts))
+                                    },
+                                    onOpenApp = { packageName ->
+                                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                                        if (launch != null) {
+                                            runCatching { startActivity(launch) }
+                                        } else {
+                                            Toast.makeText(this@MainActivity, "Táto appka tu ešte nie je.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    onEnterParentZone = { switchMode(AppMode.PARENT_DASHBOARD) },
+                                )
+                            }
+
+                            AppMode.PARENT_DASHBOARD -> {
+                                ParentDashboardScreen(
+                                    state = familyState,
+                                    hasMapsKey = BuildConfig.HAS_MAPS_KEY,
+                                    tamperEvents = leaseStore.currentState().tamperEvents,
+                                    onSelectChild = { id -> persistFamily(familyState.copy(selectedChildId = id)) },
+                                    onAddChild = { name, age ->
+                                        val c = ChildProfile(
+                                            id = UUID.randomUUID().toString(),
+                                            name = name,
+                                            age = age,
+                                            pairingCode = generatePairingCode(),
+                                        )
+                                        persistFamily(
+                                            familyState.copy(
+                                                children = familyState.children + c,
+                                                selectedChildId = c.id,
+                                            ),
+                                        )
+                                    },
+                                    onAdjustDailyLimit = { childId, delta ->
+                                        val updated = familyState.children.map { c ->
+                                            if (c.id == childId) {
+                                                c.copy(dailyLimitMinutes = (c.dailyLimitMinutes + delta).coerceIn(15, 720))
+                                            } else {
+                                                c
+                                            }
+                                        }
+                                        persistFamily(familyState.copy(children = updated))
+                                    },
+                                    onToggleAppBlocked = { pkg ->
+                                        val updated = familyState.appRules.map { a ->
+                                            if (a.packageName == pkg) a.copy(blocked = !a.blocked) else a
+                                        }
+                                        persistFamily(familyState.copy(appRules = updated))
+                                    },
+                                    onAddAppRule = { label, pkg, cap ->
+                                        persistFamily(
+                                            familyState.copy(
+                                                appRules = familyState.appRules + AppRule(
+                                                    packageName = pkg,
+                                                    label = label,
+                                                    dailyCapMinutes = cap,
+                                                ),
+                                            ),
+                                        )
+                                    },
+                                    onAddSchedule = { label, start, end, days ->
+                                        persistFamily(
+                                            familyState.copy(
+                                                schedules = familyState.schedules + ScheduleRule(
+                                                    id = UUID.randomUUID().toString(),
+                                                    label = label,
+                                                    startTime = start,
+                                                    endTime = end,
+                                                    daysLabel = days,
+                                                ),
+                                            ),
+                                        )
+                                    },
+                                    onToggleSchedule = { id ->
+                                        val updated = familyState.schedules.map { s ->
+                                            if (s.id == id) s.copy(active = !s.active) else s
+                                        }
+                                        persistFamily(familyState.copy(schedules = updated))
+                                    },
+                                    onCreateQuest = { title, desc, xp, coins, mins, requiresPhoto ->
+                                        val q = QuestItem(
+                                            id = UUID.randomUUID().toString(),
+                                            childId = familyState.selectedChildId,
+                                            title = title,
+                                            description = desc,
+                                            rewardXp = xp,
+                                            rewardCoins = coins,
+                                            rewardMinutes = mins,
+                                            requiresPhotoProof = requiresPhoto,
+                                        )
+                                        persistFamily(familyState.copy(quests = listOf(q) + familyState.quests))
+                                    },
+                                    onApproveQuest = { questId ->
+                                        val target = familyState.quests.firstOrNull { it.id == questId } ?: return@ParentDashboardScreen
+                                        val updatedQuests = familyState.quests.map { q ->
+                                            if (q.id == questId) q.copy(status = QuestStatus.APPROVED) else q
+                                        }
+                                        val targetChildId = target.childId.ifBlank { familyState.selectedChildId }
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == targetChildId) {
+                                                val newXp = c.xp + target.rewardXp
+                                                c.copy(
+                                                    xp = newXp,
+                                                    coins = c.coins + target.rewardCoins,
+                                                    level = (newXp / 100) + 1,
+                                                    dailyLimitMinutes = c.dailyLimitMinutes + target.rewardMinutes,
+                                                )
+                                            } else {
+                                                c
+                                            }
+                                        }
+                                        persistFamily(familyState.copy(quests = updatedQuests, children = updatedChildren))
+                                    },
+                                    onRejectQuest = { questId ->
+                                        val updatedQuests = familyState.quests.map { q ->
+                                            if (q.id == questId) q.copy(status = QuestStatus.REJECTED, photoUri = null) else q
+                                        }
+                                        persistFamily(familyState.copy(quests = updatedQuests))
+                                    },
+                                    onCreateReward = { title, cost, mins ->
+                                        val r = RewardItem(
+                                            id = UUID.randomUUID().toString(),
+                                            title = title,
+                                            costCoins = cost,
+                                            bonusMinutes = mins,
+                                        )
+                                        persistFamily(familyState.copy(rewards = familyState.rewards + r))
+                                    },
+                                    onAddGeofence = { zone ->
+                                        persistFamily(familyState.copy(geofences = familyState.geofences + zone))
+                                    },
+                                    onDeleteGeofence = { id ->
+                                        persistFamily(familyState.copy(geofences = familyState.geofences.filterNot { it.id == id }))
+                                    },
+                                    onUpdatePin = { newPin ->
+                                        persistFamily(familyState.copy(parentPin = newPin))
+                                        Toast.makeText(this@MainActivity, "PIN bol zmenený.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onSwitchToChildMode = { switchMode(AppMode.CHILD_LAUNCHER) },
+                                    onOpenShieldWizard = { openWizardState.value = true },
+                                    onExportGdpr = {
+                                        val json = firebaseClient.exportFamilyJson(familyState)
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_TEXT, json)
+                                            putExtra(Intent.EXTRA_SUBJECT, "AegisQuest GDPR Export")
+                                        }
+                                        runCatching { startActivity(Intent.createChooser(share, "Exportovať údaje")) }
+                                    },
+                                    onDeleteGdpr = {
+                                        val uid = firebaseClient.currentUid()
+                                        if (uid != null) {
+                                            scope.launch(Dispatchers.IO) {
+                                                firebaseClient.deleteFamilyData(uid)
+                                            }
+                                        }
+                                        localStore.clearAll()
+                                        familyState = FamilyState()
+                                        switchMode(AppMode.ONBOARDING)
+                                    },
+                                    onSignOut = {
+                                        firebaseClient.signOut()
+                                        switchMode(AppMode.ONBOARDING)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -288,272 +579,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_WIZARD, false)) {
-            showWizardState.value = true
+            openWizardState.value = true
         }
     }
+
+    private fun generatePairingCode(): String =
+        (100000 + Random.nextInt(900000)).toString()
 
     companion object {
-        const val CHILD_LAUNCHER_ASSET_URL = LocalAssetWebViewClient.ASSET_BASE_URL
         const val EXTRA_OPEN_WIZARD = "open_wizard"
     }
-}
-
-@Composable
-private fun EnrollmentWizardScreen(
-    activeTier: ProtectionTier,
-    isDeviceOwner: Boolean,
-    isDeviceAdmin: Boolean,
-    accessibilityEnabled: Boolean,
-    usageAccessEnabled: Boolean,
-    activeRestrictionCount: Int,
-    isEnrolled: Boolean,
-    deviceId: String,
-    policyVersion: Long,
-    clockIntegrityOk: Boolean,
-    tamperCount: Int,
-    vpnActive: Boolean,
-    vpnBlockedCount: Long,
-    vpnForwardedCount: Long,
-    backendUrl: String,
-    syncStatus: String,
-    syncError: String?,
-    syncInProgress: Boolean,
-    remainingPoolSec: Long,
-    activeQuestCount: Int,
-    challengeNonce: String?,
-    onBackToLauncher: () -> Unit,
-    onEnableDeviceAdmin: () -> Unit,
-    onOpenAccessibility: () -> Unit,
-    onOpenUsageAccess: () -> Unit,
-    onStartVpn: () -> Unit,
-    onSyncNow: () -> Unit,
-    onGenerateNonce: () -> Unit,
-) {
-    val scrollState = rememberScrollState()
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = NordicCarbon,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = "AEGISQUEST SHIELD",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = NordicGold,
-                    )
-                    Text(
-                        text = activeTier.displayTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NordicMuted,
-                    )
-                }
-                OutlinedButton(onClick = onBackToLauncher) {
-                    Text("Launcher", color = NordicGold)
-                }
-            }
-
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = NordicSurface,
-                contentColor = NordicGold,
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Standard Guard") },
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Fortress Upgrade") },
-                )
-            }
-
-            if (selectedTab == 0) {
-                SectionCard {
-                    Text(
-                        text = "Click & Go — Works with Google Account",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NordicCream,
-                    )
-                    ChecklistRow("Device Admin (blocks uninstall)", isDeviceAdmin, onEnableDeviceAdmin)
-                    ChecklistRow("Accessibility Guard (anti-tamper)", accessibilityEnabled, onOpenAccessibility)
-                    ChecklistRow("Usage Access (app metering)", usageAccessEnabled, onOpenUsageAccess)
-                    ChecklistRow("VPN Filter (DNS / DoH / QUIC)", vpnActive, onStartVpn)
-                }
-
-                SectionCard {
-                    StatusRow("Active Restrictions", "$activeRestrictionCount rules", activeRestrictionCount > 0)
-                    StatusRow("DNS Blocked / Fwd", "$vpnBlockedCount / $vpnForwardedCount", true)
-                    StatusRow("Clock Integrity", if (clockIntegrityOk) "VERIFIED" else "DRIFT ALERT", clockIntegrityOk)
-                    StatusRow("Tamper Alerts", tamperCount.toString(), tamperCount == 0)
-                }
-            } else {
-                SectionCard {
-                    Text(
-                        text = "Fortress Mode Upgrade (Device Owner)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NordicGold,
-                    )
-                    StatusRow("Device Owner Status", if (isDeviceOwner) "ACTIVE" else "NOT ACTIVE", isDeviceOwner)
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "1. Temporarily sign out Google accounts in Settings.\n" +
-                            "2. Activate Fortress Device Owner via QR provisioning or ADB:\n" +
-                            "   adb shell dpm set-device-owner app.aegisquest.dpc/.dpc.AegisQuestDeviceAdminReceiver\n" +
-                            "3. Sign the child's Google account right back in — everything works normally!\n" +
-                            "4. Verify locks (uninstall block, Safe Mode, Factory Reset, Private DNS).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NordicCream,
-                    )
-                }
-            }
-
-            SectionCard {
-                Text(
-                    text = "Live Sync & Quests",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NordicCream,
-                )
-                StatusRow("Enrollment", if (isEnrolled) "ENROLLED" else "PENDING", isEnrolled)
-                StatusRow("Device ID", deviceId, true)
-                StatusRow("Policy Version", "v$policyVersion", true)
-                StatusRow("Time Remaining", formatRemaining(remainingPoolSec), remainingPoolSec > 0L)
-                StatusRow("Active Quests", activeQuestCount.toString(), true)
-                StatusRow("Backend Sync", if (syncInProgress) "SYNCING..." else syncStatus, syncStatus == "OK")
-                Text(
-                    text = backendUrl,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = NordicMuted,
-                )
-                if (!syncError.isNullOrBlank()) {
-                    Text(
-                        text = syncError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NordicGold,
-                    )
-                }
-                Button(
-                    onClick = onSyncNow,
-                    enabled = !syncInProgress,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NordicGold,
-                        contentColor = NordicCarbon,
-                    ),
-                ) {
-                    Text(
-                        text = if (syncInProgress) "Syncing..." else "Sync Now ($backendUrl)",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            SectionCard {
-                Text(
-                    text = "Break-Glass Unenroll Challenge",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NordicCream,
-                )
-                if (challengeNonce != null) {
-                    Text(
-                        text = "$deviceId||$challengeNonce||UNENROLL",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = NordicGold,
-                    )
-                }
-                Button(
-                    onClick = onGenerateNonce,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NordicGold,
-                        contentColor = NordicCarbon,
-                    ),
-                ) {
-                    Text("Issue Challenge Nonce", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChecklistRow(label: String, enabled: Boolean, onAction: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = NordicCream,
-            modifier = Modifier.weight(1f),
-        )
-        if (enabled) {
-            Text(
-                text = "ON",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = NordicSuccess,
-            )
-        } else {
-            OutlinedButton(onClick = onAction) {
-                Text("Enable", color = NordicGold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionCard(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(NordicSurface, RoundedCornerShape(12.dp))
-            .border(1.dp, NordicBorder, RoundedCornerShape(12.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun StatusRow(label: String, value: String, healthy: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = NordicMuted)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (healthy) NordicSuccess else NordicGold,
-        )
-    }
-}
-
-private fun formatRemaining(seconds: Long): String {
-    if (seconds <= 0L) return "0m"
-    val mins = seconds / 60L
-    val hours = mins / 60L
-    val remMins = mins % 60L
-    return if (hours > 0L) "${hours}h ${remMins}m" else "${remMins}m"
 }

@@ -277,6 +277,46 @@ export class ParentApiClient {
     return this.request('GET', '/api/families/overview');
   }
 
+  createFamily(name: string): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/families/create', { name });
+  }
+
+  addChild(
+    name: string,
+    age: number,
+  ): Promise<ApiResult<{ childId?: string; name?: string; age?: number; childToken?: string }>> {
+    return this.request('POST', '/api/families/children', { name, age });
+  }
+
+  createQuest(payload: {
+    childId: string;
+    title: string;
+    type: 'CHORE' | 'HOMEWORK' | 'READING' | 'EXERCISE' | 'HABIT';
+    xpReward: number;
+    coinsReward: number;
+    requiresPhotoProof: boolean;
+  }): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/quests', payload);
+  }
+
+  getGeofences(): Promise<ApiResult<{ geofences?: Record<string, unknown>[] }>> {
+    return this.request('GET', '/api/geofences');
+  }
+
+  createGeofence(payload: {
+    name: string;
+    lat: number;
+    lng: number;
+    radiusMeters: number;
+    zoneType?: 'HOME' | 'SCHOOL' | 'RESTRICTED';
+  }): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/geofences', payload);
+  }
+
+  deleteGeofence(id: string): Promise<ApiResult<{ ok: boolean }>> {
+    return this.request('DELETE', `/api/geofences/${encodeURIComponent(id)}`);
+  }
+
   reviewQuestSubmission(
     questId: string,
     submissionId: string,

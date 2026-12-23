@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegisQuest.Desktop.ViewModels"
+             x:Class="AegisQuest.Desktop.Views.OnboardingView"
+             x:DataType="vm:OnboardingViewModel"
+             Background="{StaticResource AqCanvasBrush}">
+
+  <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520" Margin="24">
+    <Border Classes="card" Padding="32">
+      <StackPanel Spacing="18">
+        <!-- Brand Header -->
+        <StackPanel Spacing="6">
+          <Border Width="48" Height="48" CornerRadius="12"
+                  Background="{StaticResource AqElevatedBrush}"
+                  BorderBrush="{StaticResource AqGoldBrush}"
+                  BorderThickness="2"
+                  HorizontalAlignment="Left">
+            <TextBlock Text="AQ"
+                       FontWeight="Bold"
+                       FontSize="18"
+                       Foreground="{StaticResource AqGoldBrightBrush}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="AegisQuest"
+                     FontSize="28"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource AqInkBrush}" />
+          <TextBlock Text="Štít pre rodičov, dobrodružstvo pre deti."
+                     FontSize="14"
+                     Foreground="{StaticResource AqInkMutedBrush}" />
+        </StackPanel>
+
+        <!-- Step 1: Parent Login / Register -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsAuthStep}">
+          <TextBlock Text="Prihlásenie rodiča"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+
+          <TextBox Watermark="E-mail rodiča"
+                   Text="{Binding Email}" />
+          <TextBox Watermark="Heslo (min. 6 znakov)"
+                   PasswordChar="•"
+                   Text="{Binding Password}" />
+
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="{StaticResource AqDangerBrush}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding StatusMessage}"
+                     Foreground="{StaticResource AqGreenBrush}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <Button Classes="gold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Prihlásiť sa / Vytvoriť účet"
+                  Command="{Binding SubmitAuthCommand}"
+                  IsEnabled="{Binding !IsBusy}" />
+
+          <Button Classes="secondary"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Prepnúť prihlásenie / registrácia"
+                  Command="{Binding ToggleAuthModeCommand}" />
+
+          <Border Height="1" Background="{StaticResource AqBorderBrush}" Margin="0,4" />
+
+          <Button Classes="secondary"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Spárovať detské zariadenie"
+                  Command="{Binding ShowPairDeviceStepCommand}" />
+        </StackPanel>
+
+        <!-- Step 2: Create Family -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsCreateFamilyStep}">
+          <TextBlock Text="Vytvorte svoju rodinu"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+          <TextBox Watermark="Názov rodiny" Text="{Binding FamilyName}" />
+          <TextBox Watermark="Rodičovský PIN (voliteľný, min. 4 znaky)"
+                   PasswordChar="•"
+                   Text="{Binding ParentPin}" />
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="{StaticResource AqDangerBrush}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Classes="gold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Pokračovať"
+                  Command="{Binding CreateFamilyCommand}" />
+        </StackPanel>
+
+        <!-- Step 3: Add First Child -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsAddFirstChildStep}">
+          <TextBlock Text="Pridajte prvé dieťa"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+          <TextBox Watermark="Meno dieťaťa" Text="{Binding FirstChildName}" />
+          <Grid ColumnDefinitions="*,12,*">
+            <StackPanel Grid.Column="0" Spacing="4">
+              <TextBlock Text="Vek" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+              <NumericUpDown Minimum="3" Maximum="18" Value="{Binding FirstChildAge}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+              <TextBlock Text="Denný limit (min)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+              <NumericUpDown Minimum="15" Maximum="600" Increment="15" Value="{Binding FirstChildDailyLimitMinutes}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="{StaticResource AqDangerBrush}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Classes="gold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Vstúpiť do Centra rodiča"
+                  Command="{Binding FinishWithFirstChildCommand}" />
+          <Button Classes="secondary"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Preskočiť a pridať dieťa neskôr"
+                  Command="{Binding SkipFirstChildAndOpenParentCommand}" />
+        </StackPanel>
+
+        <!-- Alternative Flow: Pair Child Device -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsPairChildDeviceStep}">
+          <TextBlock Text="Spárovať detské zariadenie"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+          <TextBlock Text="Zadajte párovací kód z aplikácie rodiča."
+                     Foreground="{StaticResource AqInkMutedBrush}" />
+          <TextBox Watermark="Párovací kód (napr. AB12CD)" Text="{Binding PairingCodeInput}" />
+          <TextBox Watermark="Meno alebo prezývka dieťaťa" Text="{Binding ChildDeviceNickname}" />
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="{StaticResource AqDangerBrush}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Classes="gold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Spárovať a spustiť detský režim"
+                  Command="{Binding PairChildDeviceCommand}" />
+          <Button Classes="secondary"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Späť na prihlásenie rodiča"
+                  Command="{Binding BackToAuthStepCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

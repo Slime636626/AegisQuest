@@ -56,6 +56,7 @@ export interface QuestRecord {
   type: 'CHORE' | 'HOMEWORK' | 'READING' | 'EXERCISE' | 'HABIT';
   xpReward: number;
   coinsReward: number;
+  requiresPhotoProof?: boolean;
   active: boolean;
   createdAt: string;
 }
@@ -69,6 +70,7 @@ export interface QuestSubmissionRecord {
   childId: string;
   status: SubmissionStatus;
   note?: string;
+  proofUrl?: string;
   proofStorageKey?: string;
   proofMime?: string;
   proofCreatedAt?: string;

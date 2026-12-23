@@ -1,0 +1,617 @@
+rules_version = '2';
+
+// ===============================================================
+// AegisQuest Cloud Firestore Security Rules (Production Prototype)
+// Project: aegisquest-1a37c (Firestore eur3)
+// ===============================================================
+//
+// Assumed Data Model
+// ===============================================================
+//
+// All tenant documents are scoped under /families/{familyId} with strict
+// multi-tenant isolation enforced via custom claims (preferred) or verified
+// parent/child membership in the user's own /users/{userId} document.
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - userId: string (required, immutable, == auth.uid)
+//   - familyId: string (required, immutable once assigned by server/create)
+//   - email: string (required, valid email, <= 254 chars, PII - owner only)
+//   - role: string (required, enum ['PARENT', 'CHILD'], immutable by client)
+//   - pushToken: string (optional, <= 512 chars)
+//   - createdAt: timestamp (required, immutable)
+//
+// Collection: families
+// Document ID: {familyId}
+// Fields:
+//   - familyId: string (required, immutable, == doc id)
+//   - familyName: string (required, 1..100 chars)
+//   - ownerUid: string (required, immutable, == creator auth.uid)
+//   - signingPublicKeyPem: string (required, <= 4096 chars)
+//   - createdAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/children
+// Document ID: {childId}
+// Fields:
+//   - childId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - name: string (required, 1..80 chars)
+//   - age: int (required, 1..21)
+//   - xp: int (required, >= 0, parent/server only)
+//   - level: int (required, >= 1, parent/server only)
+//   - coins: int (required, >= 0, parent/server only)
+//   - streakDays: int (required, >= 0, parent/server only)
+//   - lastQuestDate: string (optional, <= 32 chars)
+//   - badges: list<string> (required, <= 100 items)
+//   - createdAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/devices
+// Document ID: {deviceId}
+// Fields:
+//   - deviceId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - childId: string (required, immutable)
+//   - platform: string (required, enum)
+//   - bindingMode: string (required, enum ['DEVICE_1_TO_1', 'OS_USER_SID', 'OS_USER_UID'])
+//   - osSubjectId: string (optional, <= 128 chars)
+//   - displayName: string (required, 1..120 chars)
+//   - publicKeyPem: string (optional, <= 4096 chars)
+//   - lastSyncAt: timestamp (optional)
+//   - createdAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/quests
+// Document ID: {questId}
+// Fields:
+//   - questId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - childId: string (required, immutable)
+//   - title: string (required, 1..200 chars)
+//   - type: string (required, enum ['CHORE', 'HOMEWORK', 'READING', 'EXERCISE', 'HABIT'])
+//   - xpReward: int (required, 0..100000)
+//   - coinsReward: int (required, 0..100000)
+//   - requiresPhotoProof: bool (required)
+//   - active: bool (required)
+//   - createdAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/quest_submissions
+// Document ID: {submissionId}
+// Fields:
+//   - submissionId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - questId: string (required, immutable, must reference quest in same family)
+//   - childId: string (required, immutable)
+//   - status: string (required, enum ['PENDING', 'APPROVED', 'REJECTED'])
+//   - note: string (optional, <= 1000 chars)
+//   - proofUrl: string (optional, https:// or gs:// or family-scoped path, <= 1024 chars)
+//   - proofBase64: string (optional, <= 700000 chars)
+//   - proofMime: string (optional, <= 64 chars)
+//   - reviewerUserId: string (optional, <= 128 chars)
+//   - reviewComment: string (optional, <= 500 chars)
+//   - submittedAt: timestamp (required, immutable)
+//   - reviewedAt: timestamp (optional)
+//
+// Subcollection: families/{familyId}/reward_items
+// Document ID: {itemId}
+// Fields:
+//   - id: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - title: string (required, 1..120 chars)
+//   - kind: string (required, enum ['SYSTEM_BONUS_MINUTES', 'SYSTEM_BEDTIME_EXTENSION', 'REAL_WORLD'])
+//   - costCoins: int (required, > 0, <= 1000000)
+//   - dailyCapPerChild: int (required, > 0, <= 100)
+//   - minutesDelta: int (optional, 0..1440)
+//   - createdAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/reward_ledger (APPEND-ONLY IMMUTABLE!)
+// Document ID: {ledgerId}
+// Fields:
+//   - ledgerId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - childId: string (required, immutable)
+//   - itemId: string (required, immutable)
+//   - status: string (required, enum ['APPLIED', 'PENDING_PARENT', 'REJECTED'])
+//   - coinsSpent: int (required, >= 0, <= 1000000)
+//   - redeemedAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/geofence_zones
+// Document ID: {zoneId}
+// Fields:
+//   - zoneId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - name: string (required, 1..100 chars)
+//   - lat: number (required, -90..90)
+//   - lng: number (required, -180..180)
+//   - radiusMeters: number (required, > 0, <= 50000)
+//   - createdAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/time_pools
+// Document ID: {poolId}
+// Fields:
+//   - poolId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - childId: string (required, immutable)
+//   - category: string (required, 1..64 chars)
+//   - dailyLimitMinutes: int (required, 0..1440)
+//   - weekendLimitMinutes: int (required, 0..1440)
+//   - bonusMinutesToday: int (required, 0..1440)
+//   - usedMinutesToday: int (required, 0..1440)
+//   - updatedAt: timestamp (required)
+//
+// Subcollection: families/{familyId}/location_pings
+// Document ID: {pingId}
+// Fields:
+//   - pingId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - childId: string (required, immutable)
+//   - lat: number (required, -90..90)
+//   - lng: number (required, -180..180)
+//   - accuracyMeters: number (optional, >= 0, <= 100000)
+//   - recordedAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/tamper_events
+// Document ID: {eventId}
+// Fields:
+//   - eventId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - deviceId: string (required, immutable)
+//   - eventType: string (required, 1..100 chars)
+//   - severity: string (required, enum ['INFO', 'WARN', 'CRITICAL'])
+//   - details: map (required, <= 20 keys)
+//   - recordedAt: timestamp (required, immutable)
+//
+// Subcollection: families/{familyId}/exception_requests
+// Document ID: {exceptionId}
+// Fields:
+//   - exceptionId: string (required, immutable)
+//   - familyId: string (required, immutable, == path familyId)
+//   - childId: string (required, immutable)
+//   - deviceId: string (optional, <= 128 chars)
+//   - reason: string (required, 1..500 chars)
+//   - requestedMinutes: int (required, 1..1440)
+//   - status: string (required, enum ['PENDING', 'APPROVED', 'REJECTED'])
+//   - createdAt: timestamp (required, immutable)
+//   - reviewedAt: timestamp (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------
+    // Helper Functions
+    // ---------------------------------------------------------------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userRole() {
+      return request.auth.token.role;
+    }
+
+    function tokenFamilyId() {
+      return request.auth.token.familyId;
+    }
+
+    function tokenChildId() {
+      return request.auth.token.childId;
+    }
+
+    // Strict multi-tenant isolation: caller must belong to {familyId}
+    function isFamilyMember(familyId) {
+      return isAuthenticated() &&
+             tokenFamilyId() is string &&
+             tokenFamilyId() == familyId;
+    }
+
+    function isParent(familyId) {
+      return isFamilyMember(familyId) && userRole() == 'PARENT';
+    }
+
+    function isChild(familyId) {
+      return isFamilyMember(familyId) && userRole() == 'CHILD';
+    }
+
+    function isSelfChild(familyId, childId) {
+      return isChild(familyId) &&
+             tokenChildId() is string &&
+             tokenChildId() == childId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidProofUrl(url, familyId) {
+      return url is string &&
+             url.size() > 0 &&
+             url.size() <= 1024 &&
+             (url.matches("^https://.*") ||
+              url.matches("^families/" + familyId + "/proofs/.*") ||
+              url.matches("^gs://[^/]+/families/" + familyId + "/proofs/.*"));
+    }
+
+    function isValidProofBase64(b64) {
+      return b64 is string && b64.size() > 0 && b64.size() <= 700000;
+    }
+
+    // ---------------------------------------------------------------
+    // Domain Validators (called in BOTH create and update)
+    // ---------------------------------------------------------------
+    function isValidUser(data, userId) {
+      return hasRequiredFields(['userId', 'familyId', 'email', 'role', 'createdAt']) &&
+             hasOnlyAllowedFields(['userId', 'familyId', 'email', 'role', 'pushToken', 'createdAt']) &&
+             data.userId == userId &&
+             isNonEmptyString(data.familyId, 128) &&
+             isValidEmail(data.email) &&
+             data.role in ['PARENT', 'CHILD'] &&
+             isOptionalString('pushToken', 1, 512) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidFamily(data, familyId) {
+      return hasRequiredFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'createdAt']) &&
+             hasOnlyAllowedFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'createdAt']) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.familyName, 100) &&
+             isNonEmptyString(data.ownerUid, 128) &&
+             isNonEmptyString(data.signingPublicKeyPem, 4096) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidChild(data, familyId) {
+      return hasRequiredFields(['childId', 'familyId', 'name', 'age', 'xp', 'level', 'coins', 'streakDays', 'badges', 'createdAt']) &&
+             hasOnlyAllowedFields(['childId', 'familyId', 'name', 'age', 'xp', 'level', 'coins', 'streakDays', 'lastQuestDate', 'badges', 'createdAt']) &&
+             isNonEmptyString(data.childId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.name, 80) &&
+             data.age is int && data.age >= 1 && data.age <= 21 &&
+             data.xp is int && data.xp >= 0 &&
+             data.level is int && data.level >= 1 &&
+             data.coins is int && data.coins >= 0 &&
+             data.streakDays is int && data.streakDays >= 0 &&
+             isOptionalString('lastQuestDate', 1, 32) &&
+             data.badges is list && data.badges.size() <= 100 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidDevice(data, familyId) {
+      return hasRequiredFields(['deviceId', 'familyId', 'childId', 'platform', 'bindingMode', 'displayName', 'createdAt']) &&
+             hasOnlyAllowedFields(['deviceId', 'familyId', 'childId', 'platform', 'bindingMode', 'osSubjectId', 'displayName', 'publicKeyPem', 'lastSyncAt', 'createdAt']) &&
+             isNonEmptyString(data.deviceId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.childId, 128) &&
+             data.platform in ['ANDROID', 'IOS', 'WINDOWS', 'MACOS', 'LINUX', 'CHROMEOS', 'TV'] &&
+             data.bindingMode in ['DEVICE_1_TO_1', 'OS_USER_SID', 'OS_USER_UID'] &&
+             isOptionalString('osSubjectId', 1, 128) &&
+             isNonEmptyString(data.displayName, 120) &&
+             isOptionalString('publicKeyPem', 1, 4096) &&
+             (!( 'lastSyncAt' in data ) || data.lastSyncAt is timestamp) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidQuest(data, familyId) {
+      return hasRequiredFields(['questId', 'familyId', 'childId', 'title', 'type', 'xpReward', 'coinsReward', 'requiresPhotoProof', 'active', 'createdAt']) &&
+             hasOnlyAllowedFields(['questId', 'familyId', 'childId', 'title', 'type', 'xpReward', 'coinsReward', 'requiresPhotoProof', 'active', 'createdAt']) &&
+             isNonEmptyString(data.questId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.childId, 128) &&
+             isNonEmptyString(data.title, 200) &&
+             data.type in ['CHORE', 'HOMEWORK', 'READING', 'EXERCISE', 'HABIT'] &&
+             data.xpReward is int && data.xpReward >= 0 && data.xpReward <= 100000 &&
+             data.coinsReward is int && data.coinsReward >= 0 && data.coinsReward <= 100000 &&
+             data.requiresPhotoProof is bool &&
+             data.active is bool &&
+             data.createdAt is timestamp;
+    }
+
+    function hasPhotoProof(data, familyId) {
+      return (('proofUrl' in data) && isValidProofUrl(data.proofUrl, familyId)) ||
+             (('proofBase64' in data) && isValidProofBase64(data.proofBase64));
+    }
+
+    function questRequiresPhotoProof(familyId, questId) {
+      let questPath = /databases/$(database)/documents/families/$(familyId)/quests/$(questId);
+      return exists(questPath) && get(questPath).data.requiresPhotoProof == true;
+    }
+
+    function isValidQuestSubmission(data, familyId) {
+      let questPath = /databases/$(database)/documents/families/$(familyId)/quests/$(data.questId);
+      return hasRequiredFields(['submissionId', 'familyId', 'questId', 'childId', 'status', 'submittedAt']) &&
+             hasOnlyAllowedFields([
+               'submissionId', 'familyId', 'questId', 'childId', 'status',
+               'note', 'proofUrl', 'proofBase64', 'proofMime',
+               'reviewerUserId', 'reviewComment', 'submittedAt', 'reviewedAt'
+             ]) &&
+             isNonEmptyString(data.submissionId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.questId, 128) &&
+             exists(questPath) &&
+             isNonEmptyString(data.childId, 128) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isOptionalString('note', 0, 1000) &&
+             (!('proofUrl' in data) || isValidProofUrl(data.proofUrl, familyId)) &&
+             (!('proofBase64' in data) || isValidProofBase64(data.proofBase64)) &&
+             isOptionalString('proofMime', 1, 64) &&
+             isOptionalString('reviewerUserId', 1, 128) &&
+             isOptionalString('reviewComment', 0, 500) &&
+             data.submittedAt is timestamp &&
+             (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+             // HARD RULE: Reject submissions where quest.requiresPhotoProof == true and proof is empty!
+             (!questRequiresPhotoProof(familyId, data.questId) || hasPhotoProof(data, familyId));
+    }
+
+    function isValidRewardItem(data, familyId) {
+      return hasRequiredFields(['id', 'familyId', 'title', 'kind', 'costCoins', 'dailyCapPerChild', 'createdAt']) &&
+             hasOnlyAllowedFields(['id', 'familyId', 'title', 'kind', 'costCoins', 'dailyCapPerChild', 'minutesDelta', 'createdAt']) &&
+             isNonEmptyString(data.id, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.title, 120) &&
+             data.kind in ['SYSTEM_BONUS_MINUTES', 'SYSTEM_BEDTIME_EXTENSION', 'REAL_WORLD'] &&
+             data.costCoins is int && data.costCoins > 0 && data.costCoins <= 1000000 &&
+             data.dailyCapPerChild is int && data.dailyCapPerChild > 0 && data.dailyCapPerChild <= 100 &&
+             (!('minutesDelta' in data) || (data.minutesDelta is int && data.minutesDelta >= 0 && data.minutesDelta <= 1440)) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidRewardLedger(data, familyId) {
+      return hasRequiredFields(['ledgerId', 'familyId', 'childId', 'itemId', 'status', 'coinsSpent', 'redeemedAt']) &&
+             hasOnlyAllowedFields(['ledgerId', 'familyId', 'childId', 'itemId', 'status', 'coinsSpent', 'redeemedAt']) &&
+             isNonEmptyString(data.ledgerId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.childId, 128) &&
+             isNonEmptyString(data.itemId, 128) &&
+             data.status in ['APPLIED', 'PENDING_PARENT', 'REJECTED'] &&
+             data.coinsSpent is int && data.coinsSpent >= 0 && data.coinsSpent <= 1000000 &&
+             data.redeemedAt is timestamp;
+    }
+
+    function isValidGeofenceZone(data, familyId) {
+      return hasRequiredFields(['zoneId', 'familyId', 'name', 'lat', 'lng', 'radiusMeters', 'createdAt']) &&
+             hasOnlyAllowedFields(['zoneId', 'familyId', 'name', 'lat', 'lng', 'radiusMeters', 'createdAt']) &&
+             isNonEmptyString(data.zoneId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.name, 100) &&
+             data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+             data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+             data.radiusMeters is number && data.radiusMeters > 0 && data.radiusMeters <= 50000 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidTimePool(data, familyId) {
+      return hasRequiredFields(['poolId', 'familyId', 'childId', 'category', 'dailyLimitMinutes', 'weekendLimitMinutes', 'bonusMinutesToday', 'usedMinutesToday', 'updatedAt']) &&
+             hasOnlyAllowedFields(['poolId', 'familyId', 'childId', 'category', 'dailyLimitMinutes', 'weekendLimitMinutes', 'bonusMinutesToday', 'usedMinutesToday', 'updatedAt']) &&
+             isNonEmptyString(data.poolId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.childId, 128) &&
+             isNonEmptyString(data.category, 64) &&
+             data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 0 && data.dailyLimitMinutes <= 1440 &&
+             data.weekendLimitMinutes is int && data.weekendLimitMinutes >= 0 && data.weekendLimitMinutes <= 1440 &&
+             data.bonusMinutesToday is int && data.bonusMinutesToday >= 0 && data.bonusMinutesToday <= 1440 &&
+             data.usedMinutesToday is int && data.usedMinutesToday >= 0 && data.usedMinutesToday <= 1440 &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidLocationPing(data, familyId) {
+      return hasRequiredFields(['pingId', 'familyId', 'childId', 'lat', 'lng', 'recordedAt']) &&
+             hasOnlyAllowedFields(['pingId', 'familyId', 'childId', 'lat', 'lng', 'accuracyMeters', 'recordedAt']) &&
+             isNonEmptyString(data.pingId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.childId, 128) &&
+             data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+             data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+             (!('accuracyMeters' in data) || (data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 100000)) &&
+             data.recordedAt is timestamp;
+    }
+
+    function isValidTamperEvent(data, familyId) {
+      return hasRequiredFields(['eventId', 'familyId', 'deviceId', 'eventType', 'severity', 'details', 'recordedAt']) &&
+             hasOnlyAllowedFields(['eventId', 'familyId', 'deviceId', 'eventType', 'severity', 'details', 'recordedAt']) &&
+             isNonEmptyString(data.eventId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.deviceId, 128) &&
+             isNonEmptyString(data.eventType, 100) &&
+             data.severity in ['INFO', 'WARN', 'CRITICAL'] &&
+             data.details is map && data.details.keys().size() <= 20 &&
+             data.recordedAt is timestamp;
+    }
+
+    function isValidExceptionRequest(data, familyId) {
+      return hasRequiredFields(['exceptionId', 'familyId', 'childId', 'reason', 'requestedMinutes', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields(['exceptionId', 'familyId', 'childId', 'deviceId', 'reason', 'requestedMinutes', 'status', 'createdAt', 'reviewedAt']) &&
+             isNonEmptyString(data.exceptionId, 128) &&
+             data.familyId == familyId &&
+             isNonEmptyString(data.childId, 128) &&
+             isOptionalString('deviceId', 1, 128) &&
+             isNonEmptyString(data.reason, 500) &&
+             data.requestedMinutes is int && data.requestedMinutes >= 1 && data.requestedMinutes <= 1440 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.createdAt is timestamp &&
+             (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    // ---------------------------------------------------------------
+    // Users (PII — strictly owner read/write, NO role self-escalation!)
+    // ---------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId) &&
+                       // Client self-registration cannot mint elevated roles or hijack another family
+                       request.resource.data.role == 'PARENT' &&
+                       request.resource.data.familyId == userId;
+      allow update: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['userId', 'familyId', 'role', 'createdAt']);
+      allow delete: if false; // GDPR erasure handled via Admin SDK backend
+    }
+
+    // ---------------------------------------------------------------
+    // Families (strict tenant boundary)
+    // ---------------------------------------------------------------
+    match /families/{familyId} {
+      allow read: if isParent(familyId);
+      allow create: if isAuthenticated() &&
+                       isValidFamily(request.resource.data, familyId) &&
+                       request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isParent(familyId) &&
+                       isValidFamily(request.resource.data, familyId) &&
+                       areImmutableFieldsUnchanged(['familyId', 'ownerUid', 'createdAt']);
+      allow delete: if false; // GDPR erasure handled via Admin SDK backend
+
+      // Children profiles
+      match /children/{childId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, childId);
+        allow create: if isParent(familyId) && isValidChild(request.resource.data, familyId);
+        allow update: if isParent(familyId) &&
+                         isValidChild(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['childId', 'familyId', 'createdAt']);
+        allow delete: if isParent(familyId);
+      }
+
+      // Devices
+      match /devices/{deviceId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, resource.data.childId);
+        allow create: if isParent(familyId) && isValidDevice(request.resource.data, familyId);
+        allow update: if isParent(familyId) &&
+                         isValidDevice(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['deviceId', 'familyId', 'childId', 'createdAt']);
+        allow delete: if isParent(familyId);
+      }
+
+      // Quests
+      match /quests/{questId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, resource.data.childId);
+        allow create: if isParent(familyId) && isValidQuest(request.resource.data, familyId);
+        allow update: if isParent(familyId) &&
+                         isValidQuest(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['questId', 'familyId', 'childId', 'createdAt']);
+        allow delete: if isParent(familyId);
+      }
+
+      // Quest submissions (HARD PHOTO PROOF GATE)
+      match /quest_submissions/{submissionId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, resource.data.childId);
+        allow create: if isValidQuestSubmission(request.resource.data, familyId) &&
+                         request.resource.data.status == 'PENDING' &&
+                         !('reviewerUserId' in request.resource.data) &&
+                         !('reviewedAt' in request.resource.data) &&
+                         (isParent(familyId) || isSelfChild(familyId, request.resource.data.childId));
+        allow update: if isParent(familyId) &&
+                         isValidQuestSubmission(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['submissionId', 'familyId', 'questId', 'childId', 'submittedAt']) &&
+                         // Only PENDING -> APPROVED | REJECTED transition allowed
+                         resource.data.status == 'PENDING' &&
+                         request.resource.data.status in ['APPROVED', 'REJECTED'] &&
+                         request.resource.data.reviewerUserId == request.auth.uid;
+        allow delete: if false; // Retention purge via Admin SDK
+      }
+
+      // Reward shop items
+      match /reward_items/{itemId} {
+        allow read: if isFamilyMember(familyId);
+        allow create: if isParent(familyId) && isValidRewardItem(request.resource.data, familyId);
+        allow update: if isParent(familyId) &&
+                         isValidRewardItem(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['id', 'familyId', 'createdAt']);
+        allow delete: if isParent(familyId);
+      }
+
+      // Reward ledger (STRICTLY APPEND-ONLY IMMUTABLE!)
+      match /reward_ledger/{ledgerId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, resource.data.childId);
+        allow create: if isParent(familyId) && isValidRewardLedger(request.resource.data, familyId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Geofence zones
+      match /geofence_zones/{zoneId} {
+        allow read: if isParent(familyId);
+        allow create: if isParent(familyId) && isValidGeofenceZone(request.resource.data, familyId);
+        allow update: if isParent(familyId) &&
+                         isValidGeofenceZone(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['zoneId', 'familyId', 'createdAt']);
+        allow delete: if isParent(familyId);
+      }
+
+      // Time pools
+      match /time_pools/{poolId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, resource.data.childId);
+        allow create: if isParent(familyId) && isValidTimePool(request.resource.data, familyId);
+        allow update: if isParent(familyId) &&
+                         isValidTimePool(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['poolId', 'familyId', 'childId']);
+        allow delete: if isParent(familyId);
+      }
+
+      // Location pings (append-only from child/parent; purged by backend retention job)
+      match /location_pings/{pingId} {
+        allow read: if isParent(familyId);
+        allow create: if isValidLocationPing(request.resource.data, familyId) &&
+                         (isParent(familyId) || isSelfChild(familyId, request.resource.data.childId));
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Tamper events (parent-read only; no child read/tampering)
+      match /tamper_events/{eventId} {
+        allow read: if isParent(familyId);
+        allow create: if isFamilyMember(familyId) && isValidTamperEvent(request.resource.data, familyId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Exception requests
+      match /exception_requests/{exceptionId} {
+        allow read: if isParent(familyId) || isSelfChild(familyId, resource.data.childId);
+        allow create: if isValidExceptionRequest(request.resource.data, familyId) &&
+                         request.resource.data.status == 'PENDING' &&
+                         !('reviewedAt' in request.resource.data) &&
+                         (isParent(familyId) || isSelfChild(familyId, request.resource.data.childId));
+        allow update: if isParent(familyId) &&
+                         isValidExceptionRequest(request.resource.data, familyId) &&
+                         areImmutableFieldsUnchanged(['exceptionId', 'familyId', 'childId', 'reason', 'requestedMinutes', 'createdAt']) &&
+                         resource.data.status == 'PENDING' &&
+                         request.resource.data.status in ['APPROVED', 'REJECTED'];
+        allow delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // Default deny everything else
+    // ---------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

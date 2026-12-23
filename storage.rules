@@ -1,0 +1,55 @@
+rules_version = '2';
+
+// ===============================================================
+// AegisQuest Cloud Storage Security Rules
+// Project: aegisquest-1a37c
+// Note: Firebase Storage requires Blaze plan; backend defaults to
+// STORAGE_PROVIDER=local fallback until Blaze is enabled.
+// ===============================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isFamilyMember(familyId) {
+      return isAuthenticated() &&
+             request.auth.token.familyId is string &&
+             request.auth.token.familyId == familyId;
+    }
+
+    function isParent(familyId) {
+      return isFamilyMember(familyId) && request.auth.token.role == 'PARENT';
+    }
+
+    function isChildOfFamily(familyId) {
+      return isFamilyMember(familyId) && request.auth.token.role == 'CHILD';
+    }
+
+    function isValidProofImage() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= 5 * 1024 * 1024 &&
+             request.resource.contentType.matches('image/(jpeg|jpg|png|webp|heic|heif)');
+    }
+
+    // Family-scoped quest photo proofs (<= 5 MB image/*)
+    // Path: families/{familyId}/proofs/{submissionId}/{filename}
+    match /families/{familyId}/proofs/{submissionId}/{filename} {
+      allow read: if isFamilyMember(familyId);
+      allow create: if (isParent(familyId) || isChildOfFamily(familyId)) &&
+                       isValidProofImage() &&
+                       filename.matches('^[a-zA-Z0-9._-]{1,128}$');
+      // Proof images are immutable once uploaded (delete allowed for parent/GDPR purge)
+      allow update: if false;
+      allow delete: if isParent(familyId);
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

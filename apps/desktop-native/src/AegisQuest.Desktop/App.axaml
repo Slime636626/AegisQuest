@@ -1,0 +1,92 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AegisQuest.Desktop.App"
+             RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <!-- Nordic Carbon & Gold Brand Tokens (strictly zero dark navy) -->
+    <Color x:Key="AqCarbonCanvas">#141413</Color>
+    <Color x:Key="AqCarbonSurface">#20201E</Color>
+    <Color x:Key="AqCarbonElevated">#2A2A27</Color>
+    <Color x:Key="AqCarbonBorder">#32322E</Color>
+    <Color x:Key="AqInkPrimary">#F9F9F8</Color>
+    <Color x:Key="AqInkMuted">#A1A1AA</Color>
+    <Color x:Key="AqGold">#EAB308</Color>
+    <Color x:Key="AqGoldBright">#FACC15</Color>
+    <Color x:Key="AqGoldDark">#CA8A04</Color>
+    <Color x:Key="AqQuestPurple">#C084FC</Color>
+    <Color x:Key="AqStreakOrange">#F97316</Color>
+    <Color x:Key="AqOnlineGreen">#22C55E</Color>
+    <Color x:Key="AqSafeGreen">#15803D</Color>
+    <Color x:Key="AqDangerRed">#DC2626</Color>
+
+    <SolidColorBrush x:Key="AqCanvasBrush" Color="{StaticResource AqCarbonCanvas}" />
+    <SolidColorBrush x:Key="AqSurfaceBrush" Color="{StaticResource AqCarbonSurface}" />
+    <SolidColorBrush x:Key="AqElevatedBrush" Color="{StaticResource AqCarbonElevated}" />
+    <SolidColorBrush x:Key="AqBorderBrush" Color="{StaticResource AqCarbonBorder}" />
+    <SolidColorBrush x:Key="AqInkBrush" Color="{StaticResource AqInkPrimary}" />
+    <SolidColorBrush x:Key="AqInkMutedBrush" Color="{StaticResource AqInkMuted}" />
+    <SolidColorBrush x:Key="AqGoldBrush" Color="{StaticResource AqGold}" />
+    <SolidColorBrush x:Key="AqGoldBrightBrush" Color="{StaticResource AqGoldBright}" />
+    <SolidColorBrush x:Key="AqGoldDarkBrush" Color="{StaticResource AqGoldDark}" />
+    <SolidColorBrush x:Key="AqPurpleBrush" Color="{StaticResource AqQuestPurple}" />
+    <SolidColorBrush x:Key="AqOrangeBrush" Color="{StaticResource AqStreakOrange}" />
+    <SolidColorBrush x:Key="AqGreenBrush" Color="{StaticResource AqOnlineGreen}" />
+    <SolidColorBrush x:Key="AqSafeGreenBrush" Color="{StaticResource AqSafeGreen}" />
+    <SolidColorBrush x:Key="AqDangerBrush" Color="{StaticResource AqDangerRed}" />
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{StaticResource AqCanvasBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AqInkBrush}" />
+    </Style>
+
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{StaticResource AqSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AqBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="18" />
+    </Style>
+
+    <Style Selector="Button.gold">
+      <Setter Property="Background" Value="{StaticResource AqGoldBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AqCanvasBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16,10" />
+    </Style>
+
+    <Style Selector="Button.gold:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AqGoldBrightBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AqCanvasBrush}" />
+    </Style>
+
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="{StaticResource AqElevatedBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AqInkBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AqBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,9" />
+    </Style>
+
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="{StaticResource AqDangerBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AqInkBrush}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,9" />
+    </Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{StaticResource AqCanvasBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AqInkBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AqBorderBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Real Visual Android Emulator Verification for AegisQuest All-in-One APK.
+# Real Visual Android Emulator Verification for AegisQuest 100% Native Jetpack Compose APK.
 # Boots AVD "Main" with -no-snapshot-load -no-snapshot-save (clean boot, always cleaned up on exit),
-# checks for ZERO JS/CORS/WebView errors, captures screenshots of BOTH views:
-#   1. Child Launcher WebView
-#   2. Shield & Enrollment Wizard
-# and verifies real UI text via uiautomator dump.
+# captures screenshots of BOTH native Compose views:
+#   1. Native Onboarding / Child Launcher UI (verifies real native text + ZERO forbidden technical words)
+#   2. Shield & Enrollment Wizard (--ez open_wizard true)
 
 SDK_DIR="${ANDROID_HOME:-/home/slime/Android/Sdk}"
 ADB="$SDK_DIR/platform-tools/adb"
@@ -18,7 +17,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 APK_PATH="${APK_PATH:-$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk}"
 PKG="app.aegisquest.dpc"
 ARTIFACT_DIR="/home/slime/.gemini/antigravity/brain/ae73a610-7c96-4851-813d-fdcb3224af51"
-SHOT_LAUNCHER="$ARTIFACT_DIR/emulator-child-launcher.png"
+SHOT_LAUNCHER="$ARTIFACT_DIR/emulator-native-ui.png"
 SHOT_WIZARD="$ARTIFACT_DIR/emulator-shield-wizard.png"
 
 STARTED_EMULATOR_PID=""
@@ -46,7 +45,6 @@ if [[ ! -f "$APK_PATH" ]]; then
 fi
 
 if ! "$ADB" get-state >/dev/null 2>&1; then
-    # Clean stale lock files only when no emulator/qemu process is running
     if ! pgrep -f 'qemu-system|emulator -avd' >/dev/null 2>&1; then
         rm -f "$HOME/.android/avd/Medium_Phone_2.avd/"*.lock 2>/dev/null || true
     fi
@@ -74,17 +72,10 @@ log "Installing $APK_PATH..."
 "$ADB" install -r -t "$APK_PATH" >/dev/null
 "$ADB" logcat -c >/dev/null 2>&1 || true
 
-# View 1: Child Launcher WebView
-log "Launching Child Launcher WebView..."
+# View 1: 100% Native Jetpack Compose Onboarding / Child UI
+log "Launching Native Compose Onboarding / Child UI..."
 "$ADB" shell am start -W -n "$PKG/.MainActivity" >/dev/null
-sleep 6
-
-WEBVIEW_ERRORS="$("$ADB" logcat -d -s AegisQuestWebView:E 2>/dev/null || true)"
-if echo "$WEBVIEW_ERRORS" | grep -qE "E AegisQuestWebView|AegisQuestWebView.*:"; then
-    fail "WebView errors detected:\n$WEBVIEW_ERRORS"
-else
-    pass "Zero AegisQuestWebView errors in logcat"
-fi
+sleep 5
 
 "$ADB" exec-out screencap -p > "$SHOT_LAUNCHER"
 LAUNCHER_BYTES="$(wc -c < "$SHOT_LAUNCHER")"
@@ -95,10 +86,17 @@ else
 fi
 
 UI_DUMP="$("$ADB" shell uiautomator dump /sdcard/aegis_ui.xml >/dev/null 2>&1 && "$ADB" shell cat /sdcard/aegis_ui.xml 2>/dev/null || true)"
-if echo "$UI_DUMP" | grep -qiE "AegisQuest|Quest|XP|Coin|Level|Demo|Shield|Spustiť|Úlohy"; then
-    pass "uiautomator dump confirms real Child Launcher UI rendered"
+if echo "$UI_DUMP" | grep -qiE "AegisQuest|Som rodič|detský mobil|Ahoj|Tvoj čas dnes|Úlohy|Odmeny"; then
+    pass "uiautomator dump confirms 100% native AegisQuest Compose UI rendered"
 else
-    fail "uiautomator dump did not contain expected launcher text"
+    fail "uiautomator dump did not contain expected native AegisQuest text"
+fi
+
+# Strictly forbid WebView & technical jargon in Onboarding / Child UI
+if echo "$UI_DUMP" | grep -qiE "WebView|android-webview|Policy Version|Nonce|ES256|Geofence|Agent nedostupný|Device ID|Offline náhľad|\bIPC\b|\bVPN\b|\bDNS\b|\bSNI\b|\bDoH\b|\bQUIC\b"; then
+    fail "Forbidden technical jargon or WebView detected in native Onboarding/Child UI!"
+else
+    pass "Zero forbidden technical jargon or WebView detected in native Onboarding/Child UI"
 fi
 
 # View 2: Shield & Enrollment Wizard

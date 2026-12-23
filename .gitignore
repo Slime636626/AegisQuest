@@ -10,6 +10,9 @@ local.properties
 *.aab
 .env
 .env.local
+.env.*.local
+google-services.json
+apps/backend/secrets/
 coverage/
 .aegisquest-data/
 artifacts/

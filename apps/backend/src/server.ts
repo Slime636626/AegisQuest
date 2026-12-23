@@ -16,6 +16,7 @@ import {
   LocalPushAdapter,
   LocalRealtimeBus,
 } from './adapters/local/index.js';
+import { loadFirebaseRuntimeConfig } from './adapters/firebase/index.js';
 import {
   AegisStore,
   LocalFileStore,
@@ -165,6 +166,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       : new LocalDiskBlobStorage(opts.storageDir ?? './data/blobs'));
   const bus: IRealtimeBus = opts.realtimeBus ?? new LocalRealtimeBus();
   const pgStore = opts.pgStore;
+  const firebaseConfig = loadFirebaseRuntimeConfig();
 
   const rateLimitMax = opts.rateLimitMax ?? 300;
   const rateLimitWindowMs = opts.rateLimitWindowMs ?? 60_000;
@@ -294,6 +296,92 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           ok: true,
           service: 'aegisquest-backend',
           storage: opts.useInMemoryDb ? 'memory' : pgStore ? 'postgres' : 'local-file',
+          firebase: {
+            configured: firebaseConfig.configured,
+            mode: firebaseConfig.mode,
+            projectId: firebaseConfig.projectId ?? null,
+            storageProvider: firebaseConfig.storageProvider,
+          },
+        },
+      };
+    }
+
+    // Create family (onboarding empty-state flow)
+    if (method === 'POST' && pathname === '/api/families/create') {
+      const familyName = String(body.familyName ?? '').trim();
+      if (!familyName) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_FAMILY_NAME' } };
+      }
+      const existingPrincipal = await requireAuth(headersRaw, parsedUrl.searchParams.get('token'));
+      if (existingPrincipal) {
+        if (existingPrincipal.role !== 'PARENT') {
+          return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+        }
+        const family = store.createFamily(familyName);
+        store.getOrCreateFamilyRules(family.familyId);
+        const existingUser = store.users.get(existingPrincipal.userId);
+        if (existingUser) {
+          existingUser.familyId = family.familyId;
+        }
+        if (pgStore) await pgStore.upsertFamily(family);
+        persist();
+        const token = await issueTokenFor({
+          userId: existingPrincipal.userId,
+          familyId: family.familyId,
+          role: 'PARENT',
+          email: existingPrincipal.email,
+        });
+        return {
+          statusCode: 201,
+          headers: cors,
+          body: {
+            token,
+            familyId: family.familyId,
+            familyName: family.familyName,
+            signingPublicKeyPem: family.signingPublicKeyPem,
+            createdAt: family.createdAt,
+          },
+        };
+      }
+
+      const email = String(body.email ?? '').trim().toLowerCase();
+      const password = String(body.password ?? '');
+      if (!email || password.length < 6) {
+        return { statusCode: 401, headers: cors, body: { error: 'UNAUTHORIZED' } };
+      }
+      if (store.findUserByEmail(email)) {
+        return { statusCode: 409, headers: cors, body: { error: 'EMAIL_EXISTS' } };
+      }
+      const passwordHash = localAuth.hashPassword
+        ? await localAuth.hashPassword(password)
+        : password;
+      const family = store.createFamily(familyName);
+      store.getOrCreateFamilyRules(family.familyId);
+      const user = store.createUser({
+        familyId: family.familyId,
+        email,
+        passwordHash,
+        role: 'PARENT',
+        pushToken: typeof body.pushToken === 'string' ? body.pushToken : undefined,
+      });
+      if (pgStore) await pgStore.upsertFamily(family);
+      persist();
+      const token = await issueTokenFor({
+        userId: user.userId,
+        familyId: family.familyId,
+        role: 'PARENT',
+        email: user.email,
+      });
+      return {
+        statusCode: 201,
+        headers: cors,
+        body: {
+          token,
+          userId: user.userId,
+          familyId: family.familyId,
+          familyName: family.familyName,
+          signingPublicKeyPem: family.signingPublicKeyPem,
+          createdAt: family.createdAt,
         },
       };
     }
@@ -907,7 +995,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       return { statusCode: 201, headers: cors, body: { ...child, childToken } };
     }
 
-    // Get child profile
+    // Get / update child profile
     const childParams = matchPath('/api/families/children/:childId', pathname);
     if (method === 'GET' && childParams) {
       const child = store.children.get(childParams.childId);
@@ -917,6 +1005,34 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       if (principal.role === 'CHILD' && principal.childId !== child.childId) {
         return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
+      return { statusCode: 200, headers: cors, body: child };
+    }
+
+    if (method === 'PATCH' && childParams) {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const child = store.children.get(childParams.childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
+      }
+      if (body.name !== undefined) {
+        const name = String(body.name).trim();
+        if (!name || name.length > 80) {
+          return { statusCode: 400, headers: cors, body: { error: 'INVALID_CHILD' } };
+        }
+        child.name = name;
+      }
+      if (body.age !== undefined) {
+        const age = Number(body.age);
+        if (!Number.isFinite(age) || age < 1 || age > 21) {
+          return { statusCode: 400, headers: cors, body: { error: 'INVALID_CHILD' } };
+        }
+        child.age = Math.round(age);
+      }
+      if (pgStore) await pgStore.upsertChild(child);
+      persist();
+      await broadcast(principal.familyId, { type: 'CHILD_UPDATED', childId: child.childId });
       return { statusCode: 200, headers: cors, body: child };
     }
 
@@ -945,6 +1061,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         type,
         xpReward,
         coinsReward,
+        requiresPhotoProof: Boolean(body.requiresPhotoProof),
         active: true,
         createdAt: new Date().toISOString(),
       };
@@ -975,17 +1092,23 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
       }
 
+      const proofBase64 = typeof body.proofBase64 === 'string' ? body.proofBase64.trim() : '';
+      const proofUrl = typeof body.proofUrl === 'string' ? body.proofUrl.trim() : '';
+      if (quest.requiresPhotoProof === true && !proofBase64 && !proofUrl) {
+        return { statusCode: 400, headers: cors, body: { error: 'PHOTO_PROOF_REQUIRED' } };
+      }
+
       const submissionId = crypto.randomUUID();
       const submittedAt =
         typeof body.submittedAt === 'string' ? body.submittedAt : new Date().toISOString();
 
       let proofStorageKey: string | undefined;
       let proofMime: string | undefined;
-      if (typeof body.proofBase64 === 'string' && body.proofBase64.length > 0) {
+      if (proofBase64.length > 0) {
         proofMime = typeof body.proofMime === 'string' ? body.proofMime : 'application/octet-stream';
         const ext = proofMime === 'image/jpeg' ? 'jpg' : proofMime === 'image/png' ? 'png' : 'bin';
         proofStorageKey = `proof-${submissionId}.${ext}`;
-        const buf = Buffer.from(body.proofBase64, 'base64');
+        const buf = Buffer.from(proofBase64, 'base64');
         await storage.put(proofStorageKey, buf, proofMime);
         store.proofBlobs.set(proofStorageKey, {
           storageKey: proofStorageKey,
@@ -1003,6 +1126,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         childId: quest.childId,
         status: 'PENDING' as const,
         note: typeof body.note === 'string' ? body.note : undefined,
+        proofUrl: proofUrl || undefined,
         proofStorageKey,
         proofMime,
         proofCreatedAt: proofStorageKey ? submittedAt : undefined,
@@ -1083,6 +1207,14 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       };
     }
 
+    // Reward shop: list items
+    if (method === 'GET' && pathname === '/api/shop/items') {
+      const items = [...store.rewardItems.values()].filter(
+        (i) => i.familyId === principal.familyId,
+      );
+      return { statusCode: 200, headers: cors, body: { items } };
+    }
+
     // Reward shop: create item
     if (method === 'POST' && pathname === '/api/shop/items') {
       if (principal.role !== 'PARENT') {
@@ -1110,6 +1242,84 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       store.rewardItems.set(item.id, item);
       persist();
       return { statusCode: 201, headers: cors, body: item };
+    }
+
+    // Reward shop: delete item
+    const shopItemParams = matchPath('/api/shop/items/:itemId', pathname);
+    if (method === 'DELETE' && shopItemParams) {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const item = store.rewardItems.get(shopItemParams.itemId);
+      if (!item || item.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
+      }
+      store.rewardItems.delete(item.id);
+      persist();
+      await broadcast(principal.familyId, { type: 'SHOP_ITEM_DELETED', itemId: item.id });
+      return { statusCode: 200, headers: cors, body: { ok: true, id: item.id } };
+    }
+
+    // Geofences: list zones
+    if (method === 'GET' && pathname === '/api/geofences') {
+      const zones = [...store.geofenceZones.values()].filter(
+        (z) => z.familyId === principal.familyId,
+      );
+      return { statusCode: 200, headers: cors, body: { zones } };
+    }
+
+    // Geofences: create zone
+    if (method === 'POST' && pathname === '/api/geofences') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const name = String(body.name ?? '').trim();
+      const lat = Number(body.lat);
+      const lng = Number(body.lng);
+      const radiusMeters = Number(body.radiusMeters);
+      if (
+        !name ||
+        !Number.isFinite(lat) ||
+        lat < -90 ||
+        lat > 90 ||
+        !Number.isFinite(lng) ||
+        lng < -180 ||
+        lng > 180 ||
+        !Number.isFinite(radiusMeters) ||
+        radiusMeters <= 0 ||
+        radiusMeters > 50_000
+      ) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_GEOFENCE' } };
+      }
+      const zone = {
+        zoneId: crypto.randomUUID(),
+        familyId: principal.familyId,
+        name,
+        lat,
+        lng,
+        radiusMeters,
+        createdAt: new Date().toISOString(),
+      };
+      store.geofenceZones.set(zone.zoneId, zone);
+      persist();
+      await broadcast(principal.familyId, { type: 'GEOFENCE_CREATED', zone });
+      return { statusCode: 201, headers: cors, body: zone };
+    }
+
+    // Geofences: delete zone
+    const geofenceParams = matchPath('/api/geofences/:zoneId', pathname);
+    if (method === 'DELETE' && geofenceParams) {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const zone = store.geofenceZones.get(geofenceParams.zoneId);
+      if (!zone || zone.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'NOT_FOUND' } };
+      }
+      store.geofenceZones.delete(zone.zoneId);
+      persist();
+      await broadcast(principal.familyId, { type: 'GEOFENCE_DELETED', zoneId: zone.zoneId });
+      return { statusCode: 200, headers: cors, body: { ok: true, zoneId: zone.zoneId } };
     }
 
     // Reward shop: redeem item
@@ -1290,6 +1500,58 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         platform: device.platform,
       });
       return { statusCode: 201, headers: cors, body: device };
+    }
+
+    // Generate 10-min pairing code for an existing device (parent only)
+    const pairCodeParams = matchPath('/api/devices/:id/pair-code', pathname);
+    if (method === 'POST' && pairCodeParams) {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const device = store.devices.get(pairCodeParams.id);
+      if (!device || device.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'DEVICE_NOT_FOUND' } };
+      }
+      const now = Date.now();
+      const record: EnrollTokenRecord = {
+        code: generateEnrollCode(),
+        familyId: principal.familyId,
+        childId: device.childId,
+        platform: device.platform,
+        bindingMode: device.bindingMode,
+        osSubjectId: device.osSubjectId,
+        displayName: device.displayName,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 10 * 60_000).toISOString(),
+      };
+      store.enrollTokens.set(record.code, record);
+      persist();
+
+      const family = store.families.get(principal.familyId);
+      const qrPayload = JSON.stringify({
+        v: 1,
+        code: record.code,
+        familyId: record.familyId,
+        childId: record.childId,
+        deviceId: device.deviceId,
+        serverPublicKeyPem: family?.signingPublicKeyPem,
+        expiresAt: record.expiresAt,
+      });
+
+      return {
+        statusCode: 201,
+        headers: cors,
+        body: {
+          code: record.code,
+          deviceId: device.deviceId,
+          childId: device.childId,
+          platform: device.platform,
+          bindingMode: device.bindingMode,
+          displayName: device.displayName,
+          expiresAt: record.expiresAt,
+          qrPayload,
+        },
+      };
     }
 
     // Fetch fresh ES256-signed policy snapshot for device

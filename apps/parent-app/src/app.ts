@@ -1,8 +1,19 @@
 import { SERVICE_SIGNATURES } from '@shared-core/services';
 import { t, gl, type Locale } from './lib/i18n';
 import { icons } from './components/icons';
-import { createInitialState } from './data/mock-state';
+import {
+  mountGoogleGeofenceMap,
+  type GoogleGeofenceMapHandle,
+  type GeofenceZone as MapGeofenceZone,
+} from './components/GoogleGeofenceMap';
+import { createEmptyGuardState } from './data/empty-state';
 import { ParentApiClient, type EnrollmentTokenResponse } from './lib/api-client';
+import {
+  isFirebaseConfigured,
+  firebaseAuthRequest,
+  readFirebaseConfig,
+  readGoogleMapsApiKey,
+} from './lib/firebase-config';
 import {
   type GuardState,
   type ChildProfile,
@@ -40,8 +51,7 @@ function asArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
 }
 
-function mapOverviewChildren(rawChildren: Record<string, unknown>[], fallback: ChildProfile[]): ChildProfile[] {
-  if (rawChildren.length === 0) return fallback;
+function mapOverviewChildren(rawChildren: Record<string, unknown>[]): ChildProfile[] {
   return rawChildren.map((c, idx) => {
     const id = String(c.childId ?? c.id ?? `child-${idx}`);
     const name = String(c.name ?? 'Child');
@@ -68,8 +78,8 @@ function mapOverviewChildren(rawChildren: Record<string, unknown>[], fallback: C
         id: String(d.deviceId ?? d.id ?? `dev-${idx}-${di}`),
         name: String(d.name ?? d.label ?? `${platform.toUpperCase()} Device`),
         platform,
-        online: Boolean(d.online ?? true),
-        lastSeen: String(d.lastSeen ?? 'Just now'),
+        online: Boolean(d.online ?? false),
+        lastSeen: String(d.lastSeen ?? '—'),
         devicePool: {
           usedMinutes: Number(
             (d.devicePool && typeof d.devicePool === 'object'
@@ -89,7 +99,7 @@ function mapOverviewChildren(rawChildren: Record<string, unknown>[], fallback: C
       id,
       name,
       age,
-      zone: String(c.zone ?? 'Home'),
+      zone: String(c.zone ?? '—'),
       sharedPool: { usedMinutes: sharedUsed, limitMinutes: sharedLimit || 120 },
       devices,
     };
@@ -110,11 +120,13 @@ function mapOverviewProofs(
     const proofDataUrl =
       typeof s.proofDataUrl === 'string'
         ? s.proofDataUrl
-        : proofBase64
-          ? proofBase64.startsWith('data:')
-            ? proofBase64
-            : `data:${proofMime};base64,${proofBase64}`
-          : undefined;
+        : typeof s.proofUrl === 'string'
+          ? s.proofUrl
+          : proofBase64
+            ? proofBase64.startsWith('data:')
+              ? proofBase64
+              : `data:${proofMime};base64,${proofBase64}`
+            : undefined;
     const qType = String(s.questType ?? s.type ?? 'CHORE').toUpperCase();
     const questType: QuestProofItem['questType'] =
       qType === 'READING' ? 'READING' : qType === 'EDUCATION' || qType === 'HOMEWORK' ? 'EDUCATION' : 'CHORE';
@@ -126,10 +138,11 @@ function mapOverviewProofs(
       childName: String(s.childName ?? childrenById.get(childId) ?? 'Child'),
       title: String(s.questTitle ?? s.title ?? 'Quest Submission'),
       questType,
-      rewardCoins: Number(s.coinsReward ?? s.rewardCoins ?? 30),
-      rewardMinutes: Number(s.minutesReward ?? s.rewardMinutes ?? 15),
-      proofCaption: String(s.note ?? s.proofCaption ?? 'Photo proof attached'),
+      rewardCoins: Number(s.coinsReward ?? s.rewardCoins ?? 0),
+      rewardMinutes: Number(s.minutesReward ?? s.rewardMinutes ?? 0),
+      proofCaption: String(s.note ?? s.proofCaption ?? ''),
       proofDataUrl,
+      requiresPhotoProof: s.requiresPhotoProof !== false,
       submittedAt: String(s.submittedAt ?? '').slice(11, 16) || 'Now',
       status,
       parentComment: String(s.parentComment ?? s.comment ?? ''),
@@ -161,7 +174,11 @@ function mapOverviewExceptions(
 
 export function mountParentApp(root: HTMLElement): void {
   const api = new ParentApiClient();
-  let state: GuardState = createInitialState();
+  const firebaseConfig = readFirebaseConfig();
+  const firebaseReady = isFirebaseConfigured(firebaseConfig);
+  const mapsApiKey = readGoogleMapsApiKey();
+
+  let state: GuardState = createEmptyGuardState();
   let toastTimer: number | undefined;
   const draftComments = new Map<string, string>();
 
@@ -174,6 +191,97 @@ export function mountParentApp(root: HTMLElement): void {
   let enrollResult: EnrollmentTokenResponse | null = null;
   let breakGlassNonce = '';
   let recentPings: LocationPingView[] = [];
+  let questRequiresPhoto = true;
+  let geofenceMapHandle: GoogleGeofenceMapHandle | null = null;
+
+  const destroyGeofenceMap = (): void => {
+    if (geofenceMapHandle) {
+      geofenceMapHandle.destroy();
+      geofenceMapHandle = null;
+    }
+  };
+
+  const mountGeofenceMapIfVisible = (): void => {
+    destroyGeofenceMap();
+    if (state.activeTab !== 'location') return;
+    const host = root.querySelector<HTMLElement>('#google-geofence-map-host');
+    if (!host) return;
+
+    const mapZones: MapGeofenceZone[] = state.zones.map((z) => ({
+      id: z.id,
+      name: z.name,
+      type:
+        z.zoneType === 'SCHOOL'
+          ? 'school'
+          : z.zoneType === 'RESTRICTED'
+            ? 'restricted'
+            : 'home',
+      lat: z.lat ?? 48.1486,
+      lng: z.lng ?? 17.1077,
+      radiusMeters: z.radiusMeters,
+      active: true,
+    }));
+
+    const childLocations = recentPings.map((p, idx) => ({
+      childId: `ping-${idx}`,
+      name: p.childName,
+      lat: p.lat,
+      lng: p.lng,
+      updatedAt: p.recordedAt,
+    }));
+
+    geofenceMapHandle = mountGoogleGeofenceMap(host, {
+      apiKey: mapsApiKey,
+      language: state.locale,
+      region: state.locale === 'sk' ? 'SK' : 'US',
+      theme: 'light',
+      zones: mapZones,
+      childLocations,
+      onAddZone: (zone) => {
+        const zoneType =
+          zone.type === 'school'
+            ? 'SCHOOL'
+            : zone.type === 'restricted'
+              ? 'RESTRICTED'
+              : 'HOME';
+        state = {
+          ...state,
+          zones: [
+            ...state.zones,
+            {
+              id: zone.id,
+              name: zone.name,
+              radiusMeters: zone.radiusMeters,
+              cx: 0,
+              cy: 0,
+              lat: zone.lat,
+              lng: zone.lng,
+              zoneType,
+              activeChildren: [],
+            },
+          ],
+        };
+        if (api.getToken()) {
+          void api.createGeofence({
+            name: zone.name,
+            lat: zone.lat,
+            lng: zone.lng,
+            radiusMeters: zone.radiusMeters,
+            zoneType,
+          });
+        }
+      },
+      onDeleteZone: (zoneId) => {
+        state = {
+          ...state,
+          zones: state.zones.filter((z) => z.id !== zoneId),
+        };
+        if (api.getToken()) {
+          void api.deleteGeofence(zoneId);
+        }
+      },
+    });
+  };
 
   const showToast = (msg: string): void => {
     state = { ...state, toast: msg };
@@ -202,7 +310,7 @@ export function mountParentApp(root: HTMLElement): void {
     if (!res.ok || !res.data) {
       if (res.offline) {
         isLive = false;
-        if (!silent) showToast(`${gl(state.locale, 'offlineMode')}`);
+        if (!silent) showToast(gl(state.locale, 'offlineMode'));
       } else if (res.status === 401) {
         api.logout();
         disconnectSse();
@@ -214,31 +322,27 @@ export function mountParentApp(root: HTMLElement): void {
 
     isLive = true;
     const data = res.data;
-    const rawChildren = asArray(data.children);
-    const nextChildren = mapOverviewChildren(rawChildren, state.children);
+    const nextChildren = mapOverviewChildren(asArray(data.children));
     const childrenById = new Map<string, string>(nextChildren.map((c) => [c.id, c.name]));
 
-    const rawProofs = asArray(data.pendingSubmissions ?? data.submissions ?? data.questSubmissions);
-    const nextProofs = rawProofs.length > 0 ? mapOverviewProofs(rawProofs, childrenById) : state.questProofs;
+    const nextProofs = mapOverviewProofs(
+      asArray(data.pendingSubmissions ?? data.submissions ?? data.questSubmissions),
+      childrenById,
+    );
+    const nextExceptions = mapOverviewExceptions(
+      asArray(data.pendingExceptions ?? data.exceptions),
+      childrenById,
+    );
 
-    const rawExceptions = asArray(data.pendingExceptions ?? data.exceptions);
-    const nextExceptions =
-      rawExceptions.length > 0 ? mapOverviewExceptions(rawExceptions, childrenById) : state.askRequests;
+    const nextTamper: TamperEvent[] = asArray(data.tamperEvents).map((ev, idx) => ({
+      id: String(ev.id ?? `tm-${idx}`),
+      deviceName: String(ev.deviceName ?? ev.deviceId ?? 'Device'),
+      severity: String(ev.severity ?? 'MEDIUM').toUpperCase() === 'HIGH' ? 'HIGH' : 'MEDIUM',
+      message: String(ev.message ?? ev.type ?? 'Tamper event'),
+      timestamp: String(ev.timestamp ?? ev.recordedAt ?? '').slice(11, 16) || 'Now',
+    }));
 
-    const rawTamper = asArray(data.tamperEvents);
-    const nextTamper: TamperEvent[] =
-      rawTamper.length > 0
-        ? rawTamper.map((ev, idx) => ({
-            id: String(ev.id ?? `tm-${idx}`),
-            deviceName: String(ev.deviceName ?? ev.deviceId ?? 'Device'),
-            severity: String(ev.severity ?? 'MEDIUM').toUpperCase() === 'HIGH' ? 'HIGH' : 'MEDIUM',
-            message: String(ev.message ?? ev.type ?? 'Tamper event'),
-            timestamp: String(ev.timestamp ?? ev.recordedAt ?? '').slice(11, 16) || 'Now',
-          }))
-        : state.tamperLog;
-
-    const rawPings = asArray(data.locationPings);
-    recentPings = rawPings.slice(-5).reverse().map((p) => ({
+    recentPings = asArray(data.locationPings).slice(-5).reverse().map((p) => ({
       childName: childrenById.get(String(p.childId ?? '')) ?? String(p.childName ?? 'Child'),
       lat: Number(p.lat ?? 0),
       lng: Number(p.lng ?? 0),
@@ -265,6 +369,22 @@ export function mountParentApp(root: HTMLElement): void {
         }
       : state.networkPolicy;
 
+    const rawZones = asArray(data.geofences ?? data.zones);
+    const nextZones = rawZones.map((z, idx) => ({
+      id: String(z.id ?? z.zoneId ?? `zone-${idx}`),
+      name: String(z.name ?? 'Zone'),
+      radiusMeters: Number(z.radiusMeters ?? 150),
+      cx: 0,
+      cy: 0,
+      lat: Number(z.lat ?? 48.1486),
+      lng: Number(z.lng ?? 17.1077),
+      zoneType:
+        z.zoneType === 'SCHOOL' || z.zoneType === 'RESTRICTED'
+          ? z.zoneType
+          : ('HOME' as const),
+      activeChildren: Array.isArray(z.activeChildren) ? z.activeChildren.map(String) : [],
+    }));
+
     const firstDevice = nextChildren.flatMap((c) => c.devices)[0];
     state = {
       ...state,
@@ -273,10 +393,11 @@ export function mountParentApp(root: HTMLElement): void {
       askRequests: nextExceptions,
       tamperLog: nextTamper,
       networkPolicy: nextNetworkPolicy,
+      zones: nextZones,
       selectedDeviceForBreakGlass:
         nextChildren.flatMap((c) => c.devices).some((d) => d.id === state.selectedDeviceForBreakGlass)
           ? state.selectedDeviceForBreakGlass
-          : (firstDevice?.id ?? state.selectedDeviceForBreakGlass),
+          : (firstDevice?.id ?? ''),
     };
     render();
   };
@@ -287,11 +408,8 @@ export function mountParentApp(root: HTMLElement): void {
     stopSse = api.subscribeRealtime(
       (ev) => {
         void refreshOverview(true);
-        if (ev.type === 'TAMPER_EVENT') {
-          showToast('Tamper alert received');
-        } else if (ev.type === 'QUEST_SUBMITTED') {
-          showToast('New quest proof submitted');
-        }
+        if (ev.type === 'TAMPER_EVENT') showToast('Tamper alert received');
+        else if (ev.type === 'QUEST_SUBMITTED') showToast('New quest proof submitted');
       },
       (connected) => {
         sseConnected = connected;
@@ -308,13 +426,62 @@ export function mountParentApp(root: HTMLElement): void {
       allowlistDomains: state.networkPolicy.allowlistDomains,
       blockedDomains: state.networkPolicy.blockedDomains,
     });
-    if (!res.ok && res.offline) {
-      showToast(gl(state.locale, 'offlineMode'));
-    }
+    if (!res.ok && res.offline) showToast(gl(state.locale, 'offlineMode'));
+  };
+
+  const renderEmptyFamilySetup = (): string => {
+    const L = state.locale;
+    return `
+      <section class="card">
+        <div class="row" style="flex-wrap:wrap">
+          <div>
+            <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'emptyFamilyTitle'))}</h2>
+            <p style="margin:4px 0 0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'emptyFamilySubtitle'))}</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card" style="box-shadow:none;background:var(--bg-canvas)">
+            <strong style="font-size:14px">${esc(gl(L, 'createFamilyTitle'))}</strong>
+            <input id="setup-family-name" class="input" placeholder="${esc(gl(L, 'familyNamePlaceholder'))}" />
+            <button class="btn btn-primary" data-action="create-family">${esc(gl(L, 'createFamilyBtn'))}</button>
+          </div>
+          <div class="card" style="box-shadow:none;background:var(--bg-canvas)">
+            <strong style="font-size:14px">${esc(gl(L, 'addChildTitle'))}</strong>
+            <div class="row">
+              <input id="setup-child-name" class="input" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
+              <input id="setup-child-age" class="input" type="number" min="1" max="21" style="max-width:90px" placeholder="${esc(gl(L, 'childAgePlaceholder'))}" />
+            </div>
+            <button class="btn btn-safe" data-action="add-child">${esc(gl(L, 'addChildBtn'))}</button>
+          </div>
+        </div>
+      </section>
+    `;
   };
 
   const renderOverview = (): string => {
     const L = state.locale;
+    if (!api.getToken()) {
+      return `
+        <section class="card" style="max-width:540px">
+          <div class="row">
+            <h2 class="card-title">${icons.shield(20)} ${esc(gl(L, 'welcomeTitle'))}</h2>
+            <span class="status-pill ${firebaseReady ? 'pill-safe' : 'pill-pending'}">
+              ${firebaseReady ? esc(gl(L, 'firebaseReady')) : esc(gl(L, 'firebaseFallback'))}
+            </span>
+          </div>
+          <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'welcomeSubtitle'))}</p>
+          <div class="row-wrap">
+            <button class="btn btn-primary" data-action="open-auth">${esc(gl(L, 'signIn'))}</button>
+            <button class="btn" data-action="open-register">${esc(gl(L, 'register'))}</button>
+          </div>
+        </section>
+      `;
+    }
+
+    if (state.children.length === 0) {
+      return renderEmptyFamilySetup();
+    }
+
     const overdraft = totalOverdraftMinutes(state.children);
     const totalDevices = state.children.reduce((s, c) => s + c.devices.length, 0);
     const onlineDevices = state.children.reduce(
@@ -379,30 +546,34 @@ export function mountParentApp(root: HTMLElement): void {
                 </div>
 
                 <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--border)">
-                  ${child.devices
-                    .map((dev) => {
-                      const dp = poolPercent(dev.devicePool);
-                      const dpColor =
-                        dp >= 100 ? 'var(--danger)' : dp >= 80 ? 'var(--pending)' : 'var(--text-guard)';
-                      return `
-                        <div class="progress-wrap">
-                          <div class="row" style="font-size:13px">
-                            <span style="display:inline-flex;align-items:center;gap:6px">
-                              <span style="width:8px;height:8px;border-radius:50%;background:${dev.online ? 'var(--safe)' : 'var(--danger)'}"></span>
-                              <strong>${esc(dev.name)}</strong>
-                              <span class="status-pill pill-neutral">${esc(dev.platform)}</span>
-                            </span>
-                            <span class="tabular" style="font-size:12px;color:var(--text-muted)">
-                              ${esc(gl(L, 'perDevicePool'))}: ${dev.devicePool.usedMinutes}/${dev.devicePool.limitMinutes}m
-                            </span>
-                          </div>
-                          <div class="progress-track">
-                            <div class="progress-fill" style="width:${dp}%;background:${dpColor}"></div>
-                          </div>
-                        </div>
-                      `;
-                    })
-                    .join('')}
+                  ${
+                    child.devices.length === 0
+                      ? `<div style="font-size:12px;color:var(--text-muted)">${esc(gl(L, 'noDevicesYet'))}</div>`
+                      : child.devices
+                          .map((dev) => {
+                            const dp = poolPercent(dev.devicePool);
+                            const dpColor =
+                              dp >= 100 ? 'var(--danger)' : dp >= 80 ? 'var(--pending)' : 'var(--text-guard)';
+                            return `
+                              <div class="progress-wrap">
+                                <div class="row" style="font-size:13px">
+                                  <span style="display:inline-flex;align-items:center;gap:6px">
+                                    <span style="width:8px;height:8px;border-radius:50%;background:${dev.online ? 'var(--safe)' : 'var(--danger)'}"></span>
+                                    <strong>${esc(dev.name)}</strong>
+                                    <span class="status-pill pill-neutral">${esc(dev.platform)}</span>
+                                  </span>
+                                  <span class="tabular" style="font-size:12px;color:var(--text-muted)">
+                                    ${esc(gl(L, 'perDevicePool'))}: ${dev.devicePool.usedMinutes}/${dev.devicePool.limitMinutes}m
+                                  </span>
+                                </div>
+                                <div class="progress-track">
+                                  <div class="progress-fill" style="width:${dp}%;background:${dpColor}"></div>
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join('')
+                  }
                 </div>
               </section>
             `;
@@ -415,106 +586,153 @@ export function mountParentApp(root: HTMLElement): void {
   const renderInbox = (): string => {
     const L = state.locale;
     return `
+      ${
+        state.children.length > 0
+          ? `<section class="card">
+               <h2 class="card-title">${icons.check(18)} ${esc(gl(L, 'createQuestTitle'))}</h2>
+               <div class="grid-3">
+                 <select id="quest-child-select" class="select">
+                   ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+                 </select>
+                 <input id="quest-title-input" class="input" placeholder="${esc(gl(L, 'questTitlePlaceholder'))}" />
+                 <select id="quest-type-select" class="select">
+                   <option value="CHORE">CHORE</option>
+                   <option value="HOMEWORK">HOMEWORK</option>
+                   <option value="READING">READING</option>
+                   <option value="EXERCISE">EXERCISE</option>
+                   <option value="HABIT">HABIT</option>
+                 </select>
+               </div>
+               <div class="row-wrap" style="justify-content:space-between">
+                 <div class="row-wrap">
+                   <input id="quest-coins-input" class="input" type="number" min="0" value="30" style="max-width:110px" placeholder="${esc(gl(L, 'questCoinsPlaceholder'))}" />
+                   <input id="quest-xp-input" class="input" type="number" min="0" value="50" style="max-width:110px" placeholder="${esc(gl(L, 'questXpPlaceholder'))}" />
+                   <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer">
+                     <input id="quest-requires-photo" type="checkbox" ${questRequiresPhoto ? 'checked' : ''} />
+                     ${esc(gl(L, 'requiresPhotoLabel'))}
+                   </label>
+                 </div>
+                 <button class="btn btn-primary" data-action="create-quest">${esc(gl(L, 'createQuestBtn'))}</button>
+               </div>
+             </section>`
+          : ''
+      }
+
       <section class="card">
         <h2 class="card-title">${icons.camera(18)} ${esc(gl(L, 'questProofs'))}</h2>
-        <div class="grid-2">
-          ${state.questProofs
-            .map((item) => {
-              const badgeClass =
-                item.status === 'approved'
-                  ? 'pill-safe'
-                  : item.status === 'denied'
-                    ? 'pill-danger'
-                    : 'pill-pending';
-              const badgeLabel = gl(L, item.status);
-              return `
-                <article class="card" style="box-shadow:none;background:var(--bg-canvas)">
-                  <div class="row">
-                    <div>
-                      <div style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(item.childName)} · ${esc(item.questType)} · ${esc(item.submittedAt)}</div>
-                      <h3 style="margin:2px 0 0;font-size:15px">${esc(item.title)}</h3>
-                    </div>
-                    <span class="status-pill ${badgeClass}">${esc(badgeLabel)}</span>
-                  </div>
+        ${
+          state.questProofs.length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noProofsYet'))}</div>`
+            : `<div class="grid-2">
+                 ${state.questProofs
+                   .map((item) => {
+                     const badgeClass =
+                       item.status === 'approved'
+                         ? 'pill-safe'
+                         : item.status === 'denied'
+                           ? 'pill-danger'
+                           : 'pill-pending';
+                     const badgeLabel = gl(L, item.status);
+                     return `
+                       <article class="card" style="box-shadow:none;background:var(--bg-canvas)">
+                         <div class="row">
+                           <div>
+                             <div style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(item.childName)} · ${esc(item.questType)} · ${esc(item.submittedAt)}</div>
+                             <h3 style="margin:2px 0 0;font-size:15px">${esc(item.title)}</h3>
+                           </div>
+                           <div class="row-wrap">
+                             ${
+                               item.requiresPhotoProof !== false
+                                 ? `<span class="status-pill pill-neutral">${icons.camera(12)} ${esc(gl(L, 'photoRequiredBadge'))}</span>`
+                                 : ''
+                             }
+                             <span class="status-pill ${badgeClass}">${esc(badgeLabel)}</span>
+                           </div>
+                         </div>
 
-                  <div class="proof-preview">
-                    ${
-                      item.proofDataUrl
-                        ? `<img class="proof-thumb" style="object-fit:cover" src="${esc(item.proofDataUrl)}" alt="${esc(gl(L, 'photoProofAlt'))}" />`
-                        : `<div class="proof-thumb">${icons.camera(22)}</div>`
-                    }
-                    <div style="font-size:13px">
-                      <div>${esc(item.proofCaption)}</div>
-                      <div style="margin-top:4px;font-size:12px;color:var(--safe);font-weight:600" class="tabular">
-                        +${item.rewardCoins} Coins · +${item.rewardMinutes} min
-                      </div>
-                    </div>
-                  </div>
+                         <div class="proof-preview">
+                           ${
+                             item.proofDataUrl
+                               ? `<img class="proof-thumb" style="object-fit:cover" src="${esc(item.proofDataUrl)}" alt="${esc(gl(L, 'photoProofAlt'))}" />`
+                               : `<div class="proof-thumb">${icons.camera(22)}</div>`
+                           }
+                           <div style="font-size:13px">
+                             <div>${esc(item.proofCaption)}</div>
+                             <div style="margin-top:4px;font-size:12px;color:var(--safe);font-weight:600" class="tabular">
+                               +${item.rewardCoins} Coins · +${item.rewardMinutes} min
+                             </div>
+                           </div>
+                         </div>
 
-                  ${
-                    item.status === 'pending'
-                      ? `
-                        <input
-                          class="input"
-                          data-comment-id="${esc(item.id)}"
-                          placeholder="${esc(gl(L, 'commentPlaceholder'))}"
-                          value="${esc(draftComments.get(item.id) ?? '')}"
-                        />
-                        <div class="row-wrap">
-                          <button class="btn btn-safe" data-action="approve-quest" data-id="${esc(item.id)}">
-                            ${icons.check(15)} ${esc(t(L, 'common.approve'))}
-                          </button>
-                          <button class="btn btn-danger" data-action="deny-quest" data-id="${esc(item.id)}">
-                            ${icons.x(15)} ${esc(t(L, 'common.deny'))}
-                          </button>
-                        </div>
-                      `
-                      : item.parentComment
-                        ? `<div style="font-size:12px;color:var(--text-muted)">Note: ${esc(item.parentComment)}</div>`
-                        : ''
-                  }
-                </article>
-              `;
-            })
-            .join('')}
-        </div>
+                         ${
+                           item.status === 'pending'
+                             ? `
+                               <input
+                                 class="input"
+                                 data-comment-id="${esc(item.id)}"
+                                 placeholder="${esc(gl(L, 'commentPlaceholder'))}"
+                                 value="${esc(draftComments.get(item.id) ?? '')}"
+                               />
+                               <div class="row-wrap">
+                                 <button class="btn btn-safe" data-action="approve-quest" data-id="${esc(item.id)}">
+                                   ${icons.check(15)} ${esc(t(L, 'common.approve'))}
+                                 </button>
+                                 <button class="btn btn-danger" data-action="deny-quest" data-id="${esc(item.id)}">
+                                   ${icons.x(15)} ${esc(t(L, 'common.deny'))}
+                                 </button>
+                               </div>
+                             `
+                             : item.parentComment
+                               ? `<div style="font-size:12px;color:var(--text-muted)">Note: ${esc(item.parentComment)}</div>`
+                               : ''
+                         }
+                       </article>
+                     `;
+                   })
+                   .join('')}
+               </div>`
+        }
       </section>
 
       <section class="card">
         <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'askRequests'))}</h2>
-        ${state.askRequests
-          .map((req) => {
-            const badgeClass =
-              req.status === 'approved'
-                ? 'pill-safe'
-                : req.status === 'denied'
-                  ? 'pill-danger'
-                  : 'pill-pending';
-            return `
-              <div class="row" style="flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)">
-                <div>
-                  <strong>${esc(req.childName)}</strong> requested
-                  <strong>+${req.requestedMinutes} min</strong> for <strong>${esc(req.appName)}</strong>
-                  <div style="font-size:13px;color:var(--text-muted)">"${esc(req.reason)}" · ${esc(req.submittedAt)}</div>
-                </div>
-                <div class="row-wrap">
-                  ${
-                    req.status === 'pending'
-                      ? `
-                        <button class="btn btn-safe" data-action="approve-ask" data-id="${esc(req.id)}">
-                          ${icons.check(15)} ${esc(t(L, 'common.approve'))}
-                        </button>
-                        <button class="btn btn-danger" data-action="deny-ask" data-id="${esc(req.id)}">
-                          ${icons.x(15)} ${esc(t(L, 'common.deny'))}
-                        </button>
-                      `
-                      : `<span class="status-pill ${badgeClass}">${esc(gl(L, req.status))}</span>`
-                  }
-                </div>
-              </div>
-            `;
-          })
-          .join('')}
+        ${
+          state.askRequests.length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noRequestsYet'))}</div>`
+            : state.askRequests
+                .map((req) => {
+                  const badgeClass =
+                    req.status === 'approved'
+                      ? 'pill-safe'
+                      : req.status === 'denied'
+                        ? 'pill-danger'
+                        : 'pill-pending';
+                  return `
+                    <div class="row" style="flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)">
+                      <div>
+                        <strong>${esc(req.childName)}</strong> requested
+                        <strong>+${req.requestedMinutes} min</strong> for <strong>${esc(req.appName)}</strong>
+                        <div style="font-size:13px;color:var(--text-muted)">"${esc(req.reason)}" · ${esc(req.submittedAt)}</div>
+                      </div>
+                      <div class="row-wrap">
+                        ${
+                          req.status === 'pending'
+                            ? `
+                              <button class="btn btn-safe" data-action="approve-ask" data-id="${esc(req.id)}">
+                                ${icons.check(15)} ${esc(t(L, 'common.approve'))}
+                              </button>
+                              <button class="btn btn-danger" data-action="deny-ask" data-id="${esc(req.id)}">
+                                ${icons.x(15)} ${esc(t(L, 'common.deny'))}
+                              </button>
+                            `
+                            : `<span class="status-pill ${badgeClass}">${esc(gl(L, req.status))}</span>`
+                        }
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')
+        }
       </section>
     `;
   };
@@ -525,30 +743,6 @@ export function mountParentApp(root: HTMLElement): void {
     const blockedSet = new Set(pol.blockedServices);
 
     return `
-      <section class="card">
-        <h2 class="card-title">${icons.rules(18)} ${esc(gl(L, 'timeWindows'))}</h2>
-        ${state.rules
-          .map(
-            (r) => `
-              <div class="row" style="padding:8px 0;border-bottom:1px solid var(--border)">
-                <div>
-                  <div style="font-weight:600">${esc(r.label)} <span class="status-pill pill-neutral">${esc(r.type)}</span></div>
-                  <div style="font-size:13px;color:var(--text-muted)">${esc(r.detail)}</div>
-                </div>
-                <button
-                  class="toggle ${r.enabled ? 'on' : ''}"
-                  data-action="toggle-rule"
-                  data-id="${esc(r.id)}"
-                  role="switch"
-                  aria-checked="${r.enabled}"
-                  aria-label="${esc(r.label)}"
-                ></button>
-              </div>
-            `,
-          )
-          .join('')}
-      </section>
-
       <section class="card">
         <div class="row" style="flex-wrap:wrap">
           <h2 class="card-title">${icons.globe(18)} ${esc(gl(L, 'serviceSignatures'))}</h2>
@@ -643,27 +837,13 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     return `
       <section class="card">
-        <h2 class="card-title">${icons.mapPin(18)} ${esc(gl(L, 'geofenceZones'))}</h2>
-        <div style="border:1px solid var(--border);border-radius:var(--radius-md);background:#F3F3EE;padding:12px">
-          <svg viewBox="0 0 460 250" width="100%" height="230" role="img" aria-label="Geofence map">
-            <path d="M0 60 H460 M0 125 H460 M0 190 H460 M90 0 V250 M220 0 V250 M350 0 V250" stroke="#E2E2DA" stroke-width="1"/>
-            ${state.zones
-              .map(
-                (z) => `
-                  <circle cx="${z.cx}" cy="${z.cy}" r="${Math.round(z.radiusMeters / 3)}" fill="rgba(21,128,61,0.12)" stroke="#15803D" stroke-width="1.5" stroke-dasharray="4 3"/>
-                  <circle cx="${z.cx}" cy="${z.cy}" r="5" fill="#18181B"/>
-                  <text x="${z.cx}" y="${z.cy - 10}" text-anchor="middle" font-size="11" font-weight="700" fill="#18181B">${esc(z.name)} (${z.radiusMeters}m)</text>
-                  ${
-                    z.activeChildren.length > 0
-                      ? `<rect x="${z.cx - 32}" y="${z.cy + 10}" width="64" height="18" rx="9" fill="#18181B"/>
-                         <text x="${z.cx}" y="${z.cy + 23}" text-anchor="middle" font-size="10" font-weight="600" fill="#EAB308">${esc(z.activeChildren.join(', '))}</text>`
-                      : ''
-                  }
-                `,
-              )
-              .join('')}
-          </svg>
+        <div class="row">
+          <h2 class="card-title">${icons.mapPin(18)} ${esc(gl(L, 'geofenceZones'))}</h2>
+          <span class="status-pill ${mapsApiKey ? 'pill-safe' : 'pill-pending'}">
+            ${mapsApiKey ? 'Google Maps API' : 'Manual Zone Mode'}
+          </span>
         </div>
+        <div id="google-geofence-map-host" style="min-height:360px;border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--border)"></div>
         ${
           recentPings.length > 0
             ? `<div class="table-wrap">
@@ -740,23 +920,6 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         <div style="font-size:14px;font-weight:600">${esc(info.title)}</div>
         ${
-          state.enrollmentPlatform === 'windows' ||
-          state.enrollmentPlatform === 'linux' ||
-          state.enrollmentPlatform === 'apple'
-            ? `<div class="card" style="box-shadow:none;background:var(--bg-canvas)">
-                 <div style="font-size:13px;color:var(--text-primary)">
-                   ${esc(
-                     state.enrollmentPlatform === 'windows'
-                       ? gl(L, 'higherEnforcementWindows')
-                       : state.enrollmentPlatform === 'linux'
-                         ? gl(L, 'higherEnforcementLinux')
-                         : gl(L, 'higherEnforcementApple'),
-                   )}
-                 </div>
-               </div>`
-            : ''
-        }
-        ${
           state.enrollmentPlatform === 'android'
             ? `<div style="display:flex;flex-direction:column;gap:10px">
                  <div style="font-size:13px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'androidDualModeTitle'))}</div>
@@ -767,10 +930,10 @@ export function mountParentApp(root: HTMLElement): void {
                        <span class="status-pill pill-safe">${esc(gl(L, 'standardGuardBadge'))}</span>
                      </div>
                      <p style="margin:0;font-size:13px;color:var(--text-primary)">${esc(gl(L, 'standardGuardDesc'))}</p>
-                     <ol style="margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px">
-                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'standardGuardStep1'))}</li>
-                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'standardGuardStep2'))}</li>
-                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'standardGuardStep3'))}</li>
+                     <ol style="margin:0;padding-left:0;font-size:13px;display:flex;flex-direction:column;gap:4px;list-style:none">
+                       <li>${esc(gl(L, 'standardGuardStep1'))}</li>
+                       <li>${esc(gl(L, 'standardGuardStep2'))}</li>
+                       <li>${esc(gl(L, 'standardGuardStep3'))}</li>
                      </ol>
                    </article>
                    <article class="card" style="box-shadow:none;background:var(--bg-canvas);border-color:var(--border-strong)">
@@ -779,15 +942,29 @@ export function mountParentApp(root: HTMLElement): void {
                        <span class="status-pill pill-pending">${esc(gl(L, 'fortressModeBadge'))}</span>
                      </div>
                      <p style="margin:0;font-size:13px;color:var(--text-primary)">${esc(gl(L, 'fortressModeDesc'))}</p>
-                     <ol style="margin:0;padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:4px">
-                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'fortressModeStep1'))}</li>
-                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'fortressModeStep2'))}</li>
-                       <li style="list-style:none;margin-left:-18px">${esc(gl(L, 'fortressModeStep3'))}</li>
+                     <ol style="margin:0;padding-left:0;font-size:13px;display:flex;flex-direction:column;gap:4px;list-style:none">
+                       <li>${esc(gl(L, 'fortressModeStep1'))}</li>
+                       <li>${esc(gl(L, 'fortressModeStep2'))}</li>
+                       <li>${esc(gl(L, 'fortressModeStep3'))}</li>
                      </ol>
                    </article>
                  </div>
                </div>`
-            : ''
+            : state.enrollmentPlatform === 'windows' ||
+                state.enrollmentPlatform === 'linux' ||
+                state.enrollmentPlatform === 'apple'
+              ? `<div class="card" style="box-shadow:none;background:var(--bg-canvas)">
+                   <div style="font-size:13px;color:var(--text-primary)">
+                     ${esc(
+                       state.enrollmentPlatform === 'windows'
+                         ? gl(L, 'higherEnforcementWindows')
+                         : state.enrollmentPlatform === 'linux'
+                           ? gl(L, 'higherEnforcementLinux')
+                           : gl(L, 'higherEnforcementApple'),
+                     )}
+                   </div>
+                 </div>`
+              : ''
         }
         <div class="code-block">${esc(info.command)}</div>
         <div style="font-size:13px;color:var(--text-muted)">${esc(info.hint)}</div>
@@ -839,32 +1016,29 @@ export function mountParentApp(root: HTMLElement): void {
 
       <section class="card">
         <h2 class="card-title">${icons.alert(18)} ${esc(gl(L, 'tamperLog'))}</h2>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Device</th>
-                <th>Severity</th>
-                <th>Event</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${state.tamperLog
-                .map(
-                  (ev) => `
-                    <tr>
-                      <td class="tabular">${esc(ev.timestamp)}</td>
-                      <td><strong>${esc(ev.deviceName)}</strong></td>
-                      <td><span class="status-pill ${ev.severity === 'HIGH' ? 'pill-danger' : 'pill-pending'}">${esc(ev.severity)}</span></td>
-                      <td>${esc(ev.message)}</td>
-                    </tr>
-                  `,
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>
+        ${
+          state.tamperLog.length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noTamperYet'))}</div>`
+            : `<div class="table-wrap">
+                 <table>
+                   <thead><tr><th>Time</th><th>Device</th><th>Severity</th><th>Event</th></tr></thead>
+                   <tbody>
+                     ${state.tamperLog
+                       .map(
+                         (ev) => `
+                           <tr>
+                             <td class="tabular">${esc(ev.timestamp)}</td>
+                             <td><strong>${esc(ev.deviceName)}</strong></td>
+                             <td><span class="status-pill ${ev.severity === 'HIGH' ? 'pill-danger' : 'pill-pending'}">${esc(ev.severity)}</span></td>
+                             <td>${esc(ev.message)}</td>
+                           </tr>
+                         `,
+                       )
+                       .join('')}
+                   </tbody>
+                 </table>
+               </div>`
+        }
       </section>
     `;
   };
@@ -945,7 +1119,7 @@ export function mountParentApp(root: HTMLElement): void {
                     <button class="btn" data-action="logout">${esc(gl(L, 'signOut'))}</button>
                   `
                   : `
-                    <button class="btn btn-safe" data-action="demo-seed">${esc(gl(L, 'demoLiveBtn'))}</button>
+                    <button class="btn" data-action="open-register">${esc(gl(L, 'register'))}</button>
                     <button class="btn btn-primary" data-action="open-auth">${esc(gl(L, 'signIn'))}</button>
                   `
               }
@@ -966,7 +1140,7 @@ export function mountParentApp(root: HTMLElement): void {
                  </div>
                  ${
                    authMode === 'register'
-                     ? `<input id="auth-family" class="input" placeholder="Family name (e.g. Novákovci)" />`
+                     ? `<input id="auth-family" class="input" placeholder="${esc(gl(L, 'familyNamePlaceholder'))}" />`
                      : ''
                  }
                  <input id="auth-email" class="input" type="email" placeholder="parent@example.com" />
@@ -1000,6 +1174,7 @@ export function mountParentApp(root: HTMLElement): void {
     `;
 
     bindEvents();
+    mountGeofenceMapIfVisible();
   };
 
   const bindEvents = (): void => {
@@ -1019,6 +1194,11 @@ export function mountParentApp(root: HTMLElement): void {
       breakGlassNonce = bgNonceInput.value;
     });
 
+    const reqPhotoCheckbox = root.querySelector<HTMLInputElement>('#quest-requires-photo');
+    reqPhotoCheckbox?.addEventListener('change', () => {
+      questRequiresPhoto = reqPhotoCheckbox.checked;
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
@@ -1030,6 +1210,12 @@ export function mountParentApp(root: HTMLElement): void {
           render();
         } else if (action === 'open-auth') {
           authError = null;
+          authMode = 'login';
+          authModalOpen = true;
+          render();
+        } else if (action === 'open-register') {
+          authError = null;
+          authMode = 'register';
           authModalOpen = true;
           render();
         } else if (action === 'close-auth') {
@@ -1044,6 +1230,29 @@ export function mountParentApp(root: HTMLElement): void {
           const password = root.querySelector<HTMLInputElement>('#auth-password')?.value ?? '';
           const familyName = root.querySelector<HTMLInputElement>('#auth-family')?.value.trim() ?? '';
           void (async () => {
+            if (firebaseReady) {
+              const fbRes = await firebaseAuthRequest(
+                authMode === 'login' ? 'signIn' : 'signUp',
+                email,
+                password,
+                firebaseConfig,
+              );
+              if (fbRes.ok && fbRes.idToken) {
+                api.setSession({
+                  token: fbRes.idToken,
+                  userId: fbRes.localId,
+                  email: fbRes.email,
+                });
+                if (authMode === 'register' && familyName) {
+                  await api.createFamily(familyName);
+                }
+                authModalOpen = false;
+                connectRealtime();
+                await refreshOverview(true);
+                showToast(gl(state.locale, 'liveMode'));
+                return;
+              }
+            }
             const res =
               authMode === 'login'
                 ? await api.login(email, password)
@@ -1058,21 +1267,64 @@ export function mountParentApp(root: HTMLElement): void {
             await refreshOverview(true);
             showToast(gl(state.locale, 'liveMode'));
           })();
-        } else if (action === 'demo-seed') {
+        } else if (action === 'create-family') {
+          const name = root.querySelector<HTMLInputElement>('#setup-family-name')?.value.trim() ?? '';
+          if (!name) return;
           void (async () => {
-            const res = await api.seedDemo();
-            if (!res.ok) {
-              showToast(res.offline ? gl(state.locale, 'offlineMode') : (res.error ?? 'DEMO_FAILED'));
-              return;
+            const res = await api.createFamily(name);
+            if (res.ok) {
+              showToast('Family created');
+              await refreshOverview(true);
+            } else {
+              showToast(res.error ?? 'ERROR');
             }
-            connectRealtime();
-            await refreshOverview(true);
-            showToast('Demo Live Mode connected');
+          })();
+        } else if (action === 'add-child') {
+          const name = root.querySelector<HTMLInputElement>('#setup-child-name')?.value.trim() ?? '';
+          const age = Number(root.querySelector<HTMLInputElement>('#setup-child-age')?.value ?? 10);
+          if (!name) return;
+          void (async () => {
+            const res = await api.addChild(name, Number.isFinite(age) ? age : 10);
+            if (res.ok) {
+              showToast('Child added');
+              await refreshOverview(true);
+            } else {
+              showToast(res.error ?? 'ERROR');
+            }
+          })();
+        } else if (action === 'create-quest') {
+          const childId = root.querySelector<HTMLSelectElement>('#quest-child-select')?.value ?? '';
+          const title = root.querySelector<HTMLInputElement>('#quest-title-input')?.value.trim() ?? '';
+          const type = (root.querySelector<HTMLSelectElement>('#quest-type-select')?.value ?? 'CHORE') as
+            | 'CHORE'
+            | 'HOMEWORK'
+            | 'READING'
+            | 'EXERCISE'
+            | 'HABIT';
+          const coinsReward = Number(root.querySelector<HTMLInputElement>('#quest-coins-input')?.value ?? 30);
+          const xpReward = Number(root.querySelector<HTMLInputElement>('#quest-xp-input')?.value ?? 50);
+          if (!childId || !title) return;
+          void (async () => {
+            const res = await api.createQuest({
+              childId,
+              title,
+              type,
+              xpReward,
+              coinsReward,
+              requiresPhotoProof: questRequiresPhoto,
+            });
+            if (res.ok) {
+              showToast('Quest created');
+              await refreshOverview(true);
+            } else {
+              showToast(res.error ?? 'ERROR');
+            }
           })();
         } else if (action === 'logout') {
           api.logout();
           disconnectSse();
           isLive = false;
+          state = createEmptyGuardState();
           showToast(gl(state.locale, 'offlineMode'));
         } else if (action === 'sync-overview') {
           void refreshOverview(false);
@@ -1105,13 +1357,6 @@ export function mountParentApp(root: HTMLElement): void {
           if (api.getToken()) {
             void api.reviewException(id, status === 'approved' ? 'APPROVE' : 'REJECT', '');
           }
-        } else if (action === 'toggle-rule') {
-          const id = btn.dataset.id;
-          state = {
-            ...state,
-            rules: state.rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)),
-          };
-          render();
         } else if (action === 'toggle-service') {
           const id = btn.dataset.id ?? '';
           const set = new Set(state.networkPolicy.blockedServices);
@@ -1204,7 +1449,7 @@ export function mountParentApp(root: HTMLElement): void {
                 return;
               }
             }
-            const fallbackCode = `AQ-${Math.floor(1000 + Math.random() * 9000)}`;
+            const fallbackCode = `AQ-${Math.floor(100000 + Math.random() * 900000)}`;
             enrollResult = {
               code: fallbackCode,
               qrPayload: JSON.stringify({
@@ -1217,7 +1462,7 @@ export function mountParentApp(root: HTMLElement): void {
           })();
         } else if (action === 'sign-break-glass') {
           void (async () => {
-            if (api.getToken()) {
+            if (api.getToken() && state.selectedDeviceForBreakGlass) {
               const res = await api.signBreakGlass(
                 state.selectedDeviceForBreakGlass,
                 breakGlassNonce.trim() || undefined,
@@ -1231,7 +1476,7 @@ export function mountParentApp(root: HTMLElement): void {
                 return;
               }
             }
-            const signed = buildBreakGlassSignature(state.selectedDeviceForBreakGlass);
+            const signed = buildBreakGlassSignature(state.selectedDeviceForBreakGlass || 'device');
             state = { ...state, breakGlassToken: signed.token };
             showToast(`Signed via ${signed.endpoint}`);
           })();
@@ -1267,7 +1512,7 @@ export function mountParentApp(root: HTMLElement): void {
               disconnectSse();
               isLive = false;
             }
-            state = { ...state, gdprModalOpen: false, gdprEraseCompleted: true };
+            state = { ...createEmptyGuardState(), gdprEraseCompleted: true };
             showToast('GDPR erase request queued');
           })();
         }

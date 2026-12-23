@@ -42,6 +42,7 @@ export interface QuestProofItem {
   rewardMinutes: number;
   proofCaption: string;
   proofDataUrl?: string;
+  requiresPhotoProof?: boolean;
   submittedAt: string;
   status: ApprovalStatus;
   parentComment: string;
@@ -80,6 +81,9 @@ export interface GeofenceZone {
   radiusMeters: number;
   cx: number;
   cy: number;
+  lat?: number;
+  lng?: number;
+  zoneType?: 'HOME' | 'SCHOOL' | 'RESTRICTED';
   activeChildren: string[];
 }
 

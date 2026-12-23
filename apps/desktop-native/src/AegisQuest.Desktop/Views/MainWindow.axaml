@@ -1,0 +1,56 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AegisQuest.Desktop.ViewModels"
+        xmlns:views="using:AegisQuest.Desktop.Views"
+        x:Class="AegisQuest.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="AegisQuest"
+        Width="1180"
+        Height="780"
+        MinWidth="900"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource AqCanvasBrush}">
+
+  <Grid>
+    <views:OnboardingView DataContext="{Binding Onboarding}"
+                          IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsOnboardingMode}" />
+
+    <views:ChildModeView DataContext="{Binding ChildMode}"
+                         IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsChildMode}" />
+
+    <views:ParentCenterView DataContext="{Binding ParentCenter}"
+                            IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsParentCenterMode}" />
+
+    <!-- Optional Parent PIN Modal when leaving Child Mode -->
+    <Border IsVisible="{Binding IsPinPromptVisible}"
+            Background="#CC141413"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch">
+      <Border Classes="card"
+              Width="380"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Padding="24">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Rodičovská zóna"
+                     FontSize="20"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+          <TextBlock Text="Zadajte svoj rodičovský PIN."
+                     Foreground="{StaticResource AqInkMutedBrush}" />
+          <TextBox PasswordChar="•"
+                   Watermark="PIN"
+                   Text="{Binding PinPromptInput}" />
+          <TextBlock Text="{Binding PinPromptError}"
+                     Foreground="{StaticResource AqDangerBrush}"
+                     IsVisible="{Binding PinPromptError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button Classes="secondary" Content="Zrušiť" Command="{Binding CancelParentPinCommand}" />
+            <Button Classes="gold" Content="Odomknúť" Command="{Binding ConfirmParentPinCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</Window>

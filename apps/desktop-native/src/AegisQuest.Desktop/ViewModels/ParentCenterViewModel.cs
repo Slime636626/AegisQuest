@@ -1,0 +1,396 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AegisQuest.Desktop.Models;
+using AegisQuest.Desktop.Services;
+
+namespace AegisQuest.Desktop.ViewModels;
+
+/// <summary>
+/// Active tab in the Parent Control Center.
+/// </summary>
+public enum ParentTab
+{
+    TimePools,
+    AppsAndWeb,
+    Quests,
+    Approvals,
+    RewardShop,
+    Settings
+}
+
+/// <summary>
+/// ViewModel for the Parent Control Center managing Time Pools, Apps/Web Blocking,
+/// Quests (with mandatory photo proof toggle), Approvals, Reward Shop, and Settings.
+/// </summary>
+public sealed partial class ParentCenterViewModel(
+    ILocalAgentBridgeClient agentBridge,
+    Action onSwitchToChildMode,
+    Action onSignOut,
+    Action onStateChanged) : ObservableObject
+{
+    private readonly ILocalAgentBridgeClient _agentBridge = agentBridge ?? throw new ArgumentNullException(nameof(agentBridge));
+    private readonly Action _onSwitchToChildMode = onSwitchToChildMode ?? throw new ArgumentNullException(nameof(onSwitchToChildMode));
+    private readonly Action _onSignOut = onSignOut ?? throw new ArgumentNullException(nameof(onSignOut));
+    private readonly Action _onStateChanged = onStateChanged ?? throw new ArgumentNullException(nameof(onStateChanged));
+
+    [ObservableProperty]
+    public partial ParentTab SelectedTab { get; set; } = ParentTab.TimePools;
+
+    [ObservableProperty]
+    public partial AppLanguage Language { get; set; } = AppLanguage.Sk;
+
+    [ObservableProperty]
+    public partial string FamilyName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ParentEmail { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string PairingCode { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int GlobalDailyBudgetMinutes { get; set; } = 120;
+
+    [ObservableProperty]
+    public partial string BedtimeStart { get; set; } = "21:00";
+
+    [ObservableProperty]
+    public partial string BedtimeEnd { get; set; } = "07:00";
+
+    // New child form
+    [ObservableProperty]
+    public partial string NewChildName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int NewChildAge { get; set; } = 9;
+
+    [ObservableProperty]
+    public partial int NewChildLimitMinutes { get; set; } = 90;
+
+    // New app/web rule form
+    [ObservableProperty]
+    public partial string NewAppName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string NewAppCategory { get; set; } = "Hry";
+
+    [ObservableProperty]
+    public partial string NewAppPattern { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool NewAppIsAllowed { get; set; } = true;
+
+    [ObservableProperty]
+    public partial int NewAppDailyMinutes { get; set; } = 60;
+
+    // New quest form
+    [ObservableProperty]
+    public partial string NewQuestTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string NewQuestDescription { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int NewQuestXp { get; set; } = 50;
+
+    [ObservableProperty]
+    public partial int NewQuestCoins { get; set; } = 20;
+
+    [ObservableProperty]
+    public partial int NewQuestBonusMinutes { get; set; } = 15;
+
+    [ObservableProperty]
+    public partial bool NewQuestRequiresPhotoProof { get; set; } = true;
+
+    // New reward form
+    [ObservableProperty]
+    public partial string NewRewardTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int NewRewardCostCoins { get; set; } = 50;
+
+    [ObservableProperty]
+    public partial int NewRewardExtraMinutes { get; set; } = 30;
+
+    // Status & agent bridge health
+    [ObservableProperty]
+    public partial string StatusMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string BridgeStatusText { get; set; } = "Stav ochrany ešte nebol overený.";
+
+    [ObservableProperty]
+    public partial bool IsBridgeOnline { get; set; }
+
+    public ObservableCollection<ChildProfile> Children { get; } = [];
+    public ObservableCollection<AppAccessRule> AppRules { get; } = [];
+    public ObservableCollection<QuestItem> Quests { get; } = [];
+    public ObservableCollection<QuestItem> PendingQuests { get; } = [];
+    public ObservableCollection<RewardShopItem> Rewards { get; } = [];
+    public ObservableCollection<ParentRequestItem> PendingRequests { get; } = [];
+
+    public bool IsTimePoolsTab => SelectedTab == ParentTab.TimePools;
+    public bool IsAppsAndWebTab => SelectedTab == ParentTab.AppsAndWeb;
+    public bool IsQuestsTab => SelectedTab == ParentTab.Quests;
+    public bool IsApprovalsTab => SelectedTab == ParentTab.Approvals;
+    public bool IsRewardShopTab => SelectedTab == ParentTab.RewardShop;
+    public bool IsSettingsTab => SelectedTab == ParentTab.Settings;
+
+    public int PendingApprovalsCount => PendingQuests.Count + PendingRequests.Count(r => !r.IsResolved);
+    public bool HasNoPendingApprovals => PendingApprovalsCount == 0;
+
+    partial void OnSelectedTabChanged(ParentTab value)
+    {
+        OnPropertyChanged(nameof(IsTimePoolsTab));
+        OnPropertyChanged(nameof(IsAppsAndWebTab));
+        OnPropertyChanged(nameof(IsQuestsTab));
+        OnPropertyChanged(nameof(IsApprovalsTab));
+        OnPropertyChanged(nameof(IsRewardShopTab));
+        OnPropertyChanged(nameof(IsSettingsTab));
+    }
+
+    public void SyncPendingQuests()
+    {
+        PendingQuests.Clear();
+        foreach (var q in Quests.Where(q => q.Status == QuestStatus.PendingApproval))
+        {
+            PendingQuests.Add(q);
+        }
+
+        OnPropertyChanged(nameof(PendingApprovalsCount));
+        OnPropertyChanged(nameof(HasNoPendingApprovals));
+    }
+
+    [RelayCommand]
+    private void SelectTab(string tabName)
+    {
+        if (Enum.TryParse<ParentTab>(tabName, out var tab))
+            SelectedTab = tab;
+    }
+
+    [RelayCommand]
+    private void AddChild()
+    {
+        if (string.IsNullOrWhiteSpace(NewChildName))
+        {
+            StatusMessage = "Zadajte meno dieťaťa.";
+            return;
+        }
+
+        var limit = Math.Clamp(NewChildLimitMinutes, 15, 600);
+        Children.Add(new ChildProfile
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            DisplayName = NewChildName.Trim(),
+            Age = Math.Clamp(NewChildAge, 3, 18),
+            DailyLimitMinutes = limit,
+            RemainingMinutesToday = limit
+        });
+
+        NewChildName = string.Empty;
+        StatusMessage = "Dieťa bolo pridané.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddAppRule()
+    {
+        if (string.IsNullOrWhiteSpace(NewAppName) || string.IsNullOrWhiteSpace(NewAppPattern))
+        {
+            StatusMessage = "Zadajte názov aj doménu alebo aplikáciu.";
+            return;
+        }
+
+        AppRules.Add(new AppAccessRule
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = NewAppName.Trim(),
+            Category = string.IsNullOrWhiteSpace(NewAppCategory) ? "Ostatné" : NewAppCategory.Trim(),
+            TargetPattern = NewAppPattern.Trim(),
+            IsAllowed = NewAppIsAllowed,
+            DailyMinutes = Math.Clamp(NewAppDailyMinutes, 0, 600)
+        });
+
+        NewAppName = string.Empty;
+        NewAppPattern = string.Empty;
+        StatusMessage = "Pravidlo bolo pridané.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ToggleAppRule(AppAccessRule? rule)
+    {
+        if (rule is null)
+            return;
+
+        rule.IsAllowed = !rule.IsAllowed;
+        StatusMessage = rule.IsAllowed
+            ? $"„{rule.Name}“ je teraz povolené."
+            : $"„{rule.Name}“ je teraz blokované.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveAppRule(AppAccessRule? rule)
+    {
+        if (rule is null)
+            return;
+
+        AppRules.Remove(rule);
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddQuest()
+    {
+        if (string.IsNullOrWhiteSpace(NewQuestTitle))
+        {
+            StatusMessage = "Zadajte názov úlohy.";
+            return;
+        }
+
+        Quests.Add(new QuestItem
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Title = NewQuestTitle.Trim(),
+            Description = NewQuestDescription.Trim(),
+            RewardXp = Math.Clamp(NewQuestXp, 10, 500),
+            RewardCoins = Math.Clamp(NewQuestCoins, 5, 500),
+            BonusMinutes = Math.Clamp(NewQuestBonusMinutes, 0, 120),
+            RequiresPhotoProof = NewQuestRequiresPhotoProof
+        });
+
+        NewQuestTitle = string.Empty;
+        NewQuestDescription = string.Empty;
+        StatusMessage = NewQuestRequiresPhotoProof
+            ? "Úloha vytvorená (fotka povinná)."
+            : "Úloha vytvorená.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ApproveQuest(QuestItem? quest)
+    {
+        if (quest is null)
+            return;
+
+        quest.Status = QuestStatus.Approved;
+        var child = Children.FirstOrDefault();
+        if (child is not null)
+        {
+            child.Xp += quest.RewardXp;
+            child.Coins += quest.RewardCoins;
+            child.RemainingMinutesToday += quest.BonusMinutes;
+            child.Level = Math.Max(1, 1 + (child.Xp / 100));
+            child.StreakDays = Math.Max(1, child.StreakDays);
+        }
+
+        SyncPendingQuests();
+        StatusMessage = $"Úloha „{quest.Title}“ bola schválená.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RejectQuest(QuestItem? quest)
+    {
+        if (quest is null)
+            return;
+
+        quest.Status = QuestStatus.Rejected;
+        SyncPendingQuests();
+        StatusMessage = $"Úloha „{quest.Title}“ bola vrátená dieťaťu.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ResolveRequest(ParentRequestItem? request)
+    {
+        if (request is null)
+            return;
+
+        request.IsResolved = true;
+        var child = Children.FirstOrDefault();
+        if (child is not null)
+            child.RemainingMinutesToday += 15;
+
+        PendingRequests.Remove(request);
+        OnPropertyChanged(nameof(PendingApprovalsCount));
+        OnPropertyChanged(nameof(HasNoPendingApprovals));
+        StatusMessage = "Žiadosť vybavená (+15 min).";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void DismissRequest(ParentRequestItem? request)
+    {
+        if (request is null)
+            return;
+
+        request.IsResolved = true;
+        PendingRequests.Remove(request);
+        OnPropertyChanged(nameof(PendingApprovalsCount));
+        OnPropertyChanged(nameof(HasNoPendingApprovals));
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddReward()
+    {
+        if (string.IsNullOrWhiteSpace(NewRewardTitle))
+        {
+            StatusMessage = "Zadajte názov odmeny.";
+            return;
+        }
+
+        Rewards.Add(new RewardShopItem
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Title = NewRewardTitle.Trim(),
+            CostCoins = Math.Clamp(NewRewardCostCoins, 1, 5000),
+            ExtraMinutes = Math.Clamp(NewRewardExtraMinutes, 0, 240)
+        });
+
+        NewRewardTitle = string.Empty;
+        StatusMessage = "Odmena bola pridaná do obchodu.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveReward(RewardShopItem? reward)
+    {
+        if (reward is null)
+            return;
+
+        Rewards.Remove(reward);
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private async Task CheckBridgeStatusAsync(CancellationToken ct)
+    {
+        var status = await _agentBridge.GetStatusAsync(ct);
+        IsBridgeOnline = status.IsReachable && status.IsEnforced;
+        BridgeStatusText = status.Message;
+    }
+
+    [RelayCommand]
+    private void SaveTimeSettings()
+    {
+        StatusMessage = "Časové limity a večierka boli uložené.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ToggleLanguage()
+    {
+        Language = Language == AppLanguage.Sk ? AppLanguage.En : AppLanguage.Sk;
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void SwitchToChildMode() => _onSwitchToChildMode();
+
+    [RelayCommand]
+    private void SignOut() => _onSignOut();
+}

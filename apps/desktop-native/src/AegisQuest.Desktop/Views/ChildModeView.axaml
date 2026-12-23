@@ -1,0 +1,216 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AegisQuest.Desktop.ViewModels"
+             xmlns:models="using:AegisQuest.Desktop.Models"
+             x:Class="AegisQuest.Desktop.Views.ChildModeView"
+             x:DataType="vm:ChildModeViewModel"
+             Background="{StaticResource AqCanvasBrush}">
+
+  <ScrollViewer>
+    <StackPanel Spacing="20" Margin="28" MaxWidth="1040">
+      <!-- Top Greeting & Stats Bar -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Spacing="4">
+          <TextBlock Text="{Binding GreetingTitle}"
+                     FontSize="30"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource AqInkBrush}" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4">
+              <TextBlock Text="{Binding LevelDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqPurpleBrush}" />
+            </Border>
+            <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4">
+              <TextBlock Text="{Binding XpDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqPurpleBrush}" />
+            </Border>
+            <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4">
+              <TextBlock Text="{Binding CoinsDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqGoldBrightBrush}" />
+            </Border>
+            <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4">
+              <TextBlock Text="{Binding StreakDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqOrangeBrush}" />
+            </Border>
+          </StackPanel>
+        </StackPanel>
+
+        <Button Grid.Column="1"
+                Classes="secondary"
+                VerticalAlignment="Top"
+                Content="{Binding ParentZoneButtonText}"
+                Command="{Binding OpenParentZoneCommand}" />
+      </Grid>
+
+      <!-- Feedback Banner -->
+      <Border Classes="card"
+              Padding="14"
+              IsVisible="{Binding FeedbackMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <TextBlock Text="{Binding FeedbackMessage}"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource AqGoldBrightBrush}" />
+      </Border>
+
+      <!-- Today's Time Card -->
+      <Border Classes="card"
+              BorderBrush="{StaticResource AqGoldDarkBrush}">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Spacing="6">
+            <TextBlock Text="{Binding TimeTodayHeading}"
+                       FontSize="16"
+                       Foreground="{StaticResource AqInkMutedBrush}" />
+            <TextBlock Text="{Binding RemainingTimeDisplay}"
+                       FontSize="40"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AqGoldBrightBrush}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBox Width="280"
+                     Watermark="{Binding AskParentPlaceholder}"
+                     Text="{Binding AskParentMessage}" />
+            <Button Classes="gold"
+                    Content="{Binding AskParentButtonText}"
+                    Command="{Binding AskParentCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- My Apps & Quests -->
+      <Grid ColumnDefinitions="*,18,*">
+        <!-- My Apps -->
+        <Border Grid.Column="0" Classes="card">
+          <StackPanel Spacing="12">
+            <TextBlock Text="{Binding MyAppsHeading}"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AqInkBrush}" />
+            <TextBlock Text="{Binding EmptyAppsText}"
+                       Foreground="{StaticResource AqInkMutedBrush}"
+                       IsVisible="{Binding HasNoApps}" />
+            <ItemsControl ItemsSource="{Binding MyApps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:AppAccessRule">
+                  <Border Background="{StaticResource AqElevatedBrush}"
+                          CornerRadius="10"
+                          Padding="12"
+                          Margin="0,0,0,8">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource AqInkBrush}" />
+                        <TextBlock Text="{Binding Category}" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1"
+                                 Text="●"
+                                 FontSize="16"
+                                 VerticalAlignment="Center"
+                                 Foreground="{StaticResource AqGreenBrush}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- Quests with Mandatory Photo Proof -->
+        <Border Grid.Column="2" Classes="card">
+          <StackPanel Spacing="12">
+            <TextBlock Text="{Binding QuestsHeading}"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource AqGoldBrightBrush}" />
+            <TextBlock Text="{Binding EmptyQuestsText}"
+                       Foreground="{StaticResource AqInkMutedBrush}"
+                       IsVisible="{Binding HasNoQuests}" />
+            <ItemsControl ItemsSource="{Binding Quests}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:QuestItem">
+                  <Border Background="{StaticResource AqElevatedBrush}"
+                          CornerRadius="10"
+                          Padding="14"
+                          Margin="0,0,0,10">
+                    <StackPanel Spacing="8">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Title}"
+                                   FontWeight="Bold"
+                                   FontSize="15"
+                                   Foreground="{StaticResource AqInkBrush}" />
+                        <Border Grid.Column="1"
+                                IsVisible="{Binding RequiresPhotoProof}"
+                                Background="{StaticResource AqCanvasBrush}"
+                                BorderBrush="{StaticResource AqGoldBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="8,2">
+                          <TextBlock Text="Fotka"
+                                     FontSize="11"
+                                     Foreground="{StaticResource AqGoldBrightBrush}" />
+                        </Border>
+                      </Grid>
+                      <TextBlock Text="{Binding Description}"
+                                 FontSize="13"
+                                 Foreground="{StaticResource AqInkMutedBrush}"
+                                 TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding ProofFileName}"
+                                 FontSize="12"
+                                 Foreground="{StaticResource AqGreenBrush}"
+                                 IsVisible="{Binding ProofFileName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Classes="secondary"
+                                Content="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).ChoosePhotoButtonText}"
+                                Command="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).PickPhotoProofCommand}"
+                                CommandParameter="{Binding .}" />
+                        <Button Classes="gold"
+                                Content="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).SubmitQuestButtonText}"
+                                Command="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).SubmitQuestCommand}"
+                                CommandParameter="{Binding .}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Rewards Shop -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding RewardsHeading}"
+                     FontSize="20"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+          <TextBlock Text="{Binding EmptyRewardsText}"
+                     Foreground="{StaticResource AqInkMutedBrush}"
+                     IsVisible="{Binding HasNoRewards}" />
+          <ItemsControl ItemsSource="{Binding Rewards}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:RewardShopItem">
+                <Border Background="{StaticResource AqElevatedBrush}"
+                        CornerRadius="10"
+                        Padding="12"
+                        Margin="0,0,0,8">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Title}"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource AqInkBrush}" />
+                    <TextBlock Grid.Column="1"
+                               Margin="0,0,14,0"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource AqGoldBrightBrush}"
+                               Text="{Binding CostCoins, StringFormat='{}{0} mincí'}" />
+                    <Button Grid.Column="2"
+                            Classes="gold"
+                            Content="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).RedeemButtonText}"
+                            Command="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).RedeemRewardCommand}"
+                            CommandParameter="{Binding .}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

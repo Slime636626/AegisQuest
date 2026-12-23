@@ -71,7 +71,12 @@ PARENT_PID=$!
 # 3. Boot Emulator Main with visible GUI (xcb avoids Wayland Qt glitches)
 if ! "$ADB" get-state >/dev/null 2>&1; then
     echo "[demo] Spúšťam Android Emulátor '$AVD_NAME' (RAM=${EMU_MEMORY}MB, GPU=$EMU_GPU, -no-snapshot-load)..."
-    QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}" "$EMULATOR" \
+    env -u WAYLAND_DISPLAY \
+        QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}" \
+        QT_ENABLE_HIGHDPI_SCALING=0 \
+        QT_AUTO_SCREEN_SCALE_FACTOR=0 \
+        QT_SCALE_FACTOR=1 \
+        "$EMULATOR" \
         -avd "$AVD_NAME" \
         -no-snapshot-load \
         -no-snapshot-save \

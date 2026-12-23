@@ -1,0 +1,230 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AegisQuest.Desktop.Models;
+using AegisQuest.Desktop.Services;
+
+namespace AegisQuest.Desktop.ViewModels;
+
+/// <summary>
+/// Root shell ViewModel coordinating Onboarding, Kid-Friendly Child Mode, and Parent Control Center.
+/// Starts cleanly empty when no family has been created or paired yet.
+/// </summary>
+public sealed partial class MainWindowViewModel : ObservableObject
+{
+    private readonly ILocalStateStore _stateStore;
+    private FamilyWorkspaceState _workspaceState;
+
+    [ObservableProperty]
+    public partial AppMode CurrentMode { get; set; } = AppMode.Onboarding;
+
+    [ObservableProperty]
+    public partial bool IsPinPromptVisible { get; set; }
+
+    [ObservableProperty]
+    public partial string PinPromptInput { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string PinPromptError { get; set; } = string.Empty;
+
+    /// <summary>Onboarding flow ViewModel.</summary>
+    public OnboardingViewModel Onboarding { get; }
+
+    /// <summary>Kid-friendly Child Mode ViewModel.</summary>
+    public ChildModeViewModel ChildMode { get; }
+
+    /// <summary>Parent Control Center ViewModel.</summary>
+    public ParentCenterViewModel ParentCenter { get; }
+
+    public bool IsOnboardingMode => CurrentMode == AppMode.Onboarding;
+    public bool IsChildMode => CurrentMode == AppMode.ChildMode;
+    public bool IsParentCenterMode => CurrentMode == AppMode.ParentCenter;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="MainWindowViewModel"/>.
+    /// </summary>
+    public MainWindowViewModel(
+        IFirebaseAuthClient authClient,
+        QuestProofValidator proofValidator,
+        ILocalAgentBridgeClient agentBridge,
+        IFilePickerService filePicker,
+        ILocalStateStore stateStore)
+    {
+        ArgumentNullException.ThrowIfNull(authClient);
+        ArgumentNullException.ThrowIfNull(proofValidator);
+        ArgumentNullException.ThrowIfNull(agentBridge);
+        ArgumentNullException.ThrowIfNull(filePicker);
+        _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
+
+        _workspaceState = _stateStore.Load();
+
+        Onboarding = new OnboardingViewModel(authClient, agentBridge, CompleteOnboarding);
+        ChildMode = new ChildModeViewModel(
+            proofValidator,
+            filePicker,
+            HandleAskParent,
+            RequestParentZone,
+            PersistState);
+        ParentCenter = new ParentCenterViewModel(
+            agentBridge,
+            SwitchToChildMode,
+            SignOutAndReset,
+            PersistState);
+
+        ApplyWorkspaceToViewModels();
+
+        if (!string.IsNullOrWhiteSpace(_workspaceState.FamilyId))
+        {
+            CurrentMode = _workspaceState.IsPairedChildDevice ? AppMode.ChildMode : AppMode.ParentCenter;
+        }
+        else
+        {
+            CurrentMode = AppMode.Onboarding;
+        }
+    }
+
+    partial void OnCurrentModeChanged(AppMode value)
+    {
+        OnPropertyChanged(nameof(IsOnboardingMode));
+        OnPropertyChanged(nameof(IsChildMode));
+        OnPropertyChanged(nameof(IsParentCenterMode));
+    }
+
+    [RelayCommand]
+    private void SwitchToChildMode()
+    {
+        SyncCollectionsToChildMode();
+        CurrentMode = AppMode.ChildMode;
+    }
+
+    [RelayCommand]
+    private void RequestParentZone()
+    {
+        if (string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash))
+        {
+            ParentCenter.SyncPendingQuests();
+            CurrentMode = AppMode.ParentCenter;
+            return;
+        }
+
+        PinPromptInput = string.Empty;
+        PinPromptError = string.Empty;
+        IsPinPromptVisible = true;
+    }
+
+    [RelayCommand]
+    private void ConfirmParentPin()
+    {
+        if (string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash) ||
+            string.Equals(OnboardingViewModel.HashPin(PinPromptInput), _workspaceState.ParentPinHash, StringComparison.Ordinal))
+        {
+            IsPinPromptVisible = false;
+            PinPromptInput = string.Empty;
+            PinPromptError = string.Empty;
+            ParentCenter.SyncPendingQuests();
+            CurrentMode = AppMode.ParentCenter;
+            return;
+        }
+
+        PinPromptError = "Nesprávny PIN.";
+    }
+
+    [RelayCommand]
+    private void CancelParentPin()
+    {
+        IsPinPromptVisible = false;
+        PinPromptInput = string.Empty;
+        PinPromptError = string.Empty;
+    }
+
+    private void CompleteOnboarding(FamilyWorkspaceState newState, AppMode targetMode)
+    {
+        _workspaceState = newState;
+        ApplyWorkspaceToViewModels();
+        PersistState();
+        CurrentMode = targetMode;
+    }
+
+    private void HandleAskParent(ParentRequestItem request)
+    {
+        ParentCenter.PendingRequests.Insert(0, request);
+        ParentCenter.SyncPendingQuests();
+        PersistState();
+    }
+
+    private void SignOutAndReset()
+    {
+        _stateStore.Clear();
+        _workspaceState = new FamilyWorkspaceState();
+        ApplyWorkspaceToViewModels();
+        CurrentMode = AppMode.Onboarding;
+    }
+
+    private void ApplyWorkspaceToViewModels()
+    {
+        ParentCenter.Language = _workspaceState.Language;
+        ParentCenter.FamilyName = _workspaceState.FamilyName ?? string.Empty;
+        ParentCenter.ParentEmail = _workspaceState.ParentEmail ?? string.Empty;
+        ParentCenter.PairingCode = _workspaceState.PairingCode ?? string.Empty;
+        ParentCenter.GlobalDailyBudgetMinutes = _workspaceState.GlobalDailyBudgetMinutes;
+        ParentCenter.BedtimeStart = _workspaceState.BedtimeStart;
+        ParentCenter.BedtimeEnd = _workspaceState.BedtimeEnd;
+
+        ParentCenter.Children.Clear();
+        foreach (var child in _workspaceState.Children) ParentCenter.Children.Add(child);
+
+        ParentCenter.AppRules.Clear();
+        foreach (var rule in _workspaceState.AppRules) ParentCenter.AppRules.Add(rule);
+
+        ParentCenter.Quests.Clear();
+        foreach (var quest in _workspaceState.Quests) ParentCenter.Quests.Add(quest);
+
+        ParentCenter.Rewards.Clear();
+        foreach (var reward in _workspaceState.Rewards) ParentCenter.Rewards.Add(reward);
+
+        ParentCenter.PendingRequests.Clear();
+        foreach (var req in _workspaceState.PendingRequests.Where(r => !r.IsResolved))
+            ParentCenter.PendingRequests.Add(req);
+
+        ParentCenter.SyncPendingQuests();
+        SyncCollectionsToChildMode();
+    }
+
+    private void SyncCollectionsToChildMode()
+    {
+        ChildMode.Language = ParentCenter.Language;
+        ChildMode.ActiveChild = ParentCenter.Children.FirstOrDefault();
+
+        ChildMode.MyApps.Clear();
+        foreach (var rule in ParentCenter.AppRules.Where(r => r.IsAllowed))
+            ChildMode.MyApps.Add(rule);
+
+        ChildMode.Quests.Clear();
+        foreach (var quest in ParentCenter.Quests)
+            ChildMode.Quests.Add(quest);
+
+        ChildMode.Rewards.Clear();
+        foreach (var reward in ParentCenter.Rewards)
+            ChildMode.Rewards.Add(reward);
+
+        ChildMode.RefreshDerivedState();
+    }
+
+    private void PersistState()
+    {
+        _workspaceState.Language = ParentCenter.Language;
+        _workspaceState.FamilyName = ParentCenter.FamilyName;
+        _workspaceState.ParentEmail = ParentCenter.ParentEmail;
+        _workspaceState.PairingCode = ParentCenter.PairingCode;
+        _workspaceState.GlobalDailyBudgetMinutes = ParentCenter.GlobalDailyBudgetMinutes;
+        _workspaceState.BedtimeStart = ParentCenter.BedtimeStart;
+        _workspaceState.BedtimeEnd = ParentCenter.BedtimeEnd;
+        _workspaceState.Children = [.. ParentCenter.Children];
+        _workspaceState.AppRules = [.. ParentCenter.AppRules];
+        _workspaceState.Quests = [.. ParentCenter.Quests];
+        _workspaceState.Rewards = [.. ParentCenter.Rewards];
+        _workspaceState.PendingRequests = [.. ParentCenter.PendingRequests];
+
+        _stateStore.Save(_workspaceState);
+        SyncCollectionsToChildMode();
+    }
+}
