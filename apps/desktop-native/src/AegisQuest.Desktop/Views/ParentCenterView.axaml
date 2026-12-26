@@ -267,14 +267,14 @@
             </Grid>
           </Border>
 
-          <!-- Full Routine Editor Card -->
+          <!-- Full Routine Editor Card (2-Tier Progressive Disclosure) -->
           <Border Classes="card" BorderBrush="{StaticResource AqGoldBrush}"
                   IsVisible="{Binding IsRoutineEditorOpen}">
             <StackPanel Spacing="14">
               <TextBlock Text="{Binding RoutineEditorTitle}" FontSize="18" FontWeight="Bold"
                          Foreground="{StaticResource AqGoldBrightBrush}" />
 
-              <!-- Quick template fill -->
+              <!-- Tier 1: Quick template fill -->
               <ItemsControl ItemsSource="{Binding RoutineTemplates}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
@@ -301,7 +301,7 @@
                 <CheckBox Grid.Column="4" Content="Aktívna" IsChecked="{Binding EditorRoutineEnabled}" />
               </Grid>
 
-              <!-- Exact 7-day toggles -->
+              <!-- Tier 1: Exact 7-day toggles -->
               <StackPanel Spacing="6">
                 <TextBlock Text="Dni v týždni" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
                 <WrapPanel Orientation="Horizontal">
@@ -315,7 +315,7 @@
                 </WrapPanel>
               </StackPanel>
 
-              <!-- Time Window -->
+              <!-- Tier 1: Compact Time Window -->
               <Grid ColumnDefinitions="*,12,*">
                 <StackPanel Grid.Column="0" Spacing="4">
                   <TextBlock Text="Čas od (HH:mm)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
@@ -327,51 +327,87 @@
                 </StackPanel>
               </Grid>
 
-              <!-- Public & School Holiday Rules -->
-              <Grid ColumnDefinitions="*,12,*">
-                <StackPanel Grid.Column="0" Spacing="4">
-                  <TextBlock Text="Štátne sviatky" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <ComboBox HorizontalAlignment="Stretch"
-                            ItemsSource="{Binding HolidayRuleOptions}"
-                            SelectedItem="{Binding EditorPublicHolidayRule}" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="4">
-                  <TextBlock Text="Školské prázdniny" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <ComboBox HorizontalAlignment="Stretch"
-                            ItemsSource="{Binding HolidayRuleOptions}"
-                            SelectedItem="{Binding EditorSchoolHolidayRule}" />
-                </StackPanel>
-              </Grid>
+              <!-- Tier 1: 4 One-Tap Quick Action Presets -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="Čo má rutina robiť" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                <WrapPanel Orientation="Horizontal">
+                  <Button Classes="secondary" Margin="0,0,8,6" Content="Blokovať zábavu"
+                          Command="{Binding ApplyQuickActionPresetCommand}" CommandParameter="block_fun" />
+                  <Button Classes="secondary" Margin="0,0,8,6" Content="Len učenie"
+                          Command="{Binding ApplyQuickActionPresetCommand}" CommandParameter="study_only" />
+                  <Button Classes="secondary" Margin="0,0,8,6" Content="Nočný pokoj"
+                          Command="{Binding ApplyQuickActionPresetCommand}" CommandParameter="bedtime" />
+                  <Button Classes="secondary" Margin="0,0,8,6" Content="Prázdninový bonus"
+                          Command="{Binding ApplyQuickActionPresetCommand}" CommandParameter="holiday_bonus" />
+                </WrapPanel>
+              </StackPanel>
 
-              <!-- Place, Quests & Category Mode -->
-              <Grid ColumnDefinitions="*,12,*,12,*">
-                <StackPanel Grid.Column="0" Spacing="4">
-                  <TextBlock Text="Miesto (voliteľné)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <TextBox Watermark="napr. Škola" Text="{Binding EditorPlaceName}" />
+              <!-- Tier 2: Expandable Detailed Settings Accordion (starts collapsed) -->
+              <Button Classes="secondary"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Left"
+                      Command="{Binding ToggleAdvancedRoutineEditorCommand}">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="Podrobné nastavenia" FontWeight="SemiBold"
+                             Foreground="{StaticResource AqGoldBrightBrush}" />
+                  <TextBlock Text="{Binding AdvancedSummaryText}" FontSize="12"
+                             Foreground="{StaticResource AqInkMutedBrush}" />
                 </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="4">
-                  <TextBlock Text="Min. úloh dnes" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <NumericUpDown Minimum="0" Maximum="20" Value="{Binding EditorMinCompletedQuests}" />
-                </StackPanel>
-                <StackPanel Grid.Column="4" Spacing="4">
-                  <TextBlock Text="Akcia kategórií" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <ComboBox HorizontalAlignment="Stretch"
-                            ItemsSource="{Binding CategoryModeOptions}"
-                            SelectedItem="{Binding EditorCategoryMode}" />
-                </StackPanel>
-              </Grid>
+              </Button>
 
-              <!-- Bonus rewards -->
-              <Grid ColumnDefinitions="*,12,*">
-                <StackPanel Grid.Column="0" Spacing="4">
-                  <TextBlock Text="Bonus minúty" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <NumericUpDown Minimum="0" Maximum="180" Increment="5" Value="{Binding EditorBonusMinutes}" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="4">
-                  <TextBlock Text="Bonus mince" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                  <NumericUpDown Minimum="0" Maximum="500" Increment="5" Value="{Binding EditorBonusCoins}" />
-                </StackPanel>
-              </Grid>
+              <StackPanel Spacing="10" IsVisible="{Binding IsAdvancedRoutineEditorExpanded}">
+                <Expander Header="Sviatky a prázdniny" HorizontalAlignment="Stretch">
+                  <Grid ColumnDefinitions="*,12,*" Margin="0,8,0,0">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="Štátne sviatky" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      <ComboBox HorizontalAlignment="Stretch"
+                                ItemsSource="{Binding HolidayRuleOptions}"
+                                SelectedItem="{Binding EditorPublicHolidayRule}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                      <TextBlock Text="Školské prázdniny" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      <ComboBox HorizontalAlignment="Stretch"
+                                ItemsSource="{Binding HolidayRuleOptions}"
+                                SelectedItem="{Binding EditorSchoolHolidayRule}" />
+                    </StackPanel>
+                  </Grid>
+                </Expander>
+
+                <Expander Header="Miesto a úlohy" HorizontalAlignment="Stretch">
+                  <Grid ColumnDefinitions="*,12,*" Margin="0,8,0,0">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="Miesto (voliteľné)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      <TextBox Watermark="napr. Škola" Text="{Binding EditorPlaceName}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                      <TextBlock Text="Min. úloh dnes" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      <NumericUpDown Minimum="0" Maximum="20" Value="{Binding EditorMinCompletedQuests}" />
+                    </StackPanel>
+                  </Grid>
+                </Expander>
+
+                <Expander Header="Kategórie a limity" HorizontalAlignment="Stretch">
+                  <StackPanel Spacing="4" Margin="0,8,0,0">
+                    <TextBlock Text="Akcia kategórií" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding CategoryModeOptions}"
+                              SelectedItem="{Binding EditorCategoryMode}" />
+                  </StackPanel>
+                </Expander>
+
+                <Expander Header="Web a odmeny" HorizontalAlignment="Stretch">
+                  <Grid ColumnDefinitions="*,12,*" Margin="0,8,0,0">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <TextBlock Text="Bonus minúty" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      <NumericUpDown Minimum="0" Maximum="180" Increment="5" Value="{Binding EditorBonusMinutes}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                      <TextBlock Text="Bonus mince" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                      <NumericUpDown Minimum="0" Maximum="500" Increment="5" Value="{Binding EditorBonusCoins}" />
+                    </StackPanel>
+                  </Grid>
+                </Expander>
+              </StackPanel>
 
               <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
                 <Button Classes="secondary" Content="Zrušiť" Command="{Binding CancelRoutineEditorCommand}" />

@@ -160,6 +160,9 @@ public sealed partial class ParentCenterViewModel(
     public partial bool IsRoutineEditorOpen { get; set; }
 
     [ObservableProperty]
+    public partial bool IsAdvancedRoutineEditorExpanded { get; set; }
+
+    [ObservableProperty]
     public partial string? EditingRoutineId { get; set; }
 
     [ObservableProperty]
@@ -232,7 +235,40 @@ public sealed partial class ParentCenterViewModel(
 
     public string RoutineEditorTitle => string.IsNullOrWhiteSpace(EditingRoutineId) ? "Nová rutina" : "Upraviť rutinu";
 
+    public string AdvancedSummaryText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (EditorPublicHolidayRule == HolidayMatchRule.SkipOn || EditorSchoolHolidayRule == HolidayMatchRule.SkipOn)
+                parts.Add("Preskočiť prázdniny");
+            else if (EditorSchoolHolidayRule == HolidayMatchRule.OnlyOn)
+                parts.Add("Len prázdniny");
+            else if (EditorPublicHolidayRule == HolidayMatchRule.OnlyOn)
+                parts.Add("Len sviatky");
+
+            if (!string.IsNullOrWhiteSpace(EditorPlaceName))
+                parts.Add($"Miesto: {EditorPlaceName}");
+            if (EditorMinCompletedQuests > 0)
+                parts.Add($"Úlohy: {EditorMinCompletedQuests}");
+            if (EditorBonusMinutes > 0)
+                parts.Add($"+{EditorBonusMinutes} min");
+            if (EditorBonusCoins > 0)
+                parts.Add($"+{EditorBonusCoins} mincí");
+
+            return parts.Count == 0
+                ? "Sviatky · Miesto · Úlohy · Kategórie · Odmeny"
+                : string.Join(" · ", parts);
+        }
+    }
+
     partial void OnEditingRoutineIdChanged(string? value) => OnPropertyChanged(nameof(RoutineEditorTitle));
+    partial void OnEditorPublicHolidayRuleChanged(HolidayMatchRule value) => OnPropertyChanged(nameof(AdvancedSummaryText));
+    partial void OnEditorSchoolHolidayRuleChanged(HolidayMatchRule value) => OnPropertyChanged(nameof(AdvancedSummaryText));
+    partial void OnEditorPlaceNameChanged(string value) => OnPropertyChanged(nameof(AdvancedSummaryText));
+    partial void OnEditorMinCompletedQuestsChanged(int value) => OnPropertyChanged(nameof(AdvancedSummaryText));
+    partial void OnEditorBonusMinutesChanged(int value) => OnPropertyChanged(nameof(AdvancedSummaryText));
+    partial void OnEditorBonusCoinsChanged(int value) => OnPropertyChanged(nameof(AdvancedSummaryText));
 
     public ObservableCollection<ChildProfile> Children { get; } = [];
     public ObservableCollection<AppAccessRule> AppRules { get; } = [];
@@ -458,6 +494,7 @@ public sealed partial class ParentCenterViewModel(
         EditorCategoryMode = RoutineCategoryMode.Block;
         EditorBonusMinutes = 0;
         EditorBonusCoins = 0;
+        IsAdvancedRoutineEditorExpanded = false;
         IsRoutineEditorOpen = true;
     }
 
@@ -469,7 +506,44 @@ public sealed partial class ParentCenterViewModel(
 
         EditingRoutineId = routine.Id;
         ApplyTemplateFieldsToEditor(routine);
+        IsAdvancedRoutineEditorExpanded = false;
         IsRoutineEditorOpen = true;
+    }
+
+    [RelayCommand]
+    private void ToggleAdvancedRoutineEditor() =>
+        IsAdvancedRoutineEditorExpanded = !IsAdvancedRoutineEditorExpanded;
+
+    [RelayCommand]
+    private void ApplyQuickActionPreset(string presetKey)
+    {
+        switch (presetKey)
+        {
+            case "block_fun":
+                EditorCategoryMode = RoutineCategoryMode.Block;
+                EditorBonusMinutes = 0;
+                EditorBonusCoins = 0;
+                StatusMessage = "Predvoľba: Blokovať zábavu.";
+                break;
+            case "study_only":
+                EditorCategoryMode = RoutineCategoryMode.AllowOnly;
+                EditorBonusMinutes = 0;
+                StatusMessage = "Predvoľba: Len učenie.";
+                break;
+            case "bedtime":
+                EditorCategoryMode = RoutineCategoryMode.AllowOnly;
+                EditorStartTime = "21:00";
+                EditorEndTime = "07:00";
+                SetEditorDays([1, 2, 3, 4, 5, 6, 7]);
+                StatusMessage = "Predvoľba: Nočný pokoj (21:00–07:00).";
+                break;
+            case "holiday_bonus":
+                EditorCategoryMode = RoutineCategoryMode.None;
+                EditorSchoolHolidayRule = HolidayMatchRule.OnlyOn;
+                EditorBonusMinutes = 30;
+                StatusMessage = "Predvoľba: Prázdninový bonus (+30 min).";
+                break;
+        }
     }
 
     [RelayCommand]

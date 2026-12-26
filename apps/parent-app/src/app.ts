@@ -216,6 +216,7 @@ export function mountParentApp(root: HTMLElement): void {
   let rulesSegment: 'apps' | 'web' = 'apps';
   let geofenceMapHandle: GoogleGeofenceMapHandle | null = null;
   let editingDraft: RoutineDraft | null = null;
+  let routineEditorAdvancedOpen = false;
   let selectedCountry = 'SK';
 
   const destroyGeofenceMap = (): void => {
@@ -1541,6 +1542,47 @@ export function mountParentApp(root: HTMLElement): void {
                 { id: 'SKIP_ON', label: gl(L, 'holidaySkipOn') },
               ];
               const allCats = buildDefaultCategoryLimits();
+
+              const isBlockFun =
+                d.categoryMode === 'BLOCK' &&
+                d.targetCategories.includes('VIDEO_GAMES') &&
+                d.targetCategories.includes('SOCIAL');
+              const isStudyOnly =
+                d.categoryMode === 'ALLOW_ONLY' &&
+                d.targetCategories.includes('EDUCATIONAL');
+              const isNightQuiet =
+                d.categoryMode === 'ALLOW_ONLY' &&
+                d.targetCategories.length === 1 &&
+                d.targetCategories[0] === 'TOOLS_CREATIVITY';
+              const isHolidayBonus =
+                d.overrideCategoryEnabled &&
+                d.overrideCategory === 'VIDEO_GAMES' &&
+                d.overrideCategoryMinutes === 90 &&
+                d.bonusMinutes === 30;
+
+              const summaryParts: string[] = [];
+              if (d.publicHolidayRule !== 'IGNORE' || d.schoolHolidayRule !== 'IGNORE') {
+                summaryParts.push(L === 'sk' ? 'Sviatky' : 'Holidays');
+              }
+              if (d.locationEnabled) {
+                summaryParts.push(`${d.zoneName}`);
+              }
+              if (d.questsEnabled) {
+                summaryParts.push(`${d.minCompletedQuests} ${L === 'sk' ? 'úloh' : 'quests'}`);
+              }
+              if (d.safeWebEnabled) {
+                summaryParts.push(gl(L, 'webShieldLabel'));
+              }
+              if (d.bonusMinutes > 0 || d.bonusCoins > 0) {
+                summaryParts.push(`+${d.bonusMinutes}m / +${d.bonusCoins}c`);
+              }
+              const advSummary =
+                summaryParts.length > 0
+                  ? summaryParts.join(' · ')
+                  : L === 'sk'
+                    ? 'Sviatky · Miesto · Úlohy · Kategórie · Web · Odmeny'
+                    : 'Holidays · Location · Quests · Categories · Web · Rewards';
+
               return `
                 <div class="modal-backdrop" role="dialog" aria-modal="true">
                   <div class="modal modal-wide">
@@ -1574,9 +1616,7 @@ export function mountParentApp(root: HTMLElement): void {
                           ${esc(gl(L, 'routineActiveLabel'))}
                         </label>
                       </div>
-                    </div>
 
-                    <div class="editor-section">
                       <div class="row" style="flex-wrap:wrap">
                         <strong style="font-size:13px">${esc(gl(L, 'weekdaysLabel'))}</strong>
                         <div class="row-wrap">
@@ -1594,76 +1634,152 @@ export function mountParentApp(root: HTMLElement): void {
                           })
                           .join('')}
                       </div>
-                    </div>
 
-                    <div class="editor-section">
-                      <div class="row">
+                      <div class="row" style="flex-wrap:wrap;padding-top:4px">
                         <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px">
                           <input id="ed-time-enabled" type="checkbox" ${d.timeEnabled ? 'checked' : ''} />
                           ${esc(gl(L, 'timeWindowLabel'))}
                         </label>
-                        <div class="row-wrap">
-                          <input id="ed-time-start" class="input" type="time" style="width:120px" value="${esc(d.timeStart)}" />
-                          <span>–</span>
-                          <input id="ed-time-end" class="input" type="time" style="width:120px" value="${esc(d.timeEnd)}" />
-                        </div>
+                        ${
+                          d.timeEnabled
+                            ? `<div class="row-wrap">
+                                 <input id="ed-time-start" class="input" type="time" style="width:120px" value="${esc(d.timeStart)}" />
+                                 <span>–</span>
+                                 <input id="ed-time-end" class="input" type="time" style="width:120px" value="${esc(d.timeEnd)}" />
+                               </div>`
+                            : `<span class="status-pill pill-neutral">${esc(gl(L, 'timePresetAllDay'))}</span>`
+                        }
+                      </div>
+                      <div class="row-wrap">
+                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="morning">${esc(gl(L, 'timePresetMorning'))}</button>
+                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="afternoon">${esc(gl(L, 'timePresetAfternoon'))}</button>
+                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="evening">${esc(gl(L, 'timePresetEvening'))}</button>
+                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="allday">${esc(gl(L, 'timePresetAllDay'))}</button>
                       </div>
                     </div>
 
                     <div class="editor-section">
-                      <strong style="font-size:13px">${esc(gl(L, 'holidaysSectionTitle'))}</strong>
-                      <div class="row" style="flex-wrap:wrap">
-                        <span style="font-size:13px">${esc(gl(L, 'publicHolidaysLabel'))}:</span>
-                        <div class="segmented-control">
-                          ${holidayOpts
-                            .map(
-                              (opt) => `<button class="seg-btn ${d.publicHolidayRule === opt.id ? 'active' : ''}" data-action="ed-pub-holiday" data-rule="${opt.id}">${esc(opt.label)}</button>`,
-                            )
-                            .join('')}
-                        </div>
-                      </div>
-                      <div class="row" style="flex-wrap:wrap">
-                        <span style="font-size:13px">${esc(gl(L, 'schoolHolidaysLabel'))}:</span>
-                        <div class="segmented-control">
-                          ${holidayOpts
-                            .map(
-                              (opt) => `<button class="seg-btn ${d.schoolHolidayRule === opt.id ? 'active' : ''}" data-action="ed-sch-holiday" data-rule="${opt.id}">${esc(opt.label)}</button>`,
-                            )
-                            .join('')}
-                        </div>
+                      <strong style="font-size:13px">${esc(gl(L, 'quickActionsTitle'))}</strong>
+                      <div class="grid-2">
+                        <button class="preset-card ${isBlockFun ? 'active' : ''}" data-action="ed-quick-action" data-preset="block_fun">
+                          <strong style="font-size:13px">🎮 ${esc(gl(L, 'presetBlockFun'))}</strong>
+                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetBlockFunDesc'))}</span>
+                        </button>
+                        <button class="preset-card ${isStudyOnly ? 'active' : ''}" data-action="ed-quick-action" data-preset="study_only">
+                          <strong style="font-size:13px">📚 ${esc(gl(L, 'presetStudyOnly'))}</strong>
+                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetStudyOnlyDesc'))}</span>
+                        </button>
+                        <button class="preset-card ${isNightQuiet ? 'active' : ''}" data-action="ed-quick-action" data-preset="night_quiet">
+                          <strong style="font-size:13px">🌙 ${esc(gl(L, 'presetNightQuiet'))}</strong>
+                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetNightQuietDesc'))}</span>
+                        </button>
+                        <button class="preset-card ${isHolidayBonus ? 'active' : ''}" data-action="ed-quick-action" data-preset="holiday_bonus">
+                          <strong style="font-size:13px">🏖️ ${esc(gl(L, 'presetHolidayBonus'))}</strong>
+                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetHolidayBonusDesc'))}</span>
+                        </button>
                       </div>
                     </div>
 
-                    <div class="editor-section">
-                      <div class="row" style="flex-wrap:wrap">
-                        <strong style="font-size:13px">${esc(gl(L, 'categoryModeLabel'))}</strong>
-                        <div class="segmented-control">
-                          <button class="seg-btn ${d.categoryMode === 'NONE' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="NONE">${esc(gl(L, 'catModeNone'))}</button>
-                          <button class="seg-btn ${d.categoryMode === 'BLOCK' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="BLOCK">${esc(gl(L, 'catModeBlock'))}</button>
-                          <button class="seg-btn ${d.categoryMode === 'ALLOW_ONLY' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="ALLOW_ONLY">${esc(gl(L, 'catModeAllowOnly'))}</button>
-                        </div>
+                    <button class="advanced-toggle" data-action="ed-toggle-advanced" aria-expanded="${routineEditorAdvancedOpen}">
+                      <div>
+                        <div style="font-size:13px;font-weight:700">${esc(gl(L, 'detailedSettingsTitle'))}</div>
+                        <div style="font-size:11px;color:var(--text-muted)">${esc(advSummary)}</div>
                       </div>
-                      ${
-                        d.categoryMode !== 'NONE'
-                          ? `<div class="row-wrap">
-                               ${allCats
-                                 .map((c) => {
-                                   const active = d.targetCategories.includes(c.category);
-                                   return `<button class="preset-chip ${active ? 'blocked' : ''}" data-action="ed-toggle-cat" data-cat="${c.category}">
-                                             ${esc(L === 'sk' ? c.labelSk : c.labelEn)}
-                                           </button>`;
-                                 })
-                                 .join('')}
-                             </div>`
-                          : ''
-                      }
-                      <div class="row" style="flex-wrap:wrap">
-                        <span style="font-size:13px">${esc(gl(L, 'bonusMinutesLabel'))}:</span>
-                        <input id="ed-bonus-min" class="input tabular" type="number" min="0" max="120" style="width:90px" value="${d.bonusMinutes}" />
-                        <span style="font-size:13px">${esc(gl(L, 'bonusCoinsLabel'))}:</span>
-                        <input id="ed-bonus-coins" class="input tabular" type="number" min="0" max="500" style="width:90px" value="${d.bonusCoins}" />
-                      </div>
-                    </div>
+                      <span style="font-size:14px">${routineEditorAdvancedOpen ? '▲' : '▼'}</span>
+                    </button>
+
+                    ${
+                      routineEditorAdvancedOpen
+                        ? `<div style="display:flex;flex-direction:column;gap:8px">
+                             <details class="editor-details">
+                               <summary><span>${esc(gl(L, 'holidaysSectionTitle'))}</span><span>▾</span></summary>
+                               <div style="display:flex;flex-direction:column;gap:8px">
+                                 <div class="row" style="flex-wrap:wrap">
+                                   <span style="font-size:13px">${esc(gl(L, 'publicHolidaysLabel'))}:</span>
+                                   <div class="segmented-control">
+                                     ${holidayOpts
+                                       .map(
+                                         (opt) => `<button class="seg-btn ${d.publicHolidayRule === opt.id ? 'active' : ''}" data-action="ed-pub-holiday" data-rule="${opt.id}">${esc(opt.label)}</button>`,
+                                       )
+                                       .join('')}
+                                   </div>
+                                 </div>
+                                 <div class="row" style="flex-wrap:wrap">
+                                   <span style="font-size:13px">${esc(gl(L, 'schoolHolidaysLabel'))}:</span>
+                                   <div class="segmented-control">
+                                     ${holidayOpts
+                                       .map(
+                                         (opt) => `<button class="seg-btn ${d.schoolHolidayRule === opt.id ? 'active' : ''}" data-action="ed-sch-holiday" data-rule="${opt.id}">${esc(opt.label)}</button>`,
+                                       )
+                                       .join('')}
+                                   </div>
+                                 </div>
+                               </div>
+                             </details>
+
+                             <details class="editor-details">
+                               <summary><span>${esc(gl(L, 'locationCondLabel'))}</span><span>▾</span></summary>
+                               <div class="row" style="flex-wrap:wrap">
+                                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+                                   <input id="ed-loc-enabled" type="checkbox" ${d.locationEnabled ? 'checked' : ''} />
+                                   ${esc(d.zoneName)}
+                                 </label>
+                                 <div class="segmented-control">
+                                   <button class="seg-btn ${d.triggerOnEnter ? 'active' : ''}" data-action="ed-loc-mode" data-enter="true">${esc(gl(L, 'locOnEnter'))}</button>
+                                   <button class="seg-btn ${!d.triggerOnEnter ? 'active' : ''}" data-action="ed-loc-mode" data-enter="false">${esc(gl(L, 'locOnExit'))}</button>
+                                 </div>
+                               </div>
+                             </details>
+
+                             <details class="editor-details">
+                               <summary><span>${esc(gl(L, 'questsCondLabel'))}</span><span>▾</span></summary>
+                               <div class="row-wrap">
+                                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+                                   <input id="ed-quests-enabled" type="checkbox" ${d.questsEnabled ? 'checked' : ''} />
+                                   Min. quests / coins
+                                 </label>
+                                 <input id="ed-min-quests" class="input tabular" type="number" min="0" max="20" style="width:76px" value="${d.minCompletedQuests}" />
+                                 <input id="ed-min-coins" class="input tabular" type="number" min="0" max="500" style="width:88px" value="${d.minCoins}" />
+                               </div>
+                             </details>
+
+                             <details class="editor-details">
+                               <summary><span>${esc(gl(L, 'categoryModeLabel'))}</span><span>▾</span></summary>
+                               <div style="display:flex;flex-direction:column;gap:8px">
+                                 <div class="segmented-control">
+                                   <button class="seg-btn ${d.categoryMode === 'NONE' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="NONE">${esc(gl(L, 'catModeNone'))}</button>
+                                   <button class="seg-btn ${d.categoryMode === 'BLOCK' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="BLOCK">${esc(gl(L, 'catModeBlock'))}</button>
+                                   <button class="seg-btn ${d.categoryMode === 'ALLOW_ONLY' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="ALLOW_ONLY">${esc(gl(L, 'catModeAllowOnly'))}</button>
+                                 </div>
+                                 ${
+                                   d.categoryMode !== 'NONE'
+                                     ? `<div class="row-wrap">
+                                          ${allCats
+                                            .map((c) => {
+                                              const active = d.targetCategories.includes(c.category);
+                                              return `<button class="preset-chip ${active ? 'blocked' : ''}" data-action="ed-toggle-cat" data-cat="${c.category}">
+                                                        ${esc(L === 'sk' ? c.labelSk : c.labelEn)}
+                                                      </button>`;
+                                            })
+                                            .join('')}
+                                        </div>`
+                                     : ''
+                                 }
+                               </div>
+                             </details>
+
+                             <details class="editor-details">
+                               <summary><span>${esc(gl(L, 'detailsWebRewards'))}</span><span>▾</span></summary>
+                               <div class="row" style="flex-wrap:wrap">
+                                 <span style="font-size:13px">${esc(gl(L, 'bonusMinutesLabel'))}:</span>
+                                 <input id="ed-bonus-min" class="input tabular" type="number" min="0" max="120" style="width:90px" value="${d.bonusMinutes}" />
+                                 <span style="font-size:13px">${esc(gl(L, 'bonusCoinsLabel'))}:</span>
+                                 <input id="ed-bonus-coins" class="input tabular" type="number" min="0" max="500" style="width:90px" value="${d.bonusCoins}" />
+                               </div>
+                             </details>
+                           </div>`
+                        : ''
+                    }
 
                     ${
                       !d.isNew
@@ -1785,6 +1901,22 @@ export function mountParentApp(root: HTMLElement): void {
     edBonusCoins?.addEventListener('input', () => {
       if (editingDraft) editingDraft = { ...editingDraft, bonusCoins: Number(edBonusCoins.value) || 0 };
     });
+    const edLocEnabled = root.querySelector<HTMLInputElement>('#ed-loc-enabled');
+    edLocEnabled?.addEventListener('change', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, locationEnabled: edLocEnabled.checked };
+    });
+    const edQuestsEnabled = root.querySelector<HTMLInputElement>('#ed-quests-enabled');
+    edQuestsEnabled?.addEventListener('change', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, questsEnabled: edQuestsEnabled.checked };
+    });
+    const edMinQuests = root.querySelector<HTMLInputElement>('#ed-min-quests');
+    edMinQuests?.addEventListener('input', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, minCompletedQuests: Math.max(0, Number(edMinQuests.value) || 0) };
+    });
+    const edMinCoins = root.querySelector<HTMLInputElement>('#ed-min-coins');
+    edMinCoins?.addEventListener('input', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, minCoins: Math.max(0, Number(edMinCoins.value) || 0) };
+    });
 
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1868,11 +2000,13 @@ export function mountParentApp(root: HTMLElement): void {
           })();
         } else if (action === 'new-routine') {
           editingDraft = createEmptyRoutineDraft();
+          routineEditorAdvancedOpen = false;
           render();
         } else if (action === 'open-template-editor') {
           const tpl = buildRoutineTemplates().find((t) => t.routineId === btn.dataset.templateId);
           if (!tpl) return;
           editingDraft = routineToDraft(tpl, true);
+          routineEditorAdvancedOpen = false;
           render();
         } else if (action === 'apply-editor-template') {
           const tpl = buildRoutineTemplates().find((t) => t.routineId === btn.dataset.templateId);
@@ -1883,6 +2017,66 @@ export function mountParentApp(root: HTMLElement): void {
           const existing = (state.routines ?? []).find((r) => r.routineId === btn.dataset.id);
           if (!existing) return;
           editingDraft = routineToDraft(existing, false);
+          routineEditorAdvancedOpen = false;
+          render();
+        } else if (action === 'ed-toggle-advanced') {
+          routineEditorAdvancedOpen = !routineEditorAdvancedOpen;
+          render();
+        } else if (action === 'ed-time-preset' && editingDraft) {
+          const p = btn.dataset.preset;
+          if (p === 'allday') {
+            editingDraft = { ...editingDraft, timeEnabled: false };
+          } else if (p === 'morning') {
+            editingDraft = { ...editingDraft, timeEnabled: true, timeStart: '08:00', timeEnd: '14:00' };
+          } else if (p === 'afternoon') {
+            editingDraft = { ...editingDraft, timeEnabled: true, timeStart: '15:00', timeEnd: '17:00' };
+          } else if (p === 'evening') {
+            editingDraft = { ...editingDraft, timeEnabled: true, timeStart: '21:00', timeEnd: '07:00' };
+          }
+          render();
+        } else if (action === 'ed-quick-action' && editingDraft) {
+          const p = btn.dataset.preset;
+          if (p === 'block_fun') {
+            editingDraft = {
+              ...editingDraft,
+              categoryMode: 'BLOCK',
+              targetCategories: ['VIDEO_GAMES', 'SOCIAL'],
+              overrideCategoryEnabled: false,
+              safeWebEnabled: true,
+              bonusMinutes: 0,
+            };
+          } else if (p === 'study_only') {
+            editingDraft = {
+              ...editingDraft,
+              categoryMode: 'ALLOW_ONLY',
+              targetCategories: ['EDUCATIONAL', 'TOOLS_CREATIVITY'],
+              overrideCategoryEnabled: false,
+              safeWebEnabled: true,
+              bonusMinutes: 0,
+            };
+          } else if (p === 'night_quiet') {
+            editingDraft = {
+              ...editingDraft,
+              categoryMode: 'ALLOW_ONLY',
+              targetCategories: ['TOOLS_CREATIVITY'],
+              overrideCategoryEnabled: false,
+              safeWebEnabled: true,
+              bonusMinutes: 0,
+            };
+          } else if (p === 'holiday_bonus') {
+            editingDraft = {
+              ...editingDraft,
+              categoryMode: 'NONE',
+              targetCategories: [],
+              overrideCategoryEnabled: true,
+              overrideCategory: 'VIDEO_GAMES',
+              overrideCategoryMinutes: 90,
+              bonusMinutes: 30,
+            };
+          }
+          render();
+        } else if (action === 'ed-loc-mode' && editingDraft) {
+          editingDraft = { ...editingDraft, triggerOnEnter: btn.dataset.enter === 'true' };
           render();
         } else if (action === 'close-routine-editor') {
           editingDraft = null;

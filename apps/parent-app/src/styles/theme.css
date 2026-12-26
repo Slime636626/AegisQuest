@@ -736,6 +736,66 @@ th {
   gap: 10px;
 }
 
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-guard);
+  text-align: left;
+  transition: all 140ms ease;
+}
+
+.preset-card:hover {
+  border-color: var(--text-guard);
+}
+
+.preset-card.active {
+  background: var(--pending-soft);
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+
+.advanced-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-guard);
+  text-align: left;
+}
+
+details.editor-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  padding: 10px 14px;
+}
+
+details.editor-details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-guard);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+details.editor-details[open] > summary {
+  margin-bottom: 10px;
+}
+
 @media (max-width: 960px) {
   .shell {
     grid-template-columns: 1fr;
