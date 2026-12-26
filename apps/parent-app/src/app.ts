@@ -26,10 +26,13 @@ import {
   type CategoryLimit,
   type Routine,
   type WebFilterPolicy,
+  type HolidayMatchRule,
+  SUPPORTED_COUNTRIES,
   WEB_FILTER_PRESETS,
   buildDefaultCategoryLimits,
   buildRoutineTemplates,
   remainingTimeColorTier,
+  upsertRoutine,
   poolPercent,
   totalOverdraftMinutes,
   formatOverdraftAlert,
@@ -42,6 +45,12 @@ import {
   buildBreakGlassSignature,
   getEnrollmentCommand,
 } from './lib/guard-logic';
+import {
+  type RoutineDraft,
+  createEmptyRoutineDraft,
+  routineToDraft,
+  draftToRoutine,
+} from './lib/routine-editor';
 
 function esc(value: string): string {
   return value
@@ -206,6 +215,8 @@ export function mountParentApp(root: HTMLElement): void {
   let questRequiresPhoto = true;
   let rulesSegment: 'apps' | 'web' = 'apps';
   let geofenceMapHandle: GoogleGeofenceMapHandle | null = null;
+  let editingDraft: RoutineDraft | null = null;
+  let selectedCountry = 'SK';
 
   const destroyGeofenceMap = (): void => {
     if (geofenceMapHandle) {
@@ -1069,15 +1080,37 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     const templates = buildRoutineTemplates();
     const routines = state.routines ?? [];
+    const holidays = state.holidays ?? [];
+    const pubCount = holidays.filter((h) => h.kind === 'PUBLIC_HOLIDAY').length;
+    const schCount = holidays.filter((h) => h.kind === 'SCHOOL_HOLIDAY' || h.kind === 'FAMILY_VACATION').length;
+    const dayNames = L === 'sk' ? ['Po', 'Ut', 'St', 'Št', 'Pi', 'So', 'Ne'] : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
     return `
       <section class="card">
-        <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'routineTemplatesTitle'))}</h2>
+        <div class="row" style="flex-wrap:wrap">
+          <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'routinesNav'))}</h2>
+          <div class="row-wrap">
+            <select id="holiday-country-select" class="select" style="width:auto">
+              ${SUPPORTED_COUNTRIES.map(
+                (c) => `<option value="${c.code}" ${selectedCountry === c.code ? 'selected' : ''}>${c.code} · ${esc(L === 'sk' ? c.labelSk : c.labelEn)}</option>`,
+              ).join('')}
+            </select>
+            <button class="btn" data-action="load-holidays">${esc(gl(L, 'loadHolidaysBtn'))}</button>
+            <button class="btn btn-primary" data-action="new-routine">${esc(gl(L, 'newRoutineBtn'))}</button>
+          </div>
+        </div>
+        ${
+          holidays.length > 0
+            ? `<div class="status-pill pill-safe" style="align-self:flex-start">${esc(selectedCountry)} · ${pubCount} public · ${schCount} school</div>`
+            : ''
+        }
+
+        <div style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'quickStartTemplates'))}</div>
         <div class="grid-3">
           ${templates
             .map(
               (tpl) => `
-                <article class="routine-card">
+                <article class="routine-card routine-card-clickable" data-action="open-template-editor" data-template-id="${esc(tpl.routineId)}">
                   <div class="row">
                     <strong style="font-size:14px">${esc(tpl.icon)} ${esc(tpl.name)}</strong>
                     <button class="btn btn-safe" data-action="add-routine-template" data-template-id="${esc(tpl.routineId)}">+</button>
@@ -1089,10 +1122,12 @@ export function mountParentApp(root: HTMLElement): void {
                           c.type === 'TIME_WINDOW'
                             ? `${c.start}–${c.end}`
                             : c.type === 'DAYS_OF_WEEK'
-                              ? `${c.days.length}d`
-                              : c.type === 'LOCATION_GEOFENCE'
-                                ? c.zoneName
-                                : c.label;
+                              ? c.days.map((d) => dayNames[d - 1] ?? d).join(' ')
+                              : c.type === 'CALENDAR_DAY'
+                                ? `${c.publicHolidayRule === 'SKIP_ON' || c.schoolHolidayRule === 'SKIP_ON' ? 'Skip holidays' : 'Holidays'}`
+                                : c.type === 'LOCATION_GEOFENCE'
+                                  ? c.zoneName
+                                  : c.label;
                         return `<span class="chip">${esc(text)}</span>`;
                       })
                       .join('')}
@@ -1112,9 +1147,9 @@ export function mountParentApp(root: HTMLElement): void {
                  ${routines
                    .map(
                      (r) => `
-                       <article class="routine-card ${r.enabled ? '' : 'disabled'}">
-                         <div class="row">
-                           <strong>${esc(r.icon)} ${esc(r.name)}</strong>
+                       <article class="routine-card routine-card-clickable ${r.enabled ? '' : 'disabled'}">
+                         <div class="row" style="flex-wrap:wrap">
+                           <strong style="cursor:pointer" data-action="edit-routine" data-id="${esc(r.routineId)}">${esc(r.icon)} ${esc(r.name)}</strong>
                            <div class="row-wrap">
                              <button
                                class="toggle ${r.enabled ? 'on' : ''}"
@@ -1123,6 +1158,9 @@ export function mountParentApp(root: HTMLElement): void {
                                role="switch"
                                aria-checked="${r.enabled}"
                              ></button>
+                             <button class="btn" data-action="edit-routine" data-id="${esc(r.routineId)}">
+                               ${esc(gl(L, 'editRoutineBtn'))}
+                             </button>
                              <button class="btn btn-danger" data-action="delete-routine" data-id="${esc(r.routineId)}">
                                ${esc(gl(L, 'deleteRoutineBtn'))}
                              </button>
@@ -1135,10 +1173,12 @@ export function mountParentApp(root: HTMLElement): void {
                                  c.type === 'TIME_WINDOW'
                                    ? `${c.start}–${c.end}`
                                    : c.type === 'DAYS_OF_WEEK'
-                                     ? `${c.days.length}d`
-                                     : c.type === 'LOCATION_GEOFENCE'
-                                       ? c.zoneName
-                                       : c.label;
+                                     ? c.days.map((d) => dayNames[d - 1] ?? d).join(' ')
+                                     : c.type === 'CALENDAR_DAY'
+                                       ? `Pub:${c.publicHolidayRule} / Sch:${c.schoolHolidayRule}`
+                                       : c.type === 'LOCATION_GEOFENCE'
+                                         ? c.zoneName
+                                         : c.label;
                                return `<span class="chip">${esc(text)}</span>`;
                              })
                              .join('')}
@@ -1490,6 +1530,155 @@ export function mountParentApp(root: HTMLElement): void {
           : ''
       }
 
+      ${
+        editingDraft
+          ? (() => {
+              const d = editingDraft;
+              const dayNames = L === 'sk' ? ['Po', 'Ut', 'St', 'Št', 'Pi', 'So', 'Ne'] : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+              const holidayOpts: Array<{ id: HolidayMatchRule; label: string }> = [
+                { id: 'IGNORE', label: gl(L, 'holidayIgnore') },
+                { id: 'ONLY_ON', label: gl(L, 'holidayOnlyOn') },
+                { id: 'SKIP_ON', label: gl(L, 'holidaySkipOn') },
+              ];
+              const allCats = buildDefaultCategoryLimits();
+              return `
+                <div class="modal-backdrop" role="dialog" aria-modal="true">
+                  <div class="modal modal-wide">
+                    <div class="row">
+                      <h2 class="card-title">${d.isNew ? esc(gl(L, 'editorCreateTitle')) : esc(gl(L, 'editorEditTitle'))}</h2>
+                      <div class="row-wrap">
+                        <button class="btn" data-action="close-routine-editor">${esc(t(L, 'common.cancel'))}</button>
+                        <button class="btn btn-primary" data-action="save-routine-editor">${esc(gl(L, 'saveRoutineBtn'))}</button>
+                      </div>
+                    </div>
+
+                    ${
+                      d.isNew
+                        ? `<div class="row-wrap">
+                             <span style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'quickStartTemplates'))}:</span>
+                             ${buildRoutineTemplates()
+                               .map(
+                                 (tpl) => `<button class="chip" data-action="apply-editor-template" data-template-id="${esc(tpl.routineId)}" style="cursor:pointer">${esc(tpl.icon)} ${esc(tpl.name)}</button>`,
+                               )
+                               .join('')}
+                           </div>`
+                        : ''
+                    }
+
+                    <div class="editor-section">
+                      <div class="row">
+                        <input id="ed-icon" class="input" style="max-width:64px;text-align:center" value="${esc(d.icon)}" />
+                        <input id="ed-name" class="input" placeholder="${esc(gl(L, 'routineNameLabel'))}" value="${esc(d.name)}" />
+                        <label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px">
+                          <input id="ed-enabled" type="checkbox" ${d.enabled ? 'checked' : ''} />
+                          ${esc(gl(L, 'routineActiveLabel'))}
+                        </label>
+                      </div>
+                    </div>
+
+                    <div class="editor-section">
+                      <div class="row" style="flex-wrap:wrap">
+                        <strong style="font-size:13px">${esc(gl(L, 'weekdaysLabel'))}</strong>
+                        <div class="row-wrap">
+                          <button class="btn" data-action="ed-days-preset" data-preset="workdays">${esc(gl(L, 'daysPresetWorkdays'))}</button>
+                          <button class="btn" data-action="ed-days-preset" data-preset="weekend">${esc(gl(L, 'daysPresetWeekend'))}</button>
+                          <button class="btn" data-action="ed-days-preset" data-preset="all">${esc(gl(L, 'daysPresetAll'))}</button>
+                        </div>
+                      </div>
+                      <div class="row-wrap">
+                        ${dayNames
+                          .map((lbl, idx) => {
+                            const dayNum = idx + 1;
+                            const active = d.selectedDays.includes(dayNum);
+                            return `<button class="day-pill ${active ? 'active' : ''}" data-action="ed-toggle-day" data-day="${dayNum}">${esc(lbl)}</button>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>
+
+                    <div class="editor-section">
+                      <div class="row">
+                        <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px">
+                          <input id="ed-time-enabled" type="checkbox" ${d.timeEnabled ? 'checked' : ''} />
+                          ${esc(gl(L, 'timeWindowLabel'))}
+                        </label>
+                        <div class="row-wrap">
+                          <input id="ed-time-start" class="input" type="time" style="width:120px" value="${esc(d.timeStart)}" />
+                          <span>–</span>
+                          <input id="ed-time-end" class="input" type="time" style="width:120px" value="${esc(d.timeEnd)}" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="editor-section">
+                      <strong style="font-size:13px">${esc(gl(L, 'holidaysSectionTitle'))}</strong>
+                      <div class="row" style="flex-wrap:wrap">
+                        <span style="font-size:13px">${esc(gl(L, 'publicHolidaysLabel'))}:</span>
+                        <div class="segmented-control">
+                          ${holidayOpts
+                            .map(
+                              (opt) => `<button class="seg-btn ${d.publicHolidayRule === opt.id ? 'active' : ''}" data-action="ed-pub-holiday" data-rule="${opt.id}">${esc(opt.label)}</button>`,
+                            )
+                            .join('')}
+                        </div>
+                      </div>
+                      <div class="row" style="flex-wrap:wrap">
+                        <span style="font-size:13px">${esc(gl(L, 'schoolHolidaysLabel'))}:</span>
+                        <div class="segmented-control">
+                          ${holidayOpts
+                            .map(
+                              (opt) => `<button class="seg-btn ${d.schoolHolidayRule === opt.id ? 'active' : ''}" data-action="ed-sch-holiday" data-rule="${opt.id}">${esc(opt.label)}</button>`,
+                            )
+                            .join('')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="editor-section">
+                      <div class="row" style="flex-wrap:wrap">
+                        <strong style="font-size:13px">${esc(gl(L, 'categoryModeLabel'))}</strong>
+                        <div class="segmented-control">
+                          <button class="seg-btn ${d.categoryMode === 'NONE' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="NONE">${esc(gl(L, 'catModeNone'))}</button>
+                          <button class="seg-btn ${d.categoryMode === 'BLOCK' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="BLOCK">${esc(gl(L, 'catModeBlock'))}</button>
+                          <button class="seg-btn ${d.categoryMode === 'ALLOW_ONLY' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="ALLOW_ONLY">${esc(gl(L, 'catModeAllowOnly'))}</button>
+                        </div>
+                      </div>
+                      ${
+                        d.categoryMode !== 'NONE'
+                          ? `<div class="row-wrap">
+                               ${allCats
+                                 .map((c) => {
+                                   const active = d.targetCategories.includes(c.category);
+                                   return `<button class="preset-chip ${active ? 'blocked' : ''}" data-action="ed-toggle-cat" data-cat="${c.category}">
+                                             ${esc(L === 'sk' ? c.labelSk : c.labelEn)}
+                                           </button>`;
+                                 })
+                                 .join('')}
+                             </div>`
+                          : ''
+                      }
+                      <div class="row" style="flex-wrap:wrap">
+                        <span style="font-size:13px">${esc(gl(L, 'bonusMinutesLabel'))}:</span>
+                        <input id="ed-bonus-min" class="input tabular" type="number" min="0" max="120" style="width:90px" value="${d.bonusMinutes}" />
+                        <span style="font-size:13px">${esc(gl(L, 'bonusCoinsLabel'))}:</span>
+                        <input id="ed-bonus-coins" class="input tabular" type="number" min="0" max="500" style="width:90px" value="${d.bonusCoins}" />
+                      </div>
+                    </div>
+
+                    ${
+                      !d.isNew
+                        ? `<div class="row" style="justify-content:flex-start">
+                             <button class="btn btn-danger" data-action="delete-routine-editor">${esc(gl(L, 'deleteRoutineBtn'))}</button>
+                           </div>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              `;
+            })()
+          : ''
+      }
+
       ${state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : ''}
     `;
 
@@ -1559,6 +1748,44 @@ export function mountParentApp(root: HTMLElement): void {
       });
     });
 
+    const countrySelect = root.querySelector<HTMLSelectElement>('#holiday-country-select');
+    countrySelect?.addEventListener('change', () => {
+      selectedCountry = countrySelect.value || 'SK';
+    });
+
+    const edName = root.querySelector<HTMLInputElement>('#ed-name');
+    edName?.addEventListener('input', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, name: edName.value };
+    });
+    const edIcon = root.querySelector<HTMLInputElement>('#ed-icon');
+    edIcon?.addEventListener('input', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, icon: edIcon.value };
+    });
+    const edEnabled = root.querySelector<HTMLInputElement>('#ed-enabled');
+    edEnabled?.addEventListener('change', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, enabled: edEnabled.checked };
+    });
+    const edTimeEnabled = root.querySelector<HTMLInputElement>('#ed-time-enabled');
+    edTimeEnabled?.addEventListener('change', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, timeEnabled: edTimeEnabled.checked };
+    });
+    const edTimeStart = root.querySelector<HTMLInputElement>('#ed-time-start');
+    edTimeStart?.addEventListener('change', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, timeStart: edTimeStart.value };
+    });
+    const edTimeEnd = root.querySelector<HTMLInputElement>('#ed-time-end');
+    edTimeEnd?.addEventListener('change', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, timeEnd: edTimeEnd.value };
+    });
+    const edBonusMin = root.querySelector<HTMLInputElement>('#ed-bonus-min');
+    edBonusMin?.addEventListener('input', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, bonusMinutes: Number(edBonusMin.value) || 0 };
+    });
+    const edBonusCoins = root.querySelector<HTMLInputElement>('#ed-bonus-coins');
+    edBonusCoins?.addEventListener('input', () => {
+      if (editingDraft) editingDraft = { ...editingDraft, bonusCoins: Number(edBonusCoins.value) || 0 };
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
@@ -1621,6 +1848,105 @@ export function mountParentApp(root: HTMLElement): void {
             const res = await api.updateCategoryLimits(cats, false);
             showToast(res.ok ? 'Category limits saved' : (res.error ?? 'ERROR'));
           })();
+        } else if (action === 'load-holidays') {
+          void (async () => {
+            const year = new Date().getFullYear();
+            const res = await api.getHolidays(selectedCountry, year);
+            if (res.ok && res.data) {
+              state = {
+                ...state,
+                countryCode: selectedCountry,
+                holidays: res.data.entries,
+              };
+              showToast(`${selectedCountry}: ${res.data.entries.length} holidays loaded`);
+              if (api.getToken()) {
+                void api.saveCalendarSettings(selectedCountry, []);
+              }
+            } else {
+              showToast(res.error ?? 'ERROR');
+            }
+          })();
+        } else if (action === 'new-routine') {
+          editingDraft = createEmptyRoutineDraft();
+          render();
+        } else if (action === 'open-template-editor') {
+          const tpl = buildRoutineTemplates().find((t) => t.routineId === btn.dataset.templateId);
+          if (!tpl) return;
+          editingDraft = routineToDraft(tpl, true);
+          render();
+        } else if (action === 'apply-editor-template') {
+          const tpl = buildRoutineTemplates().find((t) => t.routineId === btn.dataset.templateId);
+          if (!tpl) return;
+          editingDraft = routineToDraft(tpl, true);
+          render();
+        } else if (action === 'edit-routine') {
+          const existing = (state.routines ?? []).find((r) => r.routineId === btn.dataset.id);
+          if (!existing) return;
+          editingDraft = routineToDraft(existing, false);
+          render();
+        } else if (action === 'close-routine-editor') {
+          editingDraft = null;
+          render();
+        } else if (action === 'ed-toggle-day' && editingDraft) {
+          const day = Number(btn.dataset.day);
+          const set = new Set(editingDraft.selectedDays);
+          if (set.has(day)) set.delete(day);
+          else set.add(day);
+          editingDraft = { ...editingDraft, selectedDays: [...set].sort((a, b) => a - b) };
+          render();
+        } else if (action === 'ed-days-preset' && editingDraft) {
+          const preset = btn.dataset.preset;
+          editingDraft = {
+            ...editingDraft,
+            selectedDays:
+              preset === 'workdays'
+                ? [1, 2, 3, 4, 5]
+                : preset === 'weekend'
+                  ? [6, 7]
+                  : [1, 2, 3, 4, 5, 6, 7],
+          };
+          render();
+        } else if (action === 'ed-pub-holiday' && editingDraft) {
+          editingDraft = {
+            ...editingDraft,
+            publicHolidayRule: btn.dataset.rule as HolidayMatchRule,
+          };
+          render();
+        } else if (action === 'ed-sch-holiday' && editingDraft) {
+          editingDraft = {
+            ...editingDraft,
+            schoolHolidayRule: btn.dataset.rule as HolidayMatchRule,
+          };
+          render();
+        } else if (action === 'ed-cat-mode' && editingDraft) {
+          editingDraft = {
+            ...editingDraft,
+            categoryMode: btn.dataset.mode as RoutineDraft['categoryMode'],
+          };
+          render();
+        } else if (action === 'ed-toggle-cat' && editingDraft) {
+          const cat = btn.dataset.cat as RoutineDraft['overrideCategory'];
+          const set = new Set(editingDraft.targetCategories);
+          if (set.has(cat)) set.delete(cat);
+          else set.add(cat);
+          editingDraft = { ...editingDraft, targetCategories: [...set] };
+          render();
+        } else if (action === 'save-routine-editor' && editingDraft) {
+          const saved = draftToRoutine(editingDraft);
+          state = { ...state, routines: upsertRoutine(state.routines ?? [], saved) };
+          editingDraft = null;
+          showToast('Routine saved');
+          if (api.getToken()) {
+            void api.saveRoutine(saved as unknown as Record<string, unknown>);
+          }
+        } else if (action === 'delete-routine-editor' && editingDraft) {
+          const id = editingDraft.routineId;
+          state = { ...state, routines: (state.routines ?? []).filter((r) => r.routineId !== id) };
+          editingDraft = null;
+          render();
+          if (api.getToken()) {
+            void api.deleteRoutine(id);
+          }
         } else if (action === 'add-routine-template') {
           const tplId = btn.dataset.templateId;
           const tpl = buildRoutineTemplates().find((t) => t.routineId === tplId);

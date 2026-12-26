@@ -10,6 +10,9 @@ import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
+import app.aegisquest.dpc.domain.HolidayEntry
+import app.aegisquest.dpc.domain.HolidayKind
+import app.aegisquest.dpc.domain.HolidayMatchRule
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.RewardItem
@@ -64,7 +67,20 @@ class AegisLocalStore(context: Context) {
                 put("parentEmail", state.parentEmail)
                 put("parentPin", state.parentPin)
                 put("selectedChildId", state.selectedChildId)
+                put("countryCode", state.countryCode)
                 put("preferredLang", state.preferredLang)
+                put("holidays", JSONArray().apply {
+                    state.holidays.forEach { h ->
+                        put(JSONObject().apply {
+                            put("id", h.id)
+                            put("name", h.name)
+                            put("startDate", h.startDate)
+                            put("endDate", h.endDate)
+                            put("kind", h.kind.name)
+                            put("countryCode", h.countryCode)
+                        })
+                    }
+                })
 
                 put("children", JSONArray().apply {
                     state.children.forEach { c ->
@@ -377,6 +393,27 @@ class AegisLocalStore(context: Context) {
                 }
             }
 
+            val holidays = mutableListOf<HolidayEntry>()
+            root.optJSONArray("holidays")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val kind = runCatching { HolidayKind.valueOf(o.optString("kind", HolidayKind.PUBLIC_HOLIDAY.name)) }
+                        .getOrDefault(HolidayKind.PUBLIC_HOLIDAY)
+                    val start = o.optString("startDate", "").trim()
+                    if (start.isEmpty()) continue
+                    holidays.add(
+                        HolidayEntry(
+                            id = o.optString("id", "h_$i"),
+                            name = o.optString("name", "Sviatok"),
+                            startDate = start,
+                            endDate = o.optString("endDate", start).ifBlank { start },
+                            kind = kind,
+                            countryCode = o.optString("countryCode", root.optString("countryCode", "SK")),
+                        ),
+                    )
+                }
+            }
+
             FamilyState(
                 familyId = root.optString("familyId", ""),
                 familyName = root.optString("familyName", ""),
@@ -393,6 +430,8 @@ class AegisLocalStore(context: Context) {
                 schedules = schedules,
                 geofences = geofences,
                 alerts = alerts,
+                countryCode = root.optString("countryCode", "SK"),
+                holidays = holidays,
                 preferredLang = root.optString("preferredLang", "sk"),
             )
         }.getOrDefault(FamilyState())
@@ -425,6 +464,11 @@ class AegisLocalStore(context: Context) {
                             put("type", "DAYS_OF_WEEK")
                             put("days", JSONArray(c.days.toList()))
                         })
+                        is RoutineCondition.CalendarDayRule -> put(JSONObject().apply {
+                            put("type", "CALENDAR_DAY")
+                            put("publicHolidayRule", c.publicHolidayRule.name)
+                            put("schoolHolidayRule", c.schoolHolidayRule.name)
+                        })
                         is RoutineCondition.LocationGeofence -> put(JSONObject().apply {
                             put("type", "LOCATION_GEOFENCE")
                             put("zoneId", c.zoneId)
@@ -455,8 +499,16 @@ class AegisLocalStore(context: Context) {
                             put("category", a.category.name)
                             put("limitMinutes", a.limitMinutes)
                         })
+                        is RoutineAction.BlockPackages -> put(JSONObject().apply {
+                            put("type", "BLOCK_PACKAGES")
+                            put("packages", JSONArray(a.packages.toList()))
+                        })
                         RoutineAction.EnableSafeWeb -> put(JSONObject().apply {
                             put("type", "ENABLE_SAFE_WEB")
+                        })
+                        is RoutineAction.BlockWebServices -> put(JSONObject().apply {
+                            put("type", "BLOCK_WEB_SERVICES")
+                            put("services", JSONArray(a.services.toList()))
                         })
                         is RoutineAction.BlockWebDomains -> put(JSONObject().apply {
                             put("type", "BLOCK_WEB_DOMAINS")
@@ -465,6 +517,10 @@ class AegisLocalStore(context: Context) {
                         is RoutineAction.GrantBonusMinutes -> put(JSONObject().apply {
                             put("type", "GRANT_BONUS_MINUTES")
                             put("minutes", a.minutes)
+                        })
+                        is RoutineAction.GrantBonusCoins -> put(JSONObject().apply {
+                            put("type", "GRANT_BONUS_COINS")
+                            put("coins", a.coins)
                         })
                     }
                 }
@@ -488,6 +544,13 @@ class AegisLocalStore(context: Context) {
                                 for (j in 0 until da.length()) days.add(da.optInt(j))
                             }
                             conditions.add(RoutineCondition.DaysOfWeek(days))
+                        }
+                        "CALENDAR_DAY" -> {
+                            val pub = runCatching { HolidayMatchRule.valueOf(c.optString("publicHolidayRule", "IGNORE")) }
+                                .getOrDefault(HolidayMatchRule.IGNORE)
+                            val sch = runCatching { HolidayMatchRule.valueOf(c.optString("schoolHolidayRule", "IGNORE")) }
+                                .getOrDefault(HolidayMatchRule.IGNORE)
+                            conditions.add(RoutineCondition.CalendarDayRule(pub, sch))
                         }
                         "LOCATION_GEOFENCE" -> conditions.add(
                             RoutineCondition.LocationGeofence(
@@ -528,12 +591,21 @@ class AegisLocalStore(context: Context) {
                                 actions.add(RoutineAction.OverrideCategoryLimit(cat, a.optInt("limitMinutes", 60)))
                             }
                         }
+                        "BLOCK_PACKAGES" -> actions.add(
+                            RoutineAction.BlockPackages(readStringList(a.optJSONArray("packages")).toSet()),
+                        )
                         "ENABLE_SAFE_WEB" -> actions.add(RoutineAction.EnableSafeWeb)
+                        "BLOCK_WEB_SERVICES" -> actions.add(
+                            RoutineAction.BlockWebServices(readStringList(a.optJSONArray("services")).toSet()),
+                        )
                         "BLOCK_WEB_DOMAINS" -> actions.add(
                             RoutineAction.BlockWebDomains(readStringList(a.optJSONArray("domains")).toSet()),
                         )
                         "GRANT_BONUS_MINUTES" -> actions.add(
                             RoutineAction.GrantBonusMinutes(a.optInt("minutes", 15)),
+                        )
+                        "GRANT_BONUS_COINS" -> actions.add(
+                            RoutineAction.GrantBonusCoins(a.optInt("coins", 10)),
                         )
                     }
                 }

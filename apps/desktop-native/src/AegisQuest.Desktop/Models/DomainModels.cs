@@ -293,7 +293,49 @@ public sealed partial class WebFilterSettings : ObservableObject
 }
 
 /// <summary>
-/// Unified routine rule combining time window, days, location/place, and quest/coin conditions.
+/// Categories of calendar holidays used by unified routines.
+/// </summary>
+public enum HolidayKind
+{
+    PublicHoliday,
+    SchoolHoliday,
+    FamilyVacation
+}
+
+/// <summary>
+/// How a routine behaves on matching public or school holidays.
+/// </summary>
+public enum HolidayMatchRule
+{
+    Ignore,
+    OnlyOn,
+    SkipOn
+}
+
+/// <summary>
+/// How a routine affects app categories while active.
+/// </summary>
+public enum RoutineCategoryMode
+{
+    None,
+    Block,
+    AllowOnly
+}
+
+/// <summary>
+/// Represents a single public holiday, school break, or custom family vacation.
+/// </summary>
+public sealed record HolidayEntry(
+    string Id,
+    string Name,
+    string StartDate,
+    string EndDate,
+    HolidayKind Kind,
+    string CountryCode);
+
+/// <summary>
+/// Unified routine rule combining exact 7-day weekdays, time window, holidays,
+/// location/place, quest/coin gates, and deep action controls.
 /// </summary>
 public sealed partial class RoutineRule : ObservableObject
 {
@@ -320,19 +362,71 @@ public sealed partial class RoutineRule : ObservableObject
     [ObservableProperty]
     public partial string EndTime { get; set; } = string.Empty;
 
-    /// <summary>Active days of week (0=Sun..6=Sat or 1=Mon..7=Sun using <see cref="DayOfWeek"/> values).</summary>
+    /// <summary>Active days of week using <see cref="DayOfWeek"/> values (legacy/compat).</summary>
     public List<DayOfWeek> ActiveDays { get; set; } = [];
+
+    /// <summary>Active ISO weekdays (1=Mon .. 7=Sun).</summary>
+    public List<int> SelectedDays { get; set; } = [1, 2, 3, 4, 5, 6, 7];
+
+    /// <summary>Rule for public/national holidays.</summary>
+    [ObservableProperty]
+    public partial HolidayMatchRule PublicHolidayRule { get; set; } = HolidayMatchRule.Ignore;
+
+    /// <summary>Rule for school breaks and family vacations.</summary>
+    [ObservableProperty]
+    public partial HolidayMatchRule SchoolHolidayRule { get; set; } = HolidayMatchRule.Ignore;
 
     /// <summary>Optional place/zone name (e.g. "Škola", "Doma").</summary>
     [ObservableProperty]
     public partial string PlaceName { get; set; } = string.Empty;
 
+    /// <summary>True when triggered on entering the place, false when leaving.</summary>
+    [ObservableProperty]
+    public partial bool TriggerOnEnter { get; set; } = true;
+
     /// <summary>Optional quest requirement label (e.g. "Splň domácu úlohu").</summary>
     [ObservableProperty]
     public partial string QuestCondition { get; set; } = string.Empty;
 
-    /// <summary>Categories blocked while this routine is active.</summary>
+    /// <summary>Minimum completed quests today required to unlock/trigger.</summary>
+    [ObservableProperty]
+    public partial int MinCompletedQuests { get; set; }
+
+    /// <summary>Minimum coins required to unlock/trigger.</summary>
+    [ObservableProperty]
+    public partial int MinCoins { get; set; }
+
+    /// <summary>Whether the routine blocks selected categories or allows only them.</summary>
+    [ObservableProperty]
+    public partial RoutineCategoryMode CategoryMode { get; set; } = RoutineCategoryMode.Block;
+
+    /// <summary>Categories blocked or exclusively allowed while this routine is active.</summary>
     public List<AppCategory> BlockedCategories { get; set; } = [];
+
+    /// <summary>Target categories paired with <see cref="CategoryMode"/>.</summary>
+    public List<AppCategory> TargetCategories { get; set; } = [];
+
+    /// <summary>Optional category whose daily limit is overridden by this routine.</summary>
+    [ObservableProperty]
+    public partial AppCategory? OverrideCategory { get; set; }
+
+    /// <summary>Override daily minute limit for <see cref="OverrideCategory"/> (-1 = unlimited).</summary>
+    [ObservableProperty]
+    public partial int? OverrideCategoryLimitMinutes { get; set; }
+
+    /// <summary>Specific app executable patterns or packages blocked by this routine.</summary>
+    public List<string> BlockedPackages { get; set; } = [];
+
+    /// <summary>Specific web service preset IDs blocked by this routine.</summary>
+    public List<string> BlockedWebServices { get; set; } = [];
+
+    /// <summary>Bonus screen-time minutes granted when active/unlocked.</summary>
+    [ObservableProperty]
+    public partial int BonusMinutes { get; set; }
+
+    /// <summary>Bonus coins granted when active/unlocked.</summary>
+    [ObservableProperty]
+    public partial int BonusCoins { get; set; }
 
     /// <summary>Short human-friendly summary of conditions.</summary>
     public string ConditionSummary
@@ -342,10 +436,23 @@ public sealed partial class RoutineRule : ObservableObject
             var parts = new List<string>();
             if (!string.IsNullOrWhiteSpace(StartTime) && !string.IsNullOrWhiteSpace(EndTime))
                 parts.Add($"{StartTime}–{EndTime}");
+            if (SelectedDays.Count is > 0 and < 7)
+                parts.Add(string.Join(" ", SelectedDays.OrderBy(d => d).Select(d => d switch
+                {
+                    1 => "Po", 2 => "Ut", 3 => "St", 4 => "Št", 5 => "Pi", 6 => "So", 7 => "Ne", _ => ""
+                })));
+            if (PublicHolidayRule == HolidayMatchRule.SkipOn || SchoolHolidayRule == HolidayMatchRule.SkipOn)
+                parts.Add("Bez sviatkov/prázdnin");
+            if (PublicHolidayRule == HolidayMatchRule.OnlyOn)
+                parts.Add("Len sviatky");
+            if (SchoolHolidayRule == HolidayMatchRule.OnlyOn)
+                parts.Add("Len prázdniny");
             if (!string.IsNullOrWhiteSpace(PlaceName))
                 parts.Add(PlaceName);
             if (!string.IsNullOrWhiteSpace(QuestCondition))
                 parts.Add(QuestCondition);
+            if (BonusMinutes > 0)
+                parts.Add($"+{BonusMinutes} min");
             return parts.Count == 0 ? "Vždy aktívna" : string.Join(" · ", parts);
         }
     }
@@ -464,6 +571,8 @@ public sealed class FamilyWorkspaceState
     public List<CategoryLimit> CategoryLimits { get; set; } = [];
     public WebFilterSettings WebFilter { get; set; } = new();
     public List<RoutineRule> Routines { get; set; } = [];
+    public string CountryCode { get; set; } = "SK";
+    public List<HolidayEntry> Holidays { get; set; } = [];
     public List<QuestItem> Quests { get; set; } = [];
     public List<RewardShopItem> Rewards { get; set; } = [];
     public List<ParentRequestItem> PendingRequests { get; set; } = [];

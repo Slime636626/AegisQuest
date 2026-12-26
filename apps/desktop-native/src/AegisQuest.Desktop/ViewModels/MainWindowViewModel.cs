@@ -195,6 +195,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         foreach (var routine in _workspaceState.Routines)
             ParentCenter.Routines.Add(routine);
 
+        ParentCenter.SelectedCountryCode = string.IsNullOrWhiteSpace(_workspaceState.CountryCode) ? "SK" : _workspaceState.CountryCode;
+        ParentCenter.Holidays.Clear();
+        foreach (var h in _workspaceState.Holidays)
+            ParentCenter.Holidays.Add(h);
+        if (ParentCenter.Holidays.Count > 0)
+        {
+            var pub = ParentCenter.Holidays.Count(h => h.Kind == HolidayKind.PublicHoliday);
+            var sch = ParentCenter.Holidays.Count(h => h.Kind == HolidayKind.SchoolHoliday);
+            ParentCenter.HolidaysStatusText = $"{ParentCenter.SelectedCountryCode} · {pub} sviatkov · {sch} prázdnin";
+        }
+
         ParentCenter.Quests.Clear();
         foreach (var quest in _workspaceState.Quests) ParentCenter.Quests.Add(quest);
 
@@ -221,7 +232,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         ChildMode.ActiveRoutines.Clear();
         var now = DateTime.Now;
-        foreach (var routine in RoutineEvaluator.GetActiveRoutines(ParentCenter.Routines, now.TimeOfDay, now.DayOfWeek))
+        foreach (var routine in RoutineEvaluator.GetActiveRoutines(
+                     ParentCenter.Routines,
+                     now.TimeOfDay,
+                     now.DayOfWeek,
+                     now.ToString("yyyy-MM-dd"),
+                     ParentCenter.Holidays))
             ChildMode.ActiveRoutines.Add(routine);
 
         ChildMode.Quests.Clear();
@@ -255,6 +271,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             BlockedDomains = [.. ParentCenter.BlockedDomains]
         };
         _workspaceState.Routines = [.. ParentCenter.Routines];
+        _workspaceState.CountryCode = ParentCenter.SelectedCountryCode;
+        _workspaceState.Holidays = [.. ParentCenter.Holidays];
         _workspaceState.Quests = [.. ParentCenter.Quests];
         _workspaceState.Rewards = [.. ParentCenter.Rewards];
         _workspaceState.PendingRequests = [.. ParentCenter.PendingRequests];

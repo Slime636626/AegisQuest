@@ -51,10 +51,12 @@ describe('Routines, Categories, Web Filters & Apple-HIG Redesign', () => {
     expect(cats.find((c) => c.category === 'SOCIAL')?.dailyLimitMinutes).toBe(30);
 
     const templates = buildRoutineTemplates();
-    expect(templates.length).toBe(3);
+    expect(templates.length).toBe(5);
     expect(templates.some((t) => t.routineId === 'tpl-school')).toBe(true);
     expect(templates.some((t) => t.routineId === 'tpl-bedtime')).toBe(true);
     expect(templates.some((t) => t.routineId === 'tpl-homework')).toBe(true);
+    expect(templates.some((t) => t.routineId === 'tpl-holidays')).toBe(true);
+    expect(templates.some((t) => t.routineId === 'tpl-weekend')).toBe(true);
 
     expect(WEB_FILTER_PRESETS.map((p) => p.id)).toEqual([
       'tiktok',

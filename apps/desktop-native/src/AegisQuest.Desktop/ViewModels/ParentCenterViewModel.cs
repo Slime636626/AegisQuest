@@ -148,6 +148,92 @@ public sealed partial class ParentCenterViewModel(
     [ObservableProperty]
     public partial bool IsBridgeOnline { get; set; }
 
+    // Holidays calendar state
+    [ObservableProperty]
+    public partial string SelectedCountryCode { get; set; } = "SK";
+
+    [ObservableProperty]
+    public partial string HolidaysStatusText { get; set; } = "Sviatky ešte neboli načítané.";
+
+    // Full Routine Editor state
+    [ObservableProperty]
+    public partial bool IsRoutineEditorOpen { get; set; }
+
+    [ObservableProperty]
+    public partial string? EditingRoutineId { get; set; }
+
+    [ObservableProperty]
+    public partial string EditorRoutineName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string EditorRoutineIcon { get; set; } = "🛡️";
+
+    [ObservableProperty]
+    public partial bool EditorRoutineEnabled { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string EditorStartTime { get; set; } = "08:00";
+
+    [ObservableProperty]
+    public partial string EditorEndTime { get; set; } = "14:00";
+
+    [ObservableProperty]
+    public partial bool EditorDayMon { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EditorDayTue { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EditorDayWed { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EditorDayThu { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EditorDayFri { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EditorDaySat { get; set; }
+
+    [ObservableProperty]
+    public partial bool EditorDaySun { get; set; }
+
+    [ObservableProperty]
+    public partial HolidayMatchRule EditorPublicHolidayRule { get; set; } = HolidayMatchRule.Ignore;
+
+    [ObservableProperty]
+    public partial HolidayMatchRule EditorSchoolHolidayRule { get; set; } = HolidayMatchRule.Ignore;
+
+    [ObservableProperty]
+    public partial string EditorPlaceName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool EditorTriggerOnEnter { get; set; } = true;
+
+    [ObservableProperty]
+    public partial int EditorMinCompletedQuests { get; set; }
+
+    [ObservableProperty]
+    public partial int EditorMinCoins { get; set; }
+
+    [ObservableProperty]
+    public partial RoutineCategoryMode EditorCategoryMode { get; set; } = RoutineCategoryMode.Block;
+
+    [ObservableProperty]
+    public partial int EditorBonusMinutes { get; set; }
+
+    [ObservableProperty]
+    public partial int EditorBonusCoins { get; set; }
+
+    public ObservableCollection<HolidayEntry> Holidays { get; } = [];
+    public IReadOnlyList<string> AvailableCountryCodes { get; } = [.. HolidayCalendarService.SupportedCountries.Select(c => c.Code)];
+    public IReadOnlyList<HolidayMatchRule> HolidayRuleOptions { get; } = [HolidayMatchRule.Ignore, HolidayMatchRule.OnlyOn, HolidayMatchRule.SkipOn];
+    public IReadOnlyList<RoutineCategoryMode> CategoryModeOptions { get; } = [RoutineCategoryMode.None, RoutineCategoryMode.Block, RoutineCategoryMode.AllowOnly];
+
+    public string RoutineEditorTitle => string.IsNullOrWhiteSpace(EditingRoutineId) ? "Nová rutina" : "Upraviť rutinu";
+
+    partial void OnEditingRoutineIdChanged(string? value) => OnPropertyChanged(nameof(RoutineEditorTitle));
+
     public ObservableCollection<ChildProfile> Children { get; } = [];
     public ObservableCollection<AppAccessRule> AppRules { get; } = [];
     public ObservableCollection<CategoryLimit> CategoryLimits { get; } = [];
@@ -354,6 +440,178 @@ public sealed partial class ParentCenterViewModel(
     }
 
     [RelayCommand]
+    private void OpenNewRoutineEditor()
+    {
+        EditingRoutineId = null;
+        EditorRoutineName = string.Empty;
+        EditorRoutineIcon = "🛡️";
+        EditorRoutineEnabled = true;
+        EditorStartTime = "08:00";
+        EditorEndTime = "14:00";
+        SetEditorDays([1, 2, 3, 4, 5]);
+        EditorPublicHolidayRule = HolidayMatchRule.SkipOn;
+        EditorSchoolHolidayRule = HolidayMatchRule.SkipOn;
+        EditorPlaceName = string.Empty;
+        EditorTriggerOnEnter = true;
+        EditorMinCompletedQuests = 0;
+        EditorMinCoins = 0;
+        EditorCategoryMode = RoutineCategoryMode.Block;
+        EditorBonusMinutes = 0;
+        EditorBonusCoins = 0;
+        IsRoutineEditorOpen = true;
+    }
+
+    [RelayCommand]
+    private void OpenEditRoutineEditor(RoutineRule? routine)
+    {
+        if (routine is null)
+            return;
+
+        EditingRoutineId = routine.Id;
+        ApplyTemplateFieldsToEditor(routine);
+        IsRoutineEditorOpen = true;
+    }
+
+    [RelayCommand]
+    private void ApplyTemplateToEditor(RoutineRule? template)
+    {
+        if (template is null)
+            return;
+
+        ApplyTemplateFieldsToEditor(template);
+    }
+
+    [RelayCommand]
+    private void CancelRoutineEditor() => IsRoutineEditorOpen = false;
+
+    [RelayCommand]
+    private void SaveEditedRoutine()
+    {
+        if (string.IsNullOrWhiteSpace(EditorRoutineName))
+        {
+            StatusMessage = "Zadajte názov rutiny.";
+            return;
+        }
+
+        var selectedDays = GetEditorSelectedDays();
+        var existing = EditingRoutineId is not null
+            ? Routines.FirstOrDefault(r => r.Id == EditingRoutineId)
+            : null;
+
+        if (existing is not null)
+        {
+            existing.Name = EditorRoutineName.Trim();
+            existing.Icon = string.IsNullOrWhiteSpace(EditorRoutineIcon) ? "🛡️" : EditorRoutineIcon.Trim();
+            existing.IsEnabled = EditorRoutineEnabled;
+            existing.StartTime = EditorStartTime.Trim();
+            existing.EndTime = EditorEndTime.Trim();
+            existing.SelectedDays = selectedDays;
+            existing.PublicHolidayRule = EditorPublicHolidayRule;
+            existing.SchoolHolidayRule = EditorSchoolHolidayRule;
+            existing.PlaceName = EditorPlaceName.Trim();
+            existing.TriggerOnEnter = EditorTriggerOnEnter;
+            existing.MinCompletedQuests = Math.Max(0, EditorMinCompletedQuests);
+            existing.MinCoins = Math.Max(0, EditorMinCoins);
+            existing.CategoryMode = EditorCategoryMode;
+            existing.BonusMinutes = Math.Clamp(EditorBonusMinutes, 0, 180);
+            existing.BonusCoins = Math.Clamp(EditorBonusCoins, 0, 500);
+            StatusMessage = $"Rutina „{existing.Name}“ bola upravená.";
+        }
+        else
+        {
+            var created = new RoutineRule
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = EditorRoutineName.Trim(),
+                Icon = string.IsNullOrWhiteSpace(EditorRoutineIcon) ? "🛡️" : EditorRoutineIcon.Trim(),
+                IsEnabled = EditorRoutineEnabled,
+                StartTime = EditorStartTime.Trim(),
+                EndTime = EditorEndTime.Trim(),
+                SelectedDays = selectedDays,
+                PublicHolidayRule = EditorPublicHolidayRule,
+                SchoolHolidayRule = EditorSchoolHolidayRule,
+                PlaceName = EditorPlaceName.Trim(),
+                TriggerOnEnter = EditorTriggerOnEnter,
+                MinCompletedQuests = Math.Max(0, EditorMinCompletedQuests),
+                MinCoins = Math.Max(0, EditorMinCoins),
+                CategoryMode = EditorCategoryMode,
+                BlockedCategories = EditorCategoryMode == RoutineCategoryMode.Block
+                    ? [AppCategory.VideoGames, AppCategory.Social]
+                    : [],
+                BonusMinutes = Math.Clamp(EditorBonusMinutes, 0, 180),
+                BonusCoins = Math.Clamp(EditorBonusCoins, 0, 500)
+            };
+            Routines.Add(created);
+            StatusMessage = $"Rutina „{created.Name}“ bola vytvorená.";
+        }
+
+        IsRoutineEditorOpen = false;
+        OnPropertyChanged(nameof(HasNoRoutines));
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private async Task LoadHolidaysAsync(CancellationToken ct)
+    {
+        var service = new HolidayCalendarService();
+        var result = await service.FetchHolidaysAsync(SelectedCountryCode, DateTime.Now.Year, ct);
+
+        Holidays.Clear();
+        foreach (var entry in result.Entries)
+            Holidays.Add(entry);
+
+        var pubCount = Holidays.Count(h => h.Kind == HolidayKind.PublicHoliday);
+        var schCount = Holidays.Count(h => h.Kind == HolidayKind.SchoolHoliday);
+        HolidaysStatusText = $"{result.CountryCode} · {pubCount} sviatkov · {schCount} prázdnin ({result.Source})";
+        StatusMessage = $"Načítaný kalendár: {HolidaysStatusText}";
+        _onStateChanged();
+    }
+
+    private void ApplyTemplateFieldsToEditor(RoutineRule source)
+    {
+        EditorRoutineName = source.Name;
+        EditorRoutineIcon = source.Icon;
+        EditorRoutineEnabled = source.IsEnabled;
+        EditorStartTime = source.StartTime;
+        EditorEndTime = source.EndTime;
+        SetEditorDays(source.SelectedDays.Count > 0 ? source.SelectedDays : [1, 2, 3, 4, 5, 6, 7]);
+        EditorPublicHolidayRule = source.PublicHolidayRule;
+        EditorSchoolHolidayRule = source.SchoolHolidayRule;
+        EditorPlaceName = source.PlaceName;
+        EditorTriggerOnEnter = source.TriggerOnEnter;
+        EditorMinCompletedQuests = source.MinCompletedQuests;
+        EditorMinCoins = source.MinCoins;
+        EditorCategoryMode = source.CategoryMode;
+        EditorBonusMinutes = source.BonusMinutes;
+        EditorBonusCoins = source.BonusCoins;
+    }
+
+    private void SetEditorDays(IEnumerable<int> days)
+    {
+        var set = days.ToHashSet();
+        EditorDayMon = set.Contains(1);
+        EditorDayTue = set.Contains(2);
+        EditorDayWed = set.Contains(3);
+        EditorDayThu = set.Contains(4);
+        EditorDayFri = set.Contains(5);
+        EditorDaySat = set.Contains(6);
+        EditorDaySun = set.Contains(7);
+    }
+
+    private List<int> GetEditorSelectedDays()
+    {
+        var list = new List<int>();
+        if (EditorDayMon) list.Add(1);
+        if (EditorDayTue) list.Add(2);
+        if (EditorDayWed) list.Add(3);
+        if (EditorDayThu) list.Add(4);
+        if (EditorDayFri) list.Add(5);
+        if (EditorDaySat) list.Add(6);
+        if (EditorDaySun) list.Add(7);
+        return list;
+    }
+
+    [RelayCommand]
     private void AddRoutineFromTemplate(RoutineRule? template)
     {
         if (template is null)
@@ -368,9 +626,21 @@ public sealed partial class ParentCenterViewModel(
             StartTime = template.StartTime,
             EndTime = template.EndTime,
             ActiveDays = [.. template.ActiveDays],
+            SelectedDays = [.. template.SelectedDays],
+            PublicHolidayRule = template.PublicHolidayRule,
+            SchoolHolidayRule = template.SchoolHolidayRule,
             PlaceName = template.PlaceName,
+            TriggerOnEnter = template.TriggerOnEnter,
             QuestCondition = template.QuestCondition,
-            BlockedCategories = [.. template.BlockedCategories]
+            MinCompletedQuests = template.MinCompletedQuests,
+            MinCoins = template.MinCoins,
+            CategoryMode = template.CategoryMode,
+            BlockedCategories = [.. template.BlockedCategories],
+            TargetCategories = [.. template.TargetCategories],
+            OverrideCategory = template.OverrideCategory,
+            OverrideCategoryLimitMinutes = template.OverrideCategoryLimitMinutes,
+            BonusMinutes = template.BonusMinutes,
+            BonusCoins = template.BonusCoins
         };
 
         Routines.Add(copy);

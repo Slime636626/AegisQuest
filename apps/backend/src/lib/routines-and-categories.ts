@@ -9,6 +9,11 @@ import type {
   WebFilterPolicyRecord,
 } from '../db/store.js';
 
+import {
+  isDateMatchingHolidayKind,
+  type HolidayEntry,
+} from './holiday-calendar.js';
+
 export const CATEGORY_LABELS_SK: Record<AppCategory, string> = {
   VIDEO_GAMES: 'Videohry',
   EDUCATIONAL: 'Edukatívne',
@@ -317,6 +322,7 @@ export interface RoutineEvalContext {
   now: Date;
   location?: { lat: number; lng: number } | null;
   geofenceZones?: GeofenceZoneRecord[];
+  holidays?: HolidayEntry[];
   completedQuestsToday?: number;
   coinsBalance?: number;
   baseAppLimits: AppLimitRuleRecord[];
@@ -331,10 +337,18 @@ export interface RoutineEvalResult {
   allowOnlyCategories: AppCategory[] | null;
   blockedPackages: string[];
   effectiveAppLimits: AppLimitRuleRecord[];
+  effectiveCategoryLimits: CategoryLimitRecord[];
   blockedWebDomains: string[];
   safeWebForced: boolean;
   bonusMinutesGranted: number;
   bonusCoinsGranted: number;
+}
+
+function toLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function isConditionMet(cond: RoutineCondition, ctx: RoutineEvalContext): boolean {
@@ -342,10 +356,10 @@ function isConditionMet(cond: RoutineCondition, ctx: RoutineEvalContext): boolea
     case 'TIME_WINDOW':
       return isInTimeWindow(cond.start, cond.end, ctx.now);
     case 'DAYS_OF_WEEK': {
-      // JS getDay(): 0=Sun..6=Sat -> ISO weekday 1=Mon..7=Sun
+      // Exact ISO weekday 1=Mon..7=Sun (JS getDay(): 0=Sun..6=Sat -> 7 for Sun)
       const jsDay = ctx.now.getDay();
       const isoDay = jsDay === 0 ? 7 : jsDay;
-      return cond.days.includes(jsDay) || cond.days.includes(isoDay);
+      return cond.days.includes(isoDay);
     }
     case 'LOCATION_GEOFENCE': {
       if (!ctx.location) return false;
@@ -365,6 +379,17 @@ function isConditionMet(cond: RoutineCondition, ctx: RoutineEvalContext): boolea
       const coinsOk =
         cond.minCoins === undefined || (ctx.coinsBalance ?? 0) >= cond.minCoins;
       return questsOk && coinsOk;
+    }
+    case 'CALENDAR_DAY': {
+      const isoDate = toLocalIsoDate(ctx.now);
+      const entries = ctx.holidays ?? [];
+      const isPublic = isDateMatchingHolidayKind(isoDate, entries, 'PUBLIC_HOLIDAY');
+      const isSchool = isDateMatchingHolidayKind(isoDate, entries, 'SCHOOL_HOLIDAY');
+      if (cond.publicHolidayRule === 'SKIP_ON' && isPublic) return false;
+      if (cond.publicHolidayRule === 'ONLY_ON' && !isPublic) return false;
+      if (cond.schoolHolidayRule === 'SKIP_ON' && isSchool) return false;
+      if (cond.schoolHolidayRule === 'ONLY_ON' && !isSchool) return false;
+      return true;
     }
     default:
       return false;
@@ -386,6 +411,7 @@ export function evaluateRoutines(
 
   const activeRoutineIds: string[] = [];
   const blockedCategoriesSet = new Set<AppCategory>();
+  const forcedBlockedPackages = new Set<string>();
   let allowOnlyCategories: Set<AppCategory> | null = null;
   const blockedDomainsSet = new Set<string>(ctx.baseWebFilter?.blockedDomains ?? []);
   let safeWebForced = Boolean(ctx.baseWebFilter?.safeSearch);
@@ -397,7 +423,9 @@ export function evaluateRoutines(
     appLimitMap.set(r.packageName, { ...r });
   }
 
+  const categoryLimitMap = new Map<AppCategory, CategoryLimitRecord>();
   for (const cat of ctx.baseCategoryLimits) {
+    categoryLimitMap.set(cat.category, { ...cat });
     if (cat.blocked || cat.dailyLimitMinutes === 0) {
       blockedCategoriesSet.add(cat.category);
     }
@@ -431,8 +459,33 @@ export function evaluateRoutines(
             dailyLimitMinutes: action.dailyLimitMinutes,
             updatedAt: ctx.now.toISOString(),
           });
+          if (action.blocked || action.dailyLimitMinutes === 0) {
+            forcedBlockedPackages.add(action.packageName);
+          } else {
+            forcedBlockedPackages.delete(action.packageName);
+          }
           break;
         }
+        case 'OVERRIDE_CATEGORY_LIMIT': {
+          const existing = categoryLimitMap.get(action.category);
+          const minutes = Math.max(-1, Math.round(action.dailyLimitMinutes));
+          categoryLimitMap.set(action.category, {
+            category: action.category,
+            labelSk: existing?.labelSk ?? CATEGORY_LABELS_SK[action.category],
+            dailyLimitMinutes: minutes,
+            blocked: minutes === 0,
+            updatedAt: ctx.now.toISOString(),
+          });
+          if (minutes === 0) blockedCategoriesSet.add(action.category);
+          else blockedCategoriesSet.delete(action.category);
+          break;
+        }
+        case 'BLOCK_APP_PACKAGES':
+          for (const pkg of action.packages) {
+            const cleaned = pkg.trim();
+            if (cleaned) forcedBlockedPackages.add(cleaned);
+          }
+          break;
         case 'ENABLE_SAFE_WEB':
           if (action.safeSearch !== false) safeWebForced = true;
           break;
@@ -450,7 +503,7 @@ export function evaluateRoutines(
     }
   }
 
-  const blockedPackagesSet = new Set<string>();
+  const blockedPackagesSet = new Set<string>(forcedBlockedPackages);
   for (const rule of appLimitMap.values()) {
     if (rule.blocked || rule.dailyLimitMinutes === 0) {
       blockedPackagesSet.add(rule.packageName);
@@ -465,7 +518,7 @@ export function evaluateRoutines(
     if (isBlockedByCategory || isDeniedByAllowOnly) {
       // Explicit positive override from a routine can still be respected if dailyLimitMinutes > 0 & !blocked
       const explicitRule = appLimitMap.get(app.packageName);
-      if (explicitRule && !explicitRule.blocked && explicitRule.dailyLimitMinutes > 0) {
+      if (explicitRule && !explicitRule.blocked && explicitRule.dailyLimitMinutes > 0 && !forcedBlockedPackages.has(app.packageName)) {
         continue;
       }
       blockedPackagesSet.add(app.packageName);
@@ -478,6 +531,7 @@ export function evaluateRoutines(
     allowOnlyCategories: allowOnlyCategories ? [...allowOnlyCategories] : null,
     blockedPackages: [...blockedPackagesSet],
     effectiveAppLimits: [...appLimitMap.values()],
+    effectiveCategoryLimits: [...categoryLimitMap.values()],
     blockedWebDomains: [...blockedDomainsSet],
     safeWebForced,
     bonusMinutesGranted,

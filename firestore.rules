@@ -33,6 +33,8 @@ rules_version = '2';
 //   - categoryLimits: list<map> (optional, <= 50 items)
 //   - routines: list<map> (optional, <= 200 items)
 //   - webFilter: map (optional)
+//   - countryCode: string (optional, <= 8 chars)
+//   - holidays: list<map> (optional, <= 200 items)
 //   - createdAt: timestamp (required, immutable)
 //
 // Subcollection: families/{familyId}/children
@@ -285,7 +287,7 @@ service cloud.firestore {
 
     function isValidFamily(data, familyId) {
       return hasRequiredFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'createdAt']) &&
-             hasOnlyAllowedFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'appLimits', 'categoryLimits', 'routines', 'webFilter', 'createdAt']) &&
+             hasOnlyAllowedFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'appLimits', 'categoryLimits', 'routines', 'webFilter', 'countryCode', 'holidays', 'createdAt']) &&
              data.familyId == familyId &&
              isNonEmptyString(data.familyName, 100) &&
              isNonEmptyString(data.ownerUid, 128) &&
@@ -294,6 +296,8 @@ service cloud.firestore {
              (!('categoryLimits' in data) || (data.categoryLimits is list && data.categoryLimits.size() <= 50)) &&
              (!('routines' in data) || (data.routines is list && data.routines.size() <= 200)) &&
              (!('webFilter' in data) || data.webFilter is map) &&
+             isOptionalString('countryCode', 2, 8) &&
+             (!('holidays' in data) || (data.holidays is list && data.holidays.size() <= 200)) &&
              data.createdAt is timestamp;
     }
 

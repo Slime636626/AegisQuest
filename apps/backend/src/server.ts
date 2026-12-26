@@ -40,6 +40,11 @@ import {
   CATEGORY_LABELS_SK,
   evaluateRoutines,
 } from './lib/routines-and-categories.js';
+import {
+  fetchCountryHolidays,
+  type HolidayEntry,
+  type HolidayFetchResult,
+} from './lib/holiday-calendar.js';
 import type { BindingMode } from './db/schema.js';
 import type { PgStore } from './db/pg-store.js';
 
@@ -305,6 +310,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
   const rateLimitMax = opts.rateLimitMax ?? 300;
   const rateLimitWindowMs = opts.rateLimitWindowMs ?? 60_000;
   const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+  const holidayCache = new Map<string, HolidayFetchResult>();
 
   const aegisCtx: AegisContext = { store, auth, push, storage, bus, pgStore };
   const localAuth = auth as Partial<LocalAuthAdapter>;
@@ -376,6 +382,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       now: new Date(),
       location: latestPing ? { lat: latestPing.lat, lng: latestPing.lng } : null,
       geofenceZones,
+      holidays: rules.holidays ?? [],
       completedQuestsToday,
       coinsBalance: child?.coins ?? 0,
       baseAppLimits: appLimits,
@@ -403,11 +410,13 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         allowedApps: rules.allowedApps,
         lockedApps: rules.lockedApps,
         appLimits: evalResult.effectiveAppLimits,
-        categoryLimits,
+        categoryLimits: evalResult.effectiveCategoryLimits,
         blockedPackages,
         webFilter,
         routines,
         activeRoutineIds: evalResult.activeRoutineIds,
+        countryCode: rules.countryCode ?? 'SK',
+        holidays: rules.holidays ?? [],
       },
       remainingSharedMinutes,
       locked: remainingSharedMinutes <= 0,
@@ -606,6 +615,20 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           signingPublicKeyPem: family.signingPublicKeyPem,
         },
       };
+    }
+
+    // Holidays lookup (public & school holidays via OpenHolidays -> Nager.Date -> offline defaults)
+    if (method === 'GET' && pathname === '/api/holidays') {
+      const country = (parsedUrl.searchParams.get('country') ?? 'SK').trim().toUpperCase().slice(0, 2) || 'SK';
+      const yearNum = Number(parsedUrl.searchParams.get('year') ?? new Date().getFullYear());
+      const year = Number.isFinite(yearNum) && yearNum >= 2000 && yearNum <= 2100 ? Math.round(yearNum) : new Date().getFullYear();
+      const cacheKey = `${country}:${year}`;
+      let result = holidayCache.get(cacheKey);
+      if (!result) {
+        result = await fetchCountryHolidays(country, year);
+        holidayCache.set(cacheKey, result);
+      }
+      return { statusCode: 200, headers: cors, body: result };
     }
 
     // Auth: Google Sign-In
@@ -1431,10 +1454,79 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       store.routines.set(routine.routineId, routine);
       persist();
       await broadcast(principal.familyId, {
-        type: 'ROUTINE_SAVED',
+        type: existing ? 'ROUTINE_UPDATED' : 'ROUTINE_SAVED',
         routine,
       });
-      return { statusCode: existing ? 200 : 201, headers: cors, body: { ok: true, routine } };
+      return { statusCode: existing ? 200 : 201, headers: cors, body: { ok: true, routine, updated: Boolean(existing) } };
+    }
+
+    // Family calendar settings (countryCode + custom family vacations)
+    if (method === 'POST' && pathname === '/api/families/calendar') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const nowIso = new Date().toISOString();
+      if (typeof body.countryCode === 'string' && body.countryCode.trim()) {
+        rules.countryCode = body.countryCode.trim().toUpperCase().slice(0, 2);
+      }
+      const vacations: HolidayEntry[] = [];
+      if (Array.isArray(body.familyVacations)) {
+        for (const raw of body.familyVacations) {
+          const rec = asRecord(raw);
+          const startDate = String(rec.startDate ?? '').slice(0, 10);
+          const endDate = String(rec.endDate ?? startDate).slice(0, 10);
+          const name = String(rec.name ?? 'Family Vacation').trim() || 'Family Vacation';
+          if (!startDate) continue;
+          vacations.push({
+            id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : crypto.randomUUID(),
+            name,
+            startDate,
+            endDate: endDate || startDate,
+            kind: 'FAMILY_VACATION',
+            countryCode: rules.countryCode ?? 'SK',
+          });
+        }
+      }
+      const existingNonVacation = (rules.holidays ?? []).filter((h) => h.kind !== 'FAMILY_VACATION');
+      const incomingNonVacation: HolidayEntry[] = [];
+      if (Array.isArray(body.holidays)) {
+        for (const raw of body.holidays) {
+          const rec = asRecord(raw);
+          const startDate = String(rec.startDate ?? '').slice(0, 10);
+          const endDate = String(rec.endDate ?? startDate).slice(0, 10);
+          if (!startDate) continue;
+          const kindRaw = String(rec.kind ?? 'PUBLIC_HOLIDAY').toUpperCase();
+          const kind =
+            kindRaw === 'SCHOOL_HOLIDAY' || kindRaw === 'FAMILY_VACATION'
+              ? kindRaw
+              : 'PUBLIC_HOLIDAY';
+          incomingNonVacation.push({
+            id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : crypto.randomUUID(),
+            name: String(rec.name ?? 'Holiday').trim() || 'Holiday',
+            startDate,
+            endDate: endDate || startDate,
+            kind,
+            countryCode: String(rec.countryCode ?? rules.countryCode ?? 'SK').toUpperCase().slice(0, 2),
+          });
+        }
+      }
+      rules.holidays = [
+        ...(Array.isArray(body.holidays) ? incomingNonVacation : existingNonVacation),
+        ...vacations,
+      ];
+      rules.updatedAt = nowIso;
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'CALENDAR_UPDATED',
+        countryCode: rules.countryCode ?? 'SK',
+        holidays: rules.holidays,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, countryCode: rules.countryCode ?? 'SK', holidays: rules.holidays, rules },
+      };
     }
 
     // Routines: delete

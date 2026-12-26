@@ -433,6 +433,51 @@ export class ParentApiClient {
     return this.request('POST', '/api/rules/web', webFilter);
   }
 
+  getHolidays(
+    country: string,
+    year = new Date().getFullYear(),
+  ): Promise<
+    ApiResult<{
+      countryCode: string;
+      year: number;
+      source: string;
+      entries: Array<{
+        id: string;
+        name: string;
+        startDate: string;
+        endDate: string;
+        kind: 'PUBLIC_HOLIDAY' | 'SCHOOL_HOLIDAY' | 'FAMILY_VACATION';
+        countryCode: string;
+      }>;
+      publicCount?: number;
+      schoolCount?: number;
+    }>
+  > {
+    return this.request(
+      'GET',
+      `/api/holidays?country=${encodeURIComponent(country.toUpperCase())}&year=${encodeURIComponent(String(year))}`,
+      undefined,
+      false,
+    );
+  }
+
+  saveCalendarSettings(
+    countryCode: string,
+    familyVacations: Array<{
+      id: string;
+      name: string;
+      startDate: string;
+      endDate: string;
+      kind: 'FAMILY_VACATION' | 'PUBLIC_HOLIDAY' | 'SCHOOL_HOLIDAY';
+      countryCode: string;
+    }>,
+  ): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/families/calendar', {
+      countryCode: countryCode.toUpperCase(),
+      familyVacations,
+    });
+  }
+
   reviewQuestSubmission(
     questId: string,
     submissionId: string,

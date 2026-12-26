@@ -9,6 +9,7 @@ import {
   type ShopItem,
 } from '@aegisquest/shared-core';
 import type { BindingMode } from './schema.js';
+import type { HolidayEntry, HolidayMatchRule } from '../lib/holiday-calendar.js';
 
 export interface FamilyRecord {
   familyId: string;
@@ -79,7 +80,8 @@ export type RoutineCondition =
   | { type: 'TIME_WINDOW'; start: string; end: string }
   | { type: 'DAYS_OF_WEEK'; days: number[] }
   | { type: 'LOCATION_GEOFENCE'; zoneId?: string; zoneName?: string; mode?: 'INSIDE' | 'OUTSIDE' }
-  | { type: 'QUEST_OR_REWARD'; minQuestsCompleted?: number; minCoins?: number };
+  | { type: 'QUEST_OR_REWARD'; minQuestsCompleted?: number; minCoins?: number }
+  | { type: 'CALENDAR_DAY'; publicHolidayRule: HolidayMatchRule; schoolHolidayRule: HolidayMatchRule };
 
 export type RoutineAction =
   | { type: 'BLOCK_CATEGORIES'; categories: AppCategory[] }
@@ -91,6 +93,8 @@ export type RoutineAction =
       blocked: boolean;
       dailyLimitMinutes: number;
     }
+  | { type: 'OVERRIDE_CATEGORY_LIMIT'; category: AppCategory; dailyLimitMinutes: number }
+  | { type: 'BLOCK_APP_PACKAGES'; packages: string[] }
   | { type: 'ENABLE_SAFE_WEB'; safeSearch?: boolean }
   | { type: 'BLOCK_WEB_DOMAINS'; domains: string[] }
   | { type: 'GRANT_REWARD'; bonusMinutes?: number; coins?: number };
@@ -239,6 +243,8 @@ export interface FamilyRulesRecord {
   appLimits: AppLimitRuleRecord[];
   categoryLimits?: CategoryLimitRecord[];
   webFilter?: WebFilterPolicyRecord;
+  countryCode?: string;
+  holidays?: HolidayEntry[];
   updatedAt: string;
 }
 

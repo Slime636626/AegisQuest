@@ -247,7 +247,139 @@
 
         <!-- Tab 3: Unified Routines -->
         <StackPanel Spacing="16" IsVisible="{Binding IsRoutinesTab}">
-          <TextBlock Text="Rutiny" FontSize="24" FontWeight="Bold" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="Rutiny" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="gold" Content="+ Nová rutina"
+                    Command="{Binding OpenNewRoutineEditorCommand}" />
+          </Grid>
+
+          <!-- Holiday Calendar Sync -->
+          <Border Classes="card">
+            <Grid ColumnDefinitions="*,140,10,Auto">
+              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="Sviatky a školské prázdniny" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding HolidaysStatusText}" FontSize="12" Foreground="{StaticResource AqGoldBrightBrush}" />
+              </StackPanel>
+              <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableCountryCodes}"
+                        SelectedItem="{Binding SelectedCountryCode}" />
+              <Button Grid.Column="3" Classes="secondary" Content="Načítať sviatky a prázdniny"
+                      Command="{Binding LoadHolidaysCommand}" />
+            </Grid>
+          </Border>
+
+          <!-- Full Routine Editor Card -->
+          <Border Classes="card" BorderBrush="{StaticResource AqGoldBrush}"
+                  IsVisible="{Binding IsRoutineEditorOpen}">
+            <StackPanel Spacing="14">
+              <TextBlock Text="{Binding RoutineEditorTitle}" FontSize="18" FontWeight="Bold"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+
+              <!-- Quick template fill -->
+              <ItemsControl ItemsSource="{Binding RoutineTemplates}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:RoutineRule">
+                    <Button Classes="secondary" Margin="0,0,8,6"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ApplyTemplateToEditorCommand}"
+                            CommandParameter="{Binding .}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Icon}" />
+                        <TextBlock Text="{Binding Name}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <Grid ColumnDefinitions="80,10,*,10,Auto">
+                <TextBox Grid.Column="0" Watermark="Ikona" Text="{Binding EditorRoutineIcon}" />
+                <TextBox Grid.Column="2" Watermark="Názov rutiny" Text="{Binding EditorRoutineName}" />
+                <CheckBox Grid.Column="4" Content="Aktívna" IsChecked="{Binding EditorRoutineEnabled}" />
+              </Grid>
+
+              <!-- Exact 7-day toggles -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="Dni v týždni" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                <WrapPanel Orientation="Horizontal">
+                  <ToggleButton Content="Po" Margin="0,0,6,6" IsChecked="{Binding EditorDayMon}" />
+                  <ToggleButton Content="Ut" Margin="0,0,6,6" IsChecked="{Binding EditorDayTue}" />
+                  <ToggleButton Content="St" Margin="0,0,6,6" IsChecked="{Binding EditorDayWed}" />
+                  <ToggleButton Content="Št" Margin="0,0,6,6" IsChecked="{Binding EditorDayThu}" />
+                  <ToggleButton Content="Pi" Margin="0,0,6,6" IsChecked="{Binding EditorDayFri}" />
+                  <ToggleButton Content="So" Margin="0,0,6,6" IsChecked="{Binding EditorDaySat}" />
+                  <ToggleButton Content="Ne" Margin="0,0,6,6" IsChecked="{Binding EditorDaySun}" />
+                </WrapPanel>
+              </StackPanel>
+
+              <!-- Time Window -->
+              <Grid ColumnDefinitions="*,12,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="Čas od (HH:mm)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <TextBox Text="{Binding EditorStartTime}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="Čas do (HH:mm)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <TextBox Text="{Binding EditorEndTime}" />
+                </StackPanel>
+              </Grid>
+
+              <!-- Public & School Holiday Rules -->
+              <Grid ColumnDefinitions="*,12,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="Štátne sviatky" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding HolidayRuleOptions}"
+                            SelectedItem="{Binding EditorPublicHolidayRule}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="Školské prázdniny" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding HolidayRuleOptions}"
+                            SelectedItem="{Binding EditorSchoolHolidayRule}" />
+                </StackPanel>
+              </Grid>
+
+              <!-- Place, Quests & Category Mode -->
+              <Grid ColumnDefinitions="*,12,*,12,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="Miesto (voliteľné)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <TextBox Watermark="napr. Škola" Text="{Binding EditorPlaceName}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="Min. úloh dnes" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <NumericUpDown Minimum="0" Maximum="20" Value="{Binding EditorMinCompletedQuests}" />
+                </StackPanel>
+                <StackPanel Grid.Column="4" Spacing="4">
+                  <TextBlock Text="Akcia kategórií" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <ComboBox HorizontalAlignment="Stretch"
+                            ItemsSource="{Binding CategoryModeOptions}"
+                            SelectedItem="{Binding EditorCategoryMode}" />
+                </StackPanel>
+              </Grid>
+
+              <!-- Bonus rewards -->
+              <Grid ColumnDefinitions="*,12,*">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="Bonus minúty" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <NumericUpDown Minimum="0" Maximum="180" Increment="5" Value="{Binding EditorBonusMinutes}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="Bonus mince" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+                  <NumericUpDown Minimum="0" Maximum="500" Increment="5" Value="{Binding EditorBonusCoins}" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                <Button Classes="secondary" Content="Zrušiť" Command="{Binding CancelRoutineEditorCommand}" />
+                <Button Classes="gold" Content="Uložiť rutinu" Command="{Binding SaveEditedRoutineCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
           <Border Classes="card">
             <StackPanel Spacing="12">
               <TextBlock Text="Šablóny jedným klikom" FontSize="16" FontWeight="SemiBold" />
@@ -274,7 +406,7 @@
           </Border>
 
           <Border Classes="card" IsVisible="{Binding HasNoRoutines}">
-            <TextBlock Text="Zatiaľ nemáte aktívne žiadne rutiny. Vyberte si šablónu vyššie."
+            <TextBlock Text="Zatiaľ nemáte aktívne žiadne rutiny. Vyberte si šablónu vyššie alebo kliknite na + Nová rutina."
                        Foreground="{StaticResource AqInkMutedBrush}" />
           </Border>
 
@@ -282,7 +414,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="models:RoutineRule">
                 <Border Classes="card" Margin="0,0,0,10">
-                  <Grid ColumnDefinitions="*,Auto,Auto">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                     <StackPanel Grid.Column="0" Spacing="4">
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="{Binding Icon}" FontSize="18" />
@@ -291,10 +423,13 @@
                       <TextBlock Text="{Binding ConditionSummary}" FontSize="13"
                                  Foreground="{StaticResource AqGoldBrightBrush}" />
                     </StackPanel>
-                    <Button Grid.Column="1" Classes="secondary" Margin="0,0,8,0" Content="Zapnúť / Pozastaviť"
+                    <Button Grid.Column="1" Classes="secondary" Margin="0,0,8,0" Content="Upraviť"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).OpenEditRoutineEditorCommand}"
+                            CommandParameter="{Binding .}" />
+                    <Button Grid.Column="2" Classes="secondary" Margin="0,0,8,0" Content="Zapnúť / Pozastaviť"
                             Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ToggleRoutineCommand}"
                             CommandParameter="{Binding .}" />
-                    <Button Grid.Column="2" Classes="danger" Content="Odstrániť"
+                    <Button Grid.Column="3" Classes="danger" Content="Odstrániť"
                             Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveRoutineCommand}"
                             CommandParameter="{Binding .}" />
                   </Grid>

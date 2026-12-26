@@ -86,6 +86,7 @@ import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
+import app.aegisquest.dpc.domain.HolidayEntry
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.RemainingTimeTier
@@ -154,6 +155,8 @@ fun ParentDashboardScreen(
     onToggleRoutine: (String) -> Unit,
     onSaveRoutine: (Routine) -> Unit,
     onDeleteRoutine: (String) -> Unit,
+    onSyncHolidays: (String) -> Unit,
+    onAddCustomVacation: (HolidayEntry) -> Unit,
     onAddGeofence: (GeofenceZone) -> Unit,
     onDeleteGeofence: (id: String) -> Unit,
     onCreateQuest: (title: String, description: String, rewardXp: Int, rewardCoins: Int, rewardMinutes: Int, requiresPhotoProof: Boolean) -> Unit,
@@ -239,11 +242,16 @@ fun ParentDashboardScreen(
             if (selectedTab == 2) {
                 RoutinesScreen(
                     routines = state.routines,
+                    appRules = state.appRules,
                     geofences = state.geofences,
+                    countryCode = state.countryCode,
+                    holidays = state.holidays,
                     hasMapsKey = hasMapsKey,
                     onToggleRoutine = onToggleRoutine,
                     onSaveRoutine = onSaveRoutine,
                     onDeleteRoutine = onDeleteRoutine,
+                    onSyncHolidays = onSyncHolidays,
+                    onAddCustomVacation = onAddCustomVacation,
                     onAddGeofence = onAddGeofence,
                     onDeleteGeofence = onDeleteGeofence,
                 )

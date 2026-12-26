@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,6 +34,7 @@ import app.aegisquest.dpc.domain.AppMode
 import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
+import app.aegisquest.dpc.domain.HolidayCalendarService
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
@@ -191,6 +193,21 @@ class MainActivity : ComponentActivity() {
                 fun switchMode(mode: AppMode) {
                     appMode = mode
                     localStore.saveAppMode(mode)
+                }
+
+                // Auto-fetch international holidays once if cache is empty
+                LaunchedEffect(Unit) {
+                    if (familyState.holidays.isEmpty()) {
+                        val cc = familyState.countryCode.ifBlank { HolidayCalendarService.defaultCountryCode() }
+                        val year = Calendar.getInstance().get(Calendar.YEAR)
+                        val fetched = HolidayCalendarService.fetchHolidaysForCountry(cc, year)
+                        if (fetched.entries.isNotEmpty()) {
+                            persistFamily(
+                                familyState.copy(countryCode = fetched.countryCode, holidays = fetched.entries),
+                                pushVpnUpdate = false,
+                            )
+                        }
+                    }
                 }
 
                 val cal = Calendar.getInstance()
@@ -628,11 +645,44 @@ class MainActivity : ComponentActivity() {
                                         persistFamily(familyState.copy(routines = updated))
                                     },
                                     onSaveRoutine = { routine ->
-                                        val updated = familyState.routines.filterNot { it.id == routine.id } + routine
+                                        val exists = familyState.routines.any { it.id == routine.id }
+                                        val updated = if (exists) {
+                                            familyState.routines.map { if (it.id == routine.id) routine else it }
+                                        } else {
+                                            familyState.routines + routine
+                                        }
                                         persistFamily(familyState.copy(routines = updated))
                                     },
                                     onDeleteRoutine = { id ->
                                         persistFamily(familyState.copy(routines = familyState.routines.filterNot { it.id == id }))
+                                    },
+                                    onSyncHolidays = { cc ->
+                                        scope.launch {
+                                            val year = Calendar.getInstance().get(Calendar.YEAR)
+                                            val res = HolidayCalendarService.fetchHolidaysForCountry(cc, year)
+                                            val customVacs = familyState.holidays.filter {
+                                                it.kind == app.aegisquest.dpc.domain.HolidayKind.FAMILY_VACATION
+                                            }
+                                            persistFamily(
+                                                familyState.copy(
+                                                    countryCode = res.countryCode,
+                                                    holidays = res.entries + customVacs,
+                                                ),
+                                                pushVpnUpdate = false,
+                                            )
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Načítaných záznamov (${res.countryCode}): ${res.entries.size}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    },
+                                    onAddCustomVacation = { entry ->
+                                        persistFamily(
+                                            familyState.copy(holidays = familyState.holidays + entry),
+                                            pushVpnUpdate = false,
+                                        )
+                                        Toast.makeText(this@MainActivity, "Dovolenka pridaná.", Toast.LENGTH_SHORT).show()
                                     },
                                     onAddGeofence = { zone ->
                                         persistFamily(familyState.copy(geofences = familyState.geofences + zone))

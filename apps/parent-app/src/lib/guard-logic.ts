@@ -114,19 +114,53 @@ export interface WebFilterPolicy {
   browserMode: 'BLOCKLIST_PLUS_SERVICES' | 'ALLOWLIST_ONLY';
 }
 
+export type HolidayKind = 'PUBLIC_HOLIDAY' | 'SCHOOL_HOLIDAY' | 'FAMILY_VACATION';
+export type HolidayMatchRule = 'IGNORE' | 'ONLY_ON' | 'SKIP_ON';
+
+export interface HolidayEntry {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  kind: HolidayKind;
+  countryCode: string;
+}
+
+export const SUPPORTED_COUNTRIES: Array<{ code: string; labelSk: string; labelEn: string }> = [
+  { code: 'SK', labelSk: 'Slovensko', labelEn: 'Slovakia' },
+  { code: 'CZ', labelSk: 'Česko', labelEn: 'Czechia' },
+  { code: 'AT', labelSk: 'Rakúsko', labelEn: 'Austria' },
+  { code: 'DE', labelSk: 'Nemecko', labelEn: 'Germany' },
+  { code: 'PL', labelSk: 'Poľsko', labelEn: 'Poland' },
+  { code: 'HU', labelSk: 'Maďarsko', labelEn: 'Hungary' },
+  { code: 'GB', labelSk: 'Spojené kráľovstvo', labelEn: 'United Kingdom' },
+  { code: 'US', labelSk: 'USA', labelEn: 'United States' },
+  { code: 'FR', labelSk: 'Francúzsko', labelEn: 'France' },
+  { code: 'IT', labelSk: 'Taliansko', labelEn: 'Italy' },
+  { code: 'ES', labelSk: 'Španielsko', labelEn: 'Spain' },
+  { code: 'NL', labelSk: 'Holandsko', labelEn: 'Netherlands' },
+  { code: 'CH', labelSk: 'Švajčiarsko', labelEn: 'Switzerland' },
+  { code: 'HR', labelSk: 'Chorvátsko', labelEn: 'Croatia' },
+  { code: 'SI', labelSk: 'Slovinsko', labelEn: 'Slovenia' },
+  { code: 'UA', labelSk: 'Ukrajina', labelEn: 'Ukraine' },
+];
+
 export type RoutineCondition =
   | { type: 'TIME_WINDOW'; start: string; end: string }
   | { type: 'DAYS_OF_WEEK'; days: number[] }
-  | { type: 'LOCATION_GEOFENCE'; zoneName: string; zoneId?: string; radiusMeters?: number }
-  | { type: 'QUEST_OR_REWARD'; label: string; minCoins?: number };
+  | { type: 'CALENDAR_DAY'; publicHolidayRule: HolidayMatchRule; schoolHolidayRule: HolidayMatchRule }
+  | { type: 'LOCATION_GEOFENCE'; zoneName: string; zoneId?: string; radiusMeters?: number; triggerOnEnter?: boolean }
+  | { type: 'QUEST_OR_REWARD'; label: string; minCompletedQuests?: number; minCoins?: number };
 
 export type RoutineAction =
   | { type: 'BLOCK_CATEGORIES'; categories: AppCategory[] }
   | { type: 'ALLOW_ONLY_CATEGORIES'; categories: AppCategory[] }
   | { type: 'OVERRIDE_APP_LIMIT'; category: AppCategory; dailyLimitMinutes: number }
+  | { type: 'OVERRIDE_CATEGORY_LIMIT'; category: AppCategory; dailyLimitMinutes: number }
+  | { type: 'BLOCK_APP_PACKAGES'; packages: string[] }
   | { type: 'ENABLE_SAFE_WEB'; enabled: boolean }
   | { type: 'BLOCK_WEB_DOMAINS'; domains: string[] }
-  | { type: 'GRANT_REWARD'; minutes: number };
+  | { type: 'GRANT_REWARD'; minutes: number; coins?: number };
 
 export interface Routine {
   routineId: string;
@@ -177,7 +211,8 @@ export function buildRoutineTemplates(): Routine[] {
       conditions: [
         { type: 'TIME_WINDOW', start: '08:00', end: '14:00' },
         { type: 'DAYS_OF_WEEK', days: [1, 2, 3, 4, 5] },
-        { type: 'LOCATION_GEOFENCE', zoneName: 'Škola', radiusMeters: 180 },
+        { type: 'CALENDAR_DAY', publicHolidayRule: 'SKIP_ON', schoolHolidayRule: 'SKIP_ON' },
+        { type: 'LOCATION_GEOFENCE', zoneName: 'Škola', radiusMeters: 180, triggerOnEnter: true },
       ],
       actions: [
         { type: 'BLOCK_CATEGORIES', categories: ['VIDEO_GAMES', 'SOCIAL', 'VIDEO_MEDIA'] },
@@ -190,9 +225,12 @@ export function buildRoutineTemplates(): Routine[] {
       icon: '🌙',
       enabled: false,
       priority: 100,
-      conditions: [{ type: 'TIME_WINDOW', start: '21:00', end: '07:00' }],
+      conditions: [
+        { type: 'TIME_WINDOW', start: '21:00', end: '07:00' },
+        { type: 'DAYS_OF_WEEK', days: [1, 2, 3, 4, 5, 6, 7] },
+      ],
       actions: [
-        { type: 'ALLOW_ONLY_CATEGORIES', categories: ['EDUCATIONAL'] },
+        { type: 'ALLOW_ONLY_CATEGORIES', categories: ['TOOLS_CREATIVITY'] },
         { type: 'ENABLE_SAFE_WEB', enabled: true },
       ],
     },
@@ -204,14 +242,68 @@ export function buildRoutineTemplates(): Routine[] {
       priority: 80,
       conditions: [
         { type: 'TIME_WINDOW', start: '15:00', end: '17:00' },
-        { type: 'QUEST_OR_REWARD', label: 'Splnená 1 úloha' },
+        { type: 'DAYS_OF_WEEK', days: [1, 2, 3, 4, 5] },
+        { type: 'CALENDAR_DAY', publicHolidayRule: 'SKIP_ON', schoolHolidayRule: 'SKIP_ON' },
+        { type: 'QUEST_OR_REWARD', label: 'Splnená 1 úloha', minCompletedQuests: 1, minCoins: 0 },
       ],
       actions: [
-        { type: 'BLOCK_CATEGORIES', categories: ['VIDEO_GAMES'] },
-        { type: 'GRANT_REWARD', minutes: 20 },
+        { type: 'BLOCK_CATEGORIES', categories: ['VIDEO_GAMES', 'SOCIAL'] },
+        { type: 'GRANT_REWARD', minutes: 20, coins: 0 },
+      ],
+    },
+    {
+      routineId: 'tpl-holidays',
+      name: 'Prázdniny / School Break',
+      icon: '🏖️',
+      enabled: false,
+      priority: 70,
+      conditions: [
+        { type: 'DAYS_OF_WEEK', days: [1, 2, 3, 4, 5, 6, 7] },
+        { type: 'CALENDAR_DAY', publicHolidayRule: 'IGNORE', schoolHolidayRule: 'ONLY_ON' },
+      ],
+      actions: [
+        { type: 'OVERRIDE_CATEGORY_LIMIT', category: 'VIDEO_GAMES', dailyLimitMinutes: 90 },
+        { type: 'GRANT_REWARD', minutes: 30, coins: 0 },
+      ],
+    },
+    {
+      routineId: 'tpl-weekend',
+      name: 'Víkend / Weekend',
+      icon: '☀️',
+      enabled: false,
+      priority: 60,
+      conditions: [{ type: 'DAYS_OF_WEEK', days: [6, 7] }],
+      actions: [
+        { type: 'OVERRIDE_CATEGORY_LIMIT', category: 'VIDEO_GAMES', dailyLimitMinutes: 90 },
+        { type: 'GRANT_REWARD', minutes: 30, coins: 0 },
       ],
     },
   ];
+}
+
+export function isDateMatchingHolidayKind(
+  isoDate: string,
+  entries: HolidayEntry[],
+  kind: HolidayKind,
+): boolean {
+  const date = isoDate.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  return entries.some((entry) => {
+    const kindMatch =
+      entry.kind === kind || (kind === 'SCHOOL_HOLIDAY' && entry.kind === 'FAMILY_VACATION');
+    return kindMatch && date >= entry.startDate.slice(0, 10) && date <= entry.endDate.slice(0, 10);
+  });
+}
+
+export function upsertRoutine(list: Routine[], routine: Routine): Routine[] {
+  const idx = list.findIndex((r) => r.routineId === routine.routineId);
+  const stamped: Routine = { ...routine, updatedAt: new Date().toISOString() };
+  if (idx >= 0) {
+    const next = [...list];
+    next[idx] = { ...stamped, createdAt: list[idx].createdAt ?? stamped.updatedAt };
+    return next;
+  }
+  return [...list, { ...stamped, createdAt: stamped.createdAt ?? stamped.updatedAt }];
 }
 
 export const WEB_FILTER_PRESETS: Array<{ id: string; labelSk: string; labelEn: string }> = [
@@ -259,6 +351,8 @@ export interface GuardState {
   categoryLimits?: CategoryLimit[];
   webFilter?: WebFilterPolicy;
   routines?: Routine[];
+  countryCode?: string;
+  holidays?: HolidayEntry[];
   domainTestInput: string;
   domainTestResult: DomainMatchResult | null;
   zones: GeofenceZone[];

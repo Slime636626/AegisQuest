@@ -113,6 +113,10 @@ data class GeofenceZone(
 sealed interface RoutineCondition {
     data class TimeWindow(val startTime: String, val endTime: String) : RoutineCondition
     data class DaysOfWeek(val days: Set<Int>) : RoutineCondition // 1=Mon .. 7=Sun
+    data class CalendarDayRule(
+        val publicHolidayRule: HolidayMatchRule = HolidayMatchRule.IGNORE,
+        val schoolHolidayRule: HolidayMatchRule = HolidayMatchRule.IGNORE,
+    ) : RoutineCondition
     data class LocationGeofence(val zoneId: String, val zoneName: String, val triggerOnEnter: Boolean = true) : RoutineCondition
     data class QuestOrReward(val requireCompletedQuestCount: Int = 0, val minCoins: Int = 0) : RoutineCondition
 }
@@ -121,9 +125,12 @@ sealed interface RoutineAction {
     data class BlockCategories(val categories: Set<AppCategory>) : RoutineAction
     data class AllowOnlyCategories(val categories: Set<AppCategory>) : RoutineAction
     data class OverrideCategoryLimit(val category: AppCategory, val limitMinutes: Int) : RoutineAction
+    data class BlockPackages(val packages: Set<String>) : RoutineAction
     data object EnableSafeWeb : RoutineAction
+    data class BlockWebServices(val services: Set<String>) : RoutineAction
     data class BlockWebDomains(val domains: Set<String>) : RoutineAction
     data class GrantBonusMinutes(val minutes: Int) : RoutineAction
+    data class GrantBonusCoins(val coins: Int) : RoutineAction
 }
 
 data class Routine(
@@ -165,6 +172,8 @@ data class FamilyState(
     val schedules: List<ScheduleRule> = emptyList(),
     val geofences: List<GeofenceZone> = emptyList(),
     val alerts: List<FamilyAlert> = emptyList(),
+    val countryCode: String = "SK",
+    val holidays: List<HolidayEntry> = emptyList(),
     val preferredLang: String = "sk",
 ) {
     val selectedChild: ChildProfile?

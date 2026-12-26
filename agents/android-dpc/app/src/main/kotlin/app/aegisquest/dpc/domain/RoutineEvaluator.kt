@@ -3,6 +3,8 @@ package app.aegisquest.dpc.domain
 import app.aegisquest.dpc.location.GeofenceEvaluator
 import app.aegisquest.dpc.vpn.BrowserFilterMode
 import app.aegisquest.dpc.vpn.DomainFilterPolicy
+import java.util.Calendar
+import java.util.Locale
 
 enum class RemainingTimeTier {
     HEALTHY_GREEN,   // >50% or unlimited
@@ -10,9 +12,6 @@ enum class RemainingTimeTier {
     CRITICAL_RED,    // <20% or blocked
 }
 
-/**
- * Dynamic color-coded remaining-time helper for Child app cards & detail sheet.
- */
 fun computeRemainingTimeTier(rule: AppRule): RemainingTimeTier {
     if (rule.blocked) return RemainingTimeTier.CRITICAL_RED
     if (rule.unlimited) return RemainingTimeTier.HEALTHY_GREEN
@@ -32,13 +31,25 @@ data class EffectivePolicyResult(
     val perAppUsedMinutes: Map<String, Int>,
     val webPolicy: DomainFilterPolicy,
     val bonusMinutesGranted: Int,
+    val bonusCoinsGranted: Int = 0,
 )
 
 /**
- * Pure Kotlin Unified Routines Engine combining Time, Days, Geofencing, and Quests/Coins
- * into a single effective policy fed into BOTH AccessibilityService and VpnService.
+ * Pure Kotlin Unified Routines Engine combining Time, Exact Days,
+ * International Public & School Holidays, Geofencing, and Quests/Coins.
  */
 object RoutineEvaluator {
+
+    fun todayIsoDate(): String {
+        val cal = Calendar.getInstance()
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+        )
+    }
 
     fun parseMinutesOfDay(hhmm: String): Int? {
         val parts = hhmm.trim().split(":")
@@ -55,7 +66,6 @@ object RoutineEvaluator {
         return if (start <= end) {
             nowMinutes in start..end
         } else {
-            // Overnight wrap (e.g. 21:00 -> 07:00)
             nowMinutes >= start || nowMinutes <= end
         }
     }
@@ -67,6 +77,7 @@ object RoutineEvaluator {
         nowMinute: Int,
         dayOfWeek: Int, // 1=Mon .. 7=Sun
         currentLatLng: Pair<Double, Double>? = null,
+        todayIsoDate: String = todayIsoDate(),
     ): Boolean {
         if (!routine.enabled) return false
         if (routine.conditions.isEmpty()) return true
@@ -83,6 +94,30 @@ object RoutineEvaluator {
 
                 is RoutineCondition.DaysOfWeek ->
                     cond.days.isEmpty() || dayOfWeek in cond.days
+
+                is RoutineCondition.CalendarDayRule -> {
+                    val isPublic = HolidayCalendarService.isDateInHolidayKind(
+                        todayIsoDate,
+                        state.holidays,
+                        HolidayKind.PUBLIC_HOLIDAY,
+                    )
+                    val isSchool = HolidayCalendarService.isDateInHolidayKind(
+                        todayIsoDate,
+                        state.holidays,
+                        HolidayKind.SCHOOL_HOLIDAY,
+                    )
+                    val pubOk = when (cond.publicHolidayRule) {
+                        HolidayMatchRule.IGNORE -> true
+                        HolidayMatchRule.ONLY_ON -> isPublic
+                        HolidayMatchRule.SKIP_ON -> !isPublic
+                    }
+                    val schOk = when (cond.schoolHolidayRule) {
+                        HolidayMatchRule.IGNORE -> true
+                        HolidayMatchRule.ONLY_ON -> isSchool
+                        HolidayMatchRule.SKIP_ON -> !isSchool
+                    }
+                    pubOk && schOk
+                }
 
                 is RoutineCondition.LocationGeofence -> {
                     val latLng = currentLatLng ?: return@all false
@@ -104,40 +139,52 @@ object RoutineEvaluator {
         nowMinute: Int,
         dayOfWeek: Int,
         currentLatLng: Pair<Double, Double>? = null,
+        todayIsoDate: String = todayIsoDate(),
     ): EffectivePolicyResult {
         val activeRoutines = state.routines
-            .filter { isRoutineActive(it, state, nowHour, nowMinute, dayOfWeek, currentLatLng) }
+            .filter { isRoutineActive(it, state, nowHour, nowMinute, dayOfWeek, currentLatLng, todayIsoDate) }
             .sortedBy { it.priority }
 
         val blockedCategories = HashSet<AppCategory>()
         var allowOnlyCategories: Set<AppCategory>? = null
         val categoryOverrides = HashMap<AppCategory, Int>()
+        val extraBlockedPackages = HashSet<String>()
         var forceSafeWeb = state.webFilter.enabled
+        val extraBlockedServices = HashSet<String>()
         val extraBlockedDomains = HashSet<String>()
         var bonusMinutes = 0
+        var bonusCoins = 0
 
         for (routine in activeRoutines) {
             for (action in routine.actions) {
                 when (action) {
                     is RoutineAction.BlockCategories -> blockedCategories.addAll(action.categories)
                     is RoutineAction.AllowOnlyCategories -> {
-                        allowOnlyCategories = if (allowOnlyCategories == null) {
-                            action.categories
-                        } else {
-                            allowOnlyCategories!!.intersect(action.categories)
-                        }
+                        val existing = allowOnlyCategories
+                        allowOnlyCategories = existing?.intersect(action.categories) ?: action.categories
                     }
                     is RoutineAction.OverrideCategoryLimit -> {
                         categoryOverrides[action.category] = action.limitMinutes
                     }
+                    is RoutineAction.BlockPackages -> {
+                        extraBlockedPackages.addAll(action.packages.map { it.trim().lowercase() })
+                    }
                     RoutineAction.EnableSafeWeb -> forceSafeWeb = true
-                    is RoutineAction.BlockWebDomains -> extraBlockedDomains.addAll(action.domains)
+                    is RoutineAction.BlockWebServices -> {
+                        forceSafeWeb = true
+                        extraBlockedServices.addAll(action.services.map { it.trim().lowercase() })
+                    }
+                    is RoutineAction.BlockWebDomains -> {
+                        forceSafeWeb = true
+                        extraBlockedDomains.addAll(action.domains.map { it.trim().lowercase() })
+                    }
                     is RoutineAction.GrantBonusMinutes -> bonusMinutes += action.minutes
+                    is RoutineAction.GrantBonusCoins -> bonusCoins += action.coins
                 }
             }
         }
 
-        val blockedPackages = HashSet<String>()
+        val blockedPackages = HashSet<String>(extraBlockedPackages)
         val perAppLimits = HashMap<String, Int>()
         val perAppUsed = HashMap<String, Int>()
 
@@ -156,23 +203,20 @@ object RoutineEvaluator {
                 perAppLimits[pkg] = effectiveCap
             }
 
-            val blockedByAllowOnly = allowOnlyCategories != null && rule.appCategory !in allowOnlyCategories!!
+            val currentAllowOnly = allowOnlyCategories
+            val blockedByAllowOnly = currentAllowOnly != null && rule.appCategory !in currentAllowOnly
             val blockedByCategory = rule.appCategory in blockedCategories
             val blockedByCap = effectiveCap == 0 || (effectiveCap > 0 && rule.usedMinutesToday >= effectiveCap)
 
-            if (rule.blocked || blockedByAllowOnly || blockedByCategory || blockedByCap) {
+            if (rule.blocked || blockedByAllowOnly || blockedByCategory || blockedByCap || pkg in extraBlockedPackages) {
                 blockedPackages.add(pkg)
             }
         }
 
         val webPolicy = DomainFilterPolicy(
             browserMode = if (forceSafeWeb) BrowserFilterMode.BLOCKLIST_PLUS_SERVICES else BrowserFilterMode.ALLOW_ALL,
-            blockedServices = if (forceSafeWeb) state.webFilter.blockedServices else emptySet(),
-            blockedDomains = if (forceSafeWeb) {
-                state.webFilter.blockedDomains + extraBlockedDomains
-            } else {
-                emptySet()
-            },
+            blockedServices = if (forceSafeWeb) state.webFilter.blockedServices + extraBlockedServices else emptySet(),
+            blockedDomains = if (forceSafeWeb) state.webFilter.blockedDomains + extraBlockedDomains else emptySet(),
             allowlistDomains = state.webFilter.allowlistDomains,
             blockDoh = forceSafeWeb && state.webFilter.blockDohAndQuic,
             blockQuic = forceSafeWeb && state.webFilter.blockDohAndQuic,
@@ -185,6 +229,7 @@ object RoutineEvaluator {
             perAppUsedMinutes = perAppUsed,
             webPolicy = webPolicy,
             bonusMinutesGranted = bonusMinutes,
+            bonusCoinsGranted = bonusCoins,
         )
     }
 }
@@ -200,6 +245,10 @@ object RoutineTemplates {
             conditions = listOf(
                 RoutineCondition.TimeWindow("08:00", "14:00"),
                 RoutineCondition.DaysOfWeek(setOf(1, 2, 3, 4, 5)),
+                RoutineCondition.CalendarDayRule(
+                    publicHolidayRule = HolidayMatchRule.SKIP_ON,
+                    schoolHolidayRule = HolidayMatchRule.SKIP_ON,
+                ),
             ),
             actions = listOf(
                 RoutineAction.AllowOnlyCategories(setOf(AppCategory.EDUCATIONAL, AppCategory.TOOLS_CREATIVITY)),
@@ -230,9 +279,31 @@ object RoutineTemplates {
             conditions = listOf(
                 RoutineCondition.TimeWindow("15:00", "17:00"),
                 RoutineCondition.DaysOfWeek(setOf(1, 2, 3, 4, 5)),
+                RoutineCondition.CalendarDayRule(
+                    publicHolidayRule = HolidayMatchRule.SKIP_ON,
+                    schoolHolidayRule = HolidayMatchRule.SKIP_ON,
+                ),
             ),
             actions = listOf(
                 RoutineAction.BlockCategories(setOf(AppCategory.VIDEO_GAMES, AppCategory.SOCIAL)),
+            ),
+        ),
+        Routine(
+            id = "tpl-holidays",
+            name = "Prázdniny",
+            icon = "beach",
+            enabled = false,
+            priority = 35,
+            conditions = listOf(
+                RoutineCondition.DaysOfWeek(setOf(1, 2, 3, 4, 5, 6, 7)),
+                RoutineCondition.CalendarDayRule(
+                    publicHolidayRule = HolidayMatchRule.IGNORE,
+                    schoolHolidayRule = HolidayMatchRule.ONLY_ON,
+                ),
+            ),
+            actions = listOf(
+                RoutineAction.OverrideCategoryLimit(AppCategory.VIDEO_GAMES, 90),
+                RoutineAction.GrantBonusMinutes(30),
             ),
         ),
         Routine(
