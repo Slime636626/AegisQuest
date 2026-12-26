@@ -4,5 +4,6 @@ export * from './adapters/firebase/index.js';
 export * from './db/schema.js';
 export * from './db/store.js';
 export * from './db/pg-store.js';
+export * from './lib/routines-and-categories.js';
 export * from './jobs/retention-purge.js';
 export * from './server.js';

@@ -20,13 +20,26 @@ import { loadFirebaseRuntimeConfig } from './adapters/firebase/index.js';
 import {
   AegisStore,
   LocalFileStore,
+  type AppCategory,
   type AppLimitRuleRecord,
   type BrowserMode,
+  type CategoryLimitRecord,
   type DeviceRecord,
   type EnrollTokenRecord,
   type InstalledAppRecord,
+  type RoutineAction,
+  type RoutineCondition,
+  type RoutineRecord,
   type TimePoolRecord,
+  type WebFilterPolicyRecord,
 } from './db/store.js';
+import {
+  buildDefaultCategoryLimits,
+  buildDefaultWebFilterPolicy,
+  categorizeApp,
+  CATEGORY_LABELS_SK,
+  evaluateRoutines,
+} from './lib/routines-and-categories.js';
 import type { BindingMode } from './db/schema.js';
 import type { PgStore } from './db/pg-store.js';
 
@@ -167,10 +180,20 @@ function normalizeInstalledApps(rawApps: unknown, nowIso: string): InstalledAppR
       typeof rec.lastDetectedAt === 'string' && rec.lastDetectedAt.trim()
         ? rec.lastDetectedAt.trim()
         : nowIso;
+    const categorized = categorizeApp(packageName, label, category);
+    const appCategory =
+      typeof rec.appCategory === 'string' && rec.appCategory in CATEGORY_LABELS_SK
+        ? (rec.appCategory as AppCategory)
+        : categorized.category;
+    const tags = Array.isArray(rec.tags)
+      ? rec.tags.map((t) => String(t).trim()).filter(Boolean)
+      : categorized.tags;
     byPkg.set(packageName, {
       packageName,
       label,
       category,
+      appCategory,
+      tags,
       isSystemApp,
       usedMinutesToday,
       lastDetectedAt,
@@ -323,7 +346,44 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     if (!family) return null;
     const rules = store.getOrCreateFamilyRules(device.familyId);
     const appLimits = rules.appLimits ?? [];
-    const blockedPackages = computeBlockedPackages(appLimits);
+    const categoryLimits =
+      Array.isArray(rules.categoryLimits) && rules.categoryLimits.length > 0
+        ? rules.categoryLimits
+        : buildDefaultCategoryLimits();
+    const webFilter: WebFilterPolicyRecord = rules.webFilter ?? {
+      ...buildDefaultWebFilterPolicy(),
+      blockedServices: [...rules.blockedServices],
+      allowlistDomains: [...rules.allowlist],
+      browserMode: rules.browserMode,
+    };
+    const routines = [...store.routines.values()].filter((r) => r.familyId === device.familyId);
+    const child = store.children.get(device.childId);
+    const latestPing = store.locationPings
+      .filter((p) => p.familyId === device.familyId && p.childId === device.childId)
+      .at(-1);
+    const geofenceZones = [...store.geofenceZones.values()].filter(
+      (z) => z.familyId === device.familyId,
+    );
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const completedQuestsToday = [...store.submissions.values()].filter(
+      (s) =>
+        s.familyId === device.familyId &&
+        s.childId === device.childId &&
+        s.status === 'APPROVED' &&
+        (s.reviewedAt ?? s.submittedAt).slice(0, 10) === todayPrefix,
+    ).length;
+    const evalResult = evaluateRoutines(routines, {
+      now: new Date(),
+      location: latestPing ? { lat: latestPing.lat, lng: latestPing.lng } : null,
+      geofenceZones,
+      completedQuestsToday,
+      coinsBalance: child?.coins ?? 0,
+      baseAppLimits: appLimits,
+      baseCategoryLimits: categoryLimits,
+      installedApps: device.installedApps ?? [],
+      baseWebFilter: webFilter,
+    });
+    const blockedPackages = [...new Set([...computeBlockedPackages(appLimits), ...evalResult.blockedPackages])];
     const timePools = store.listTimePoolsForChild(device.familyId, device.childId);
     const sharedPool = timePools.find((p) => p.category === 'SHARED');
     const remainingSharedMinutes = sharedPool ? remainingMinutesForPool(sharedPool) : 120;
@@ -342,8 +402,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         allowlist: rules.allowlist,
         allowedApps: rules.allowedApps,
         lockedApps: rules.lockedApps,
-        appLimits,
+        appLimits: evalResult.effectiveAppLimits,
+        categoryLimits,
         blockedPackages,
+        webFilter,
+        routines,
+        activeRoutineIds: evalResult.activeRoutineIds,
       },
       remainingSharedMinutes,
       locked: remainingSharedMinutes <= 0,
@@ -948,6 +1012,17 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         .filter((t) => t.familyId === principal.familyId)
         .slice(-50);
       const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const routines = [...store.routines.values()].filter((r) => r.familyId === principal.familyId);
+      const categoryLimits =
+        Array.isArray(rules.categoryLimits) && rules.categoryLimits.length > 0
+          ? rules.categoryLimits
+          : buildDefaultCategoryLimits();
+      const webFilter: WebFilterPolicyRecord = rules.webFilter ?? {
+        ...buildDefaultWebFilterPolicy(),
+        blockedServices: [...rules.blockedServices],
+        allowlistDomains: [...rules.allowlist],
+        browserMode: rules.browserMode,
+      };
 
       return {
         statusCode: 200,
@@ -969,6 +1044,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           exceptionRequests,
           pendingExceptions: exceptionRequests.filter((e) => e.status === 'PENDING'),
           rules,
+          categoryLimits,
+          webFilter,
+          routines,
           geofenceZones,
           locationPings,
           tamperEvents,
@@ -1209,6 +1287,173 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           appLimits: rules.appLimits ?? [],
         },
       };
+    }
+
+    // Category limits (with optional default preset)
+    if (method === 'POST' && pathname === '/api/rules/categories') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const nowIso = new Date().toISOString();
+
+      if (body.applyPreset === true) {
+        rules.categoryLimits = buildDefaultCategoryLimits(nowIso);
+      } else if (Array.isArray(body.categoryLimits)) {
+        const current = new Map<AppCategory, CategoryLimitRecord>(
+          (rules.categoryLimits ?? buildDefaultCategoryLimits(nowIso)).map((c) => [c.category, c]),
+        );
+        for (const raw of body.categoryLimits) {
+          const rec = asRecord(raw);
+          const category = String(rec.category ?? '').trim().toUpperCase() as AppCategory;
+          if (!(category in CATEGORY_LABELS_SK)) continue;
+          const limitNum = Number(rec.dailyLimitMinutes ?? -1);
+          const dailyLimitMinutes = Number.isFinite(limitNum) ? Math.max(-1, Math.round(limitNum)) : -1;
+          const blocked = Boolean(rec.blocked) || dailyLimitMinutes === 0;
+          current.set(category, {
+            category,
+            labelSk:
+              typeof rec.labelSk === 'string' && rec.labelSk.trim()
+                ? rec.labelSk.trim()
+                : CATEGORY_LABELS_SK[category],
+            dailyLimitMinutes,
+            blocked,
+            updatedAt: nowIso,
+          });
+        }
+        rules.categoryLimits = [...current.values()];
+      } else {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_CATEGORY_LIMITS' } };
+      }
+
+      rules.updatedAt = nowIso;
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'CATEGORY_RULES_UPDATED',
+        categoryLimits: rules.categoryLimits,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, categoryLimits: rules.categoryLimits, rules },
+      };
+    }
+
+    // Web filter policy (keeps rules.blockedServices, rules.allowlist, rules.browserMode in sync)
+    if (method === 'POST' && pathname === '/api/rules/web') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const nowIso = new Date().toISOString();
+      const current: WebFilterPolicyRecord = rules.webFilter ?? {
+        ...buildDefaultWebFilterPolicy(),
+        blockedServices: [...rules.blockedServices],
+        allowlistDomains: [...rules.allowlist],
+        browserMode: rules.browserMode,
+      };
+
+      const next: WebFilterPolicyRecord = {
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : current.enabled,
+        safeSearch: typeof body.safeSearch === 'boolean' ? body.safeSearch : current.safeSearch,
+        blockedServices: Array.isArray(body.blockedServices)
+          ? body.blockedServices.map((s) => String(s).trim().toLowerCase()).filter(Boolean)
+          : current.blockedServices,
+        blockedDomains: Array.isArray(body.blockedDomains)
+          ? body.blockedDomains.map((d) => String(d).trim().toLowerCase()).filter(Boolean)
+          : current.blockedDomains,
+        allowlistDomains: Array.isArray(body.allowlistDomains)
+          ? body.allowlistDomains.map((d) => String(d).trim().toLowerCase()).filter(Boolean)
+          : current.allowlistDomains,
+        browserMode:
+          body.browserMode === 'BLOCKLIST_PLUS_SERVICES' || body.browserMode === 'ALLOWLIST_ONLY'
+            ? (body.browserMode as BrowserMode)
+            : current.browserMode,
+      };
+
+      rules.webFilter = next;
+      rules.blockedServices = [...next.blockedServices];
+      rules.allowlist = [...next.allowlistDomains];
+      rules.browserMode = next.browserMode;
+      rules.updatedAt = nowIso;
+
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'WEB_FILTER_UPDATED',
+        webFilter: next,
+      });
+      return { statusCode: 200, headers: cors, body: { ok: true, webFilter: next, rules } };
+    }
+
+    // Routines: list
+    if (method === 'GET' && pathname === '/api/routines') {
+      const routines = [...store.routines.values()]
+        .filter((r) => r.familyId === principal.familyId)
+        .sort((a, b) => b.priority - a.priority);
+      return { statusCode: 200, headers: cors, body: { routines } };
+    }
+
+    // Routines: create or update
+    if (method === 'POST' && pathname === '/api/routines') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const name = String(body.name ?? '').trim();
+      if (!name) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_ROUTINE' } };
+      }
+      const nowIso = new Date().toISOString();
+      const incomingId =
+        typeof body.routineId === 'string' && body.routineId.trim()
+          ? body.routineId.trim()
+          : crypto.randomUUID();
+      const existing = store.routines.get(incomingId);
+      if (existing && existing.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'ROUTINE_NOT_FOUND' } };
+      }
+      const priorityRaw = Number(body.priority ?? existing?.priority ?? 10);
+      const routine: RoutineRecord = {
+        routineId: incomingId,
+        familyId: principal.familyId,
+        name,
+        icon: typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim() : existing?.icon ?? '⏰',
+        enabled: typeof body.enabled === 'boolean' ? body.enabled : existing?.enabled ?? true,
+        priority: Number.isFinite(priorityRaw) ? Math.round(priorityRaw) : 10,
+        conditions: Array.isArray(body.conditions)
+          ? (body.conditions as RoutineCondition[])
+          : existing?.conditions ?? [],
+        actions: Array.isArray(body.actions)
+          ? (body.actions as RoutineAction[])
+          : existing?.actions ?? [],
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+      };
+      store.routines.set(routine.routineId, routine);
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'ROUTINE_SAVED',
+        routine,
+      });
+      return { statusCode: existing ? 200 : 201, headers: cors, body: { ok: true, routine } };
+    }
+
+    // Routines: delete
+    const routineParams = matchPath('/api/routines/:id', pathname);
+    if (method === 'DELETE' && routineParams) {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const existing = store.routines.get(routineParams.id);
+      if (!existing || existing.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'ROUTINE_NOT_FOUND' } };
+      }
+      store.routines.delete(routineParams.id);
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'ROUTINE_DELETED',
+        routineId: routineParams.id,
+      });
+      return { statusCode: 200, headers: cors, body: { ok: true, routineId: routineParams.id } };
     }
 
     // Co-parent invite/creation

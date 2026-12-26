@@ -2,8 +2,10 @@ package app.aegisquest.dpc.data
 
 import android.content.Context
 import app.aegisquest.dpc.domain.AlertSeverity
+import app.aegisquest.dpc.domain.AppCategory
 import app.aegisquest.dpc.domain.AppMode
 import app.aegisquest.dpc.domain.AppRule
+import app.aegisquest.dpc.domain.CategoryLimit
 import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
@@ -11,7 +13,11 @@ import app.aegisquest.dpc.domain.GeofenceZone
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.RewardItem
+import app.aegisquest.dpc.domain.Routine
+import app.aegisquest.dpc.domain.RoutineAction
+import app.aegisquest.dpc.domain.RoutineCondition
 import app.aegisquest.dpc.domain.ScheduleRule
+import app.aegisquest.dpc.domain.WebFilterPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -120,7 +126,35 @@ class AegisLocalStore(context: Context) {
                             put("usedMinutesToday", a.usedMinutesToday)
                             put("isSystemApp", a.isSystemApp)
                             put("isInstalled", a.isInstalled)
+                            put("appCategory", a.appCategory.name)
+                            put("tags", JSONArray(a.tags))
+                            put("unlimited", a.unlimited)
                         })
+                    }
+                })
+
+                put("categoryLimits", JSONArray().apply {
+                    state.categoryLimits.forEach { cl ->
+                        put(JSONObject().apply {
+                            put("category", cl.category.name)
+                            put("dailyLimitMinutes", cl.dailyLimitMinutes)
+                            put("blocked", cl.blocked)
+                        })
+                    }
+                })
+
+                put("webFilter", JSONObject().apply {
+                    put("enabled", state.webFilter.enabled)
+                    put("safeSearch", state.webFilter.safeSearch)
+                    put("blockDohAndQuic", state.webFilter.blockDohAndQuic)
+                    put("blockedServices", JSONArray(state.webFilter.blockedServices.toList()))
+                    put("blockedDomains", JSONArray(state.webFilter.blockedDomains.toList()))
+                    put("allowlistDomains", JSONArray(state.webFilter.allowlistDomains.toList()))
+                })
+
+                put("routines", JSONArray().apply {
+                    state.routines.forEach { r ->
+                        put(encodeRoutine(r))
                     }
                 })
 
@@ -235,18 +269,58 @@ class AegisLocalStore(context: Context) {
             root.optJSONArray("appRules")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
+                    val appCat = runCatching {
+                        AppCategory.valueOf(o.optString("appCategory", AppCategory.OTHER.name))
+                    }.getOrDefault(AppCategory.OTHER)
                     appRules.add(
                         AppRule(
                             packageName = o.optString("packageName"),
                             label = o.optString("label"),
-                            category = o.optString("category", "App"),
+                            category = o.optString("category", appCat.labelSk),
                             blocked = o.optBoolean("blocked", false),
                             dailyCapMinutes = o.optInt("dailyCapMinutes", 60),
                             usedMinutesToday = o.optInt("usedMinutesToday", 0),
                             isSystemApp = o.optBoolean("isSystemApp", false),
                             isInstalled = o.optBoolean("isInstalled", true),
+                            appCategory = appCat,
+                            tags = readStringList(o.optJSONArray("tags")),
+                            unlimited = o.optBoolean("unlimited", false),
                         ),
                     )
+                }
+            }
+
+            val categoryLimits = mutableListOf<CategoryLimit>()
+            root.optJSONArray("categoryLimits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val cat = runCatching { AppCategory.valueOf(o.optString("category")) }.getOrNull() ?: continue
+                    categoryLimits.add(
+                        CategoryLimit(
+                            category = cat,
+                            dailyLimitMinutes = o.optInt("dailyLimitMinutes", cat.defaultDailyMinutes),
+                            blocked = o.optBoolean("blocked", false),
+                        ),
+                    )
+                }
+            }
+
+            val webFilter = root.optJSONObject("webFilter")?.let { wf ->
+                WebFilterPolicy(
+                    enabled = wf.optBoolean("enabled", false),
+                    safeSearch = wf.optBoolean("safeSearch", true),
+                    blockDohAndQuic = wf.optBoolean("blockDohAndQuic", true),
+                    blockedServices = readStringList(wf.optJSONArray("blockedServices")).toSet(),
+                    blockedDomains = readStringList(wf.optJSONArray("blockedDomains")).toSet(),
+                    allowlistDomains = readStringList(wf.optJSONArray("allowlistDomains")).toSet(),
+                )
+            } ?: WebFilterPolicy()
+
+            val routines = mutableListOf<Routine>()
+            root.optJSONArray("routines")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    decodeRoutine(o)?.let { routines.add(it) }
                 }
             }
 
@@ -313,11 +387,166 @@ class AegisLocalStore(context: Context) {
                 quests = quests,
                 rewards = rewards,
                 appRules = appRules,
+                categoryLimits = categoryLimits,
+                webFilter = webFilter,
+                routines = routines,
                 schedules = schedules,
                 geofences = geofences,
                 alerts = alerts,
                 preferredLang = root.optString("preferredLang", "sk"),
             )
         }.getOrDefault(FamilyState())
+
+        private fun readStringList(arr: JSONArray?): List<String> {
+            if (arr == null) return emptyList()
+            val out = ArrayList<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "").trim()
+                if (s.isNotEmpty()) out.add(s)
+            }
+            return out
+        }
+
+        private fun encodeRoutine(r: Routine): JSONObject = JSONObject().apply {
+            put("id", r.id)
+            put("name", r.name)
+            put("icon", r.icon)
+            put("enabled", r.enabled)
+            put("priority", r.priority)
+            put("conditions", JSONArray().apply {
+                r.conditions.forEach { c ->
+                    when (c) {
+                        is RoutineCondition.TimeWindow -> put(JSONObject().apply {
+                            put("type", "TIME_WINDOW")
+                            put("startTime", c.startTime)
+                            put("endTime", c.endTime)
+                        })
+                        is RoutineCondition.DaysOfWeek -> put(JSONObject().apply {
+                            put("type", "DAYS_OF_WEEK")
+                            put("days", JSONArray(c.days.toList()))
+                        })
+                        is RoutineCondition.LocationGeofence -> put(JSONObject().apply {
+                            put("type", "LOCATION_GEOFENCE")
+                            put("zoneId", c.zoneId)
+                            put("zoneName", c.zoneName)
+                            put("triggerOnEnter", c.triggerOnEnter)
+                        })
+                        is RoutineCondition.QuestOrReward -> put(JSONObject().apply {
+                            put("type", "QUEST_OR_REWARD")
+                            put("requireCompletedQuestCount", c.requireCompletedQuestCount)
+                            put("minCoins", c.minCoins)
+                        })
+                    }
+                }
+            })
+            put("actions", JSONArray().apply {
+                r.actions.forEach { a ->
+                    when (a) {
+                        is RoutineAction.BlockCategories -> put(JSONObject().apply {
+                            put("type", "BLOCK_CATEGORIES")
+                            put("categories", JSONArray(a.categories.map { it.name }))
+                        })
+                        is RoutineAction.AllowOnlyCategories -> put(JSONObject().apply {
+                            put("type", "ALLOW_ONLY_CATEGORIES")
+                            put("categories", JSONArray(a.categories.map { it.name }))
+                        })
+                        is RoutineAction.OverrideCategoryLimit -> put(JSONObject().apply {
+                            put("type", "OVERRIDE_CATEGORY_LIMIT")
+                            put("category", a.category.name)
+                            put("limitMinutes", a.limitMinutes)
+                        })
+                        RoutineAction.EnableSafeWeb -> put(JSONObject().apply {
+                            put("type", "ENABLE_SAFE_WEB")
+                        })
+                        is RoutineAction.BlockWebDomains -> put(JSONObject().apply {
+                            put("type", "BLOCK_WEB_DOMAINS")
+                            put("domains", JSONArray(a.domains.toList()))
+                        })
+                        is RoutineAction.GrantBonusMinutes -> put(JSONObject().apply {
+                            put("type", "GRANT_BONUS_MINUTES")
+                            put("minutes", a.minutes)
+                        })
+                    }
+                }
+            })
+        }
+
+        private fun decodeRoutine(o: JSONObject): Routine? {
+            val id = o.optString("id", "").ifBlank { return null }
+            val name = o.optString("name", "").ifBlank { return null }
+            val conditions = mutableListOf<RoutineCondition>()
+            o.optJSONArray("conditions")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val c = arr.optJSONObject(i) ?: continue
+                    when (c.optString("type")) {
+                        "TIME_WINDOW" -> conditions.add(
+                            RoutineCondition.TimeWindow(c.optString("startTime", "08:00"), c.optString("endTime", "14:00")),
+                        )
+                        "DAYS_OF_WEEK" -> {
+                            val days = mutableSetOf<Int>()
+                            c.optJSONArray("days")?.let { da ->
+                                for (j in 0 until da.length()) days.add(da.optInt(j))
+                            }
+                            conditions.add(RoutineCondition.DaysOfWeek(days))
+                        }
+                        "LOCATION_GEOFENCE" -> conditions.add(
+                            RoutineCondition.LocationGeofence(
+                                zoneId = c.optString("zoneId"),
+                                zoneName = c.optString("zoneName"),
+                                triggerOnEnter = c.optBoolean("triggerOnEnter", true),
+                            ),
+                        )
+                        "QUEST_OR_REWARD" -> conditions.add(
+                            RoutineCondition.QuestOrReward(
+                                requireCompletedQuestCount = c.optInt("requireCompletedQuestCount", 0),
+                                minCoins = c.optInt("minCoins", 0),
+                            ),
+                        )
+                    }
+                }
+            }
+            val actions = mutableListOf<RoutineAction>()
+            o.optJSONArray("actions")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    when (a.optString("type")) {
+                        "BLOCK_CATEGORIES" -> {
+                            val cats = readStringList(a.optJSONArray("categories"))
+                                .mapNotNull { runCatching { AppCategory.valueOf(it) }.getOrNull() }
+                                .toSet()
+                            actions.add(RoutineAction.BlockCategories(cats))
+                        }
+                        "ALLOW_ONLY_CATEGORIES" -> {
+                            val cats = readStringList(a.optJSONArray("categories"))
+                                .mapNotNull { runCatching { AppCategory.valueOf(it) }.getOrNull() }
+                                .toSet()
+                            actions.add(RoutineAction.AllowOnlyCategories(cats))
+                        }
+                        "OVERRIDE_CATEGORY_LIMIT" -> {
+                            val cat = runCatching { AppCategory.valueOf(a.optString("category")) }.getOrNull()
+                            if (cat != null) {
+                                actions.add(RoutineAction.OverrideCategoryLimit(cat, a.optInt("limitMinutes", 60)))
+                            }
+                        }
+                        "ENABLE_SAFE_WEB" -> actions.add(RoutineAction.EnableSafeWeb)
+                        "BLOCK_WEB_DOMAINS" -> actions.add(
+                            RoutineAction.BlockWebDomains(readStringList(a.optJSONArray("domains")).toSet()),
+                        )
+                        "GRANT_BONUS_MINUTES" -> actions.add(
+                            RoutineAction.GrantBonusMinutes(a.optInt("minutes", 15)),
+                        )
+                    }
+                }
+            }
+            return Routine(
+                id = id,
+                name = name,
+                icon = o.optString("icon", "clock"),
+                enabled = o.optBoolean("enabled", true),
+                priority = o.optInt("priority", 10),
+                conditions = conditions,
+                actions = actions,
+            )
+        }
     }
 }

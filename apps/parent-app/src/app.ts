@@ -23,6 +23,13 @@ import {
   type TamperEvent,
   type InstalledAppInfo,
   type AppLimitRule,
+  type CategoryLimit,
+  type Routine,
+  type WebFilterPolicy,
+  WEB_FILTER_PRESETS,
+  buildDefaultCategoryLimits,
+  buildRoutineTemplates,
+  remainingTimeColorTier,
   poolPercent,
   totalOverdraftMinutes,
   formatOverdraftAlert,
@@ -197,6 +204,7 @@ export function mountParentApp(root: HTMLElement): void {
   let breakGlassNonce = '';
   let recentPings: LocationPingView[] = [];
   let questRequiresPhoto = true;
+  let rulesSegment: 'apps' | 'web' = 'apps';
   let geofenceMapHandle: GoogleGeofenceMapHandle | null = null;
 
   const destroyGeofenceMap = (): void => {
@@ -429,6 +437,55 @@ export function mountParentApp(root: HTMLElement): void {
         : (state.appLimits ?? []);
     const nextAppLimits = mergeInstalledAppsWithLimits(nextInstalledApps, rawAppLimits);
 
+    const defaults = buildDefaultCategoryLimits();
+    const nextCategoryLimits: CategoryLimit[] =
+      rulesObj && Array.isArray(rulesObj.categoryLimits) && rulesObj.categoryLimits.length > 0
+        ? asArray(rulesObj.categoryLimits).map((cl) => {
+            const def = defaults.find((d) => d.category === String(cl.category));
+            return {
+              category: String(cl.category ?? 'OTHER') as CategoryLimit['category'],
+              labelSk: String(cl.labelSk ?? def?.labelSk ?? cl.category ?? 'Ostatné'),
+              labelEn: String(def?.labelEn ?? cl.category ?? 'Other'),
+              dailyLimitMinutes: Number(cl.dailyLimitMinutes ?? def?.dailyLimitMinutes ?? 60),
+              blocked: Boolean(cl.blocked),
+              updatedAt: typeof cl.updatedAt === 'string' ? cl.updatedAt : undefined,
+            };
+          })
+        : (state.categoryLimits && state.categoryLimits.length > 0 ? state.categoryLimits : defaults);
+
+    const wfObj =
+      rulesObj && rulesObj.webFilter && typeof rulesObj.webFilter === 'object'
+        ? (rulesObj.webFilter as Record<string, unknown>)
+        : null;
+    const nextWebFilter: WebFilterPolicy = wfObj
+      ? {
+          enabled: wfObj.enabled !== false,
+          safeSearch: wfObj.safeSearch !== false,
+          blockedServices: Array.isArray(wfObj.blockedServices)
+            ? wfObj.blockedServices.map(String)
+            : nextNetworkPolicy.blockedServices,
+          blockedDomains: Array.isArray(wfObj.blockedDomains)
+            ? wfObj.blockedDomains.map(String)
+            : nextNetworkPolicy.blockedDomains,
+          allowlistDomains: Array.isArray(wfObj.allowlistDomains)
+            ? wfObj.allowlistDomains.map(String)
+            : nextNetworkPolicy.allowlistDomains,
+          browserMode:
+            wfObj.browserMode === 'ALLOWLIST_ONLY' ? 'ALLOWLIST_ONLY' : 'BLOCKLIST_PLUS_SERVICES',
+        }
+      : {
+          enabled: state.webFilter?.enabled ?? true,
+          safeSearch: state.webFilter?.safeSearch ?? true,
+          blockedServices: nextNetworkPolicy.blockedServices,
+          blockedDomains: nextNetworkPolicy.blockedDomains,
+          allowlistDomains: nextNetworkPolicy.allowlistDomains,
+          browserMode: nextNetworkPolicy.browserMode,
+        };
+
+    const nextRoutines: Routine[] = Array.isArray(data.routines)
+      ? (data.routines as Routine[])
+      : (state.routines ?? []);
+
     const firstDevice = nextChildren.flatMap((c) => c.devices)[0];
     state = {
       ...state,
@@ -439,6 +496,9 @@ export function mountParentApp(root: HTMLElement): void {
       networkPolicy: nextNetworkPolicy,
       installedApps: nextInstalledApps,
       appLimits: nextAppLimits,
+      categoryLimits: nextCategoryLimits,
+      webFilter: nextWebFilter,
+      routines: nextRoutines,
       zones: nextZones,
       selectedDeviceForBreakGlass:
         nextChildren.flatMap((c) => c.devices).some((d) => d.id === state.selectedDeviceForBreakGlass)
@@ -535,6 +595,9 @@ export function mountParentApp(root: HTMLElement): void {
       0,
     );
 
+    const activeRoutinesCount = (state.routines ?? []).filter((r) => r.enabled).length;
+    const webEnabled = state.webFilter?.enabled !== false;
+
     return `
       ${
         overdraft > 0
@@ -544,6 +607,26 @@ export function mountParentApp(root: HTMLElement): void {
              </div>`
           : ''
       }
+      <section class="card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div class="row-wrap">
+          <div class="brand-mark">${icons.shield(20)}</div>
+          <div>
+            <div style="font-size:15px;font-weight:700">${esc(gl(L, 'webShieldLabel'))}</div>
+            <div style="font-size:12px;color:var(--text-muted)">
+              ${webEnabled ? esc(gl(L, 'webShieldOn')) : esc(gl(L, 'webShieldOff'))}
+              · ${activeRoutinesCount} ${esc(gl(L, 'activeRoutinesLabel'))}
+            </div>
+          </div>
+        </div>
+        <button
+          class="toggle ${webEnabled ? 'on' : ''}"
+          data-action="toggle-web-shield"
+          role="switch"
+          aria-checked="${webEnabled}"
+          aria-label="${esc(gl(L, 'webShieldLabel'))}"
+        ></button>
+      </section>
+
       <div class="grid-4">
         <div class="card">
           <span class="kpi-label">${esc(gl(L, 'activeChildren'))}</span>
@@ -567,8 +650,9 @@ export function mountParentApp(root: HTMLElement): void {
         ${state.children
           .map((child) => {
             const sp = poolPercent(child.sharedPool);
-            const spColor =
-              sp >= 100 ? 'var(--danger)' : sp >= 80 ? 'var(--pending)' : 'var(--safe)';
+            const rem = Math.max(0, child.sharedPool.limitMinutes - child.sharedPool.usedMinutes);
+            const spTier = remainingTimeColorTier(rem, child.sharedPool.limitMinutes);
+            const spBarClass = `time-bar-${spTier}`;
             return `
               <section class="card" aria-label="${esc(child.name)}">
                 <div class="row">
@@ -576,7 +660,7 @@ export function mountParentApp(root: HTMLElement): void {
                     <h2 class="card-title">${esc(child.name)} · ${child.age}y</h2>
                     <div style="font-size:12px;color:var(--text-muted)">${icons.mapPin(13)} ${esc(child.zone)}</div>
                   </div>
-                  <span class="status-pill ${sp >= 100 ? 'pill-danger' : 'pill-safe'} tabular">
+                  <span class="status-pill ${spTier === 'red' ? 'pill-danger' : spTier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular">
                     ${child.sharedPool.usedMinutes} / ${child.sharedPool.limitMinutes} min
                   </span>
                 </div>
@@ -587,7 +671,7 @@ export function mountParentApp(root: HTMLElement): void {
                     <span class="tabular" style="color:var(--text-muted)">${sp}%</span>
                   </div>
                   <div class="progress-track">
-                    <div class="progress-fill" style="width:${sp}%;background:${spColor}"></div>
+                    <div class="progress-fill ${spBarClass}" style="width:${sp}%"></div>
                   </div>
                 </div>
 
@@ -786,168 +870,288 @@ export function mountParentApp(root: HTMLElement): void {
   const renderRules = (): string => {
     const L = state.locale;
     const pol = state.networkPolicy;
-    const blockedSet = new Set(pol.blockedServices);
+    const webFilter = state.webFilter ?? {
+      enabled: true,
+      safeSearch: true,
+      blockedServices: pol.blockedServices,
+      blockedDomains: pol.blockedDomains,
+      allowlistDomains: pol.allowlistDomains,
+      browserMode: pol.browserMode,
+    };
+    const blockedSet = new Set(webFilter.blockedServices);
     const appUsageByPkg = new Map<string, number>();
     for (const app of state.installedApps ?? []) {
       appUsageByPkg.set(app.packageName, app.usedMinutesToday ?? 0);
     }
     const appLimits = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
+    const categoryLimits =
+      state.categoryLimits && state.categoryLimits.length > 0
+        ? state.categoryLimits
+        : buildDefaultCategoryLimits();
 
     return `
-      <section class="card" aria-label="${esc(gl(L, 'installedAppsTitle'))}">
-        <div class="row" style="flex-wrap:wrap">
-          <div>
-            <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'installedAppsTitle'))}</h2>
-            <div style="font-size:12px;color:var(--text-muted)">${esc(gl(L, 'installedAppsSubtitle'))}</div>
-          </div>
-          ${
-            appLimits.length > 0
-              ? `<button class="btn btn-primary" data-action="save-app-limits">${esc(gl(L, 'saveAppLimitsBtn'))}</button>`
-              : ''
-          }
+      <div class="row" style="flex-wrap:wrap">
+        <div class="segmented-control" role="tablist" aria-label="Apps and Web Filter">
+          <button class="seg-btn ${rulesSegment === 'apps' ? 'active' : ''}" data-action="rules-segment" data-segment="apps">
+            ${esc(gl(L, 'segmentApps'))}
+          </button>
+          <button class="seg-btn ${rulesSegment === 'web' ? 'active' : ''}" data-action="rules-segment" data-segment="web">
+            ${esc(gl(L, 'segmentWeb'))}
+          </button>
         </div>
-        ${
-          appLimits.length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noInstalledAppsYet'))}</div>`
-            : `<div style="display:flex;flex-direction:column;gap:8px">
-                 ${appLimits
-                   .map((rule) => {
-                     const usedToday = appUsageByPkg.get(rule.packageName) ?? 0;
-                     const isBlocked = rule.blocked || rule.dailyLimitMinutes <= 0;
-                     return `
-                       <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap;gap:12px">
-                         <div style="min-width:180px;flex:1">
-                           <div style="font-size:13px;font-weight:600">
-                             ${esc(rule.label)}
-                             ${rule.category ? `<span class="status-pill pill-neutral" style="margin-left:6px">${esc(rule.category)}</span>` : ''}
-                           </div>
-                           <div style="font-size:11px;color:var(--text-muted)">
-                             ${esc(rule.packageName)} · <span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
-                           </div>
-                         </div>
-                         <div class="row-wrap">
-                           <input
-                             class="input tabular"
-                             type="number"
-                             min="0"
-                             max="1440"
-                             style="width:88px"
-                             data-app-limit-pkg="${esc(rule.packageName)}"
-                             data-app-limit-label="${esc(rule.label)}"
-                             aria-label="${esc(rule.label)} daily limit"
-                             title="${esc(gl(L, 'appLimitZeroHint'))}"
-                             value="${rule.dailyLimitMinutes}"
-                           />
-                           <button
-                             class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
-                             data-action="toggle-app-block"
-                             data-pkg="${esc(rule.packageName)}"
-                             data-label="${esc(rule.label)}"
-                           >
-                             ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
-                           </button>
-                         </div>
-                       </div>
-                     `;
-                   })
-                   .join('')}
-               </div>`
-        }
-      </section>
-
-      <section class="card">
-        <div class="row" style="flex-wrap:wrap">
-          <h2 class="card-title">${icons.globe(18)} ${esc(gl(L, 'serviceSignatures'))}</h2>
-          <div class="row-wrap">
-            <span style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'browserMode'))}:</span>
-            <button
-              class="btn ${pol.browserMode === 'BLOCKLIST_PLUS_SERVICES' ? 'btn-primary' : ''}"
-              data-action="set-browser-mode"
-              data-mode="BLOCKLIST_PLUS_SERVICES"
-            >${esc(gl(L, 'modeBlocklist'))}</button>
-            <button
-              class="btn ${pol.browserMode === 'ALLOWLIST_ONLY' ? 'btn-primary' : ''}"
-              data-action="set-browser-mode"
-              data-mode="ALLOWLIST_ONLY"
-            >${esc(gl(L, 'modeAllowlist'))}</button>
-          </div>
-        </div>
-
-        <div class="grid-3">
-          ${SERVICE_SIGNATURES.map((sig) => {
-            const isBlocked = blockedSet.has(sig.id);
-            return `
-              <div class="service-tile ${isBlocked ? 'blocked' : ''}">
-                <div>
-                  <div style="font-size:13px;font-weight:600">${esc(sig.name)}</div>
-                  <div style="font-size:11px;color:var(--text-muted)">${esc(sig.category)} · ${sig.domains[0]}</div>
-                </div>
-                <button
-                  class="toggle danger ${isBlocked ? 'on' : ''}"
-                  data-action="toggle-service"
-                  data-id="${esc(sig.id)}"
-                  role="switch"
-                  aria-checked="${isBlocked}"
-                  aria-label="Block ${esc(sig.name)}"
-                ></button>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </section>
-
-      <div class="grid-2">
-        <section class="card">
-          <h3 class="card-title">${esc(gl(L, 'allowlist'))}</h3>
-          <div class="row-wrap">
-            ${pol.allowlistDomains
-              .map(
-                (d) => `<span class="chip">${esc(d)} <button class="chip-remove" data-action="remove-allow" data-domain="${esc(d)}" aria-label="Remove ${esc(d)}">×</button></span>`,
-              )
-              .join('')}
-          </div>
-          <div class="row">
-            <input id="allow-input" class="input" placeholder="e.g. duolingo.com" />
-            <button class="btn btn-safe" data-action="add-allow">${esc(gl(L, 'addDomain'))}</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <h3 class="card-title">${esc(gl(L, 'blocklist'))}</h3>
-          <div class="row-wrap">
-            ${pol.blockedDomains
-              .map(
-                (d) => `<span class="chip">${esc(d)} <button class="chip-remove" data-action="remove-block" data-domain="${esc(d)}" aria-label="Remove ${esc(d)}">×</button></span>`,
-              )
-              .join('')}
-          </div>
-          <div class="row">
-            <input id="block-input" class="input" placeholder="e.g. distract.example" />
-            <button class="btn btn-danger" data-action="add-block">${esc(gl(L, 'addDomain'))}</button>
-          </div>
-        </section>
       </div>
 
-      <section class="card">
-        <h3 class="card-title">${esc(gl(L, 'testDomain'))}</h3>
-        <div class="row">
-          <input id="domain-test-input" class="input" value="${esc(state.domainTestInput)}" placeholder="www.tiktok.com" />
-          <button class="btn btn-primary" data-action="test-domain">${esc(gl(L, 'testBtn'))}</button>
-        </div>
-        ${
-          state.domainTestResult
-            ? `<div class="status-pill ${state.domainTestResult.blocked ? 'pill-danger' : 'pill-safe'}" style="align-self:flex-start">
-                 ${state.domainTestResult.blocked ? `BLOCKED (${esc(state.domainTestResult.reason ?? '')}${state.domainTestResult.matchedService ? `: ${esc(state.domainTestResult.matchedService)}` : ''})` : 'ALLOWED'}
-               </div>`
-            : ''
-        }
-      </section>
+      ${
+        rulesSegment === 'apps'
+          ? `
+            <section class="card" aria-label="${esc(gl(L, 'categoryLimitsTitle'))}">
+              <div class="row" style="flex-wrap:wrap">
+                <h2 class="card-title">${icons.rules(18)} ${esc(gl(L, 'categoryLimitsTitle'))}</h2>
+                <div class="row-wrap">
+                  <button class="btn" data-action="apply-category-presets">${esc(gl(L, 'applyPresetsBtn'))}</button>
+                  <button class="btn btn-primary" data-action="save-categories">${esc(gl(L, 'saveCategoriesBtn'))}</button>
+                </div>
+              </div>
+              <div class="grid-2">
+                ${categoryLimits
+                  .map((cl) => {
+                    const label = L === 'sk' ? cl.labelSk : cl.labelEn;
+                    const sliderVal = cl.dailyLimitMinutes < 0 ? 180 : Math.min(180, cl.dailyLimitMinutes);
+                    const valueText =
+                      cl.blocked || cl.dailyLimitMinutes === 0
+                        ? esc(gl(L, 'appBlockedLabel'))
+                        : cl.dailyLimitMinutes < 0
+                          ? esc(gl(L, 'unlimitedLabel'))
+                          : `${cl.dailyLimitMinutes} min`;
+                    return `
+                      <div class="card" style="box-shadow:none;background:var(--bg-canvas);padding:14px">
+                        <div class="row">
+                          <strong style="font-size:13px">${esc(label)}</strong>
+                          <span class="status-pill ${cl.blocked || cl.dailyLimitMinutes === 0 ? 'pill-danger' : 'pill-safe'} tabular">${valueText}</span>
+                        </div>
+                        <input
+                          class="range-slider"
+                          type="range"
+                          min="0"
+                          max="180"
+                          step="15"
+                          value="${sliderVal}"
+                          data-category-slider="${esc(cl.category)}"
+                          aria-label="${esc(label)} daily limit"
+                        />
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </section>
+
+            <section class="card" aria-label="${esc(gl(L, 'installedAppsTitle'))}">
+              <div class="row" style="flex-wrap:wrap">
+                <div>
+                  <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'installedAppsTitle'))}</h2>
+                  <div style="font-size:12px;color:var(--text-muted)">${esc(gl(L, 'installedAppsSubtitle'))}</div>
+                </div>
+                ${
+                  appLimits.length > 0
+                    ? `<button class="btn btn-primary" data-action="save-app-limits">${esc(gl(L, 'saveAppLimitsBtn'))}</button>`
+                    : ''
+                }
+              </div>
+              ${
+                appLimits.length === 0
+                  ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noInstalledAppsYet'))}</div>`
+                  : `<div style="display:flex;flex-direction:column;gap:10px">
+                       ${appLimits
+                         .map((rule) => {
+                           const usedToday = appUsageByPkg.get(rule.packageName) ?? 0;
+                           const isBlocked = rule.blocked || rule.dailyLimitMinutes <= 0;
+                           const rem = Math.max(0, rule.dailyLimitMinutes - usedToday);
+                           const tier = isBlocked ? 'red' : remainingTimeColorTier(rem, rule.dailyLimitMinutes);
+                           const pct = isBlocked
+                             ? 100
+                             : Math.min(100, Math.round((rem / Math.max(1, rule.dailyLimitMinutes)) * 100));
+                           return `
+                             <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-direction:column;align-items:stretch;gap:10px">
+                               <div class="row" style="flex-wrap:wrap">
+                                 <div style="min-width:180px;flex:1">
+                                   <div style="font-size:13px;font-weight:600">
+                                     ${esc(rule.label)}
+                                     ${rule.category ? `<span class="status-pill pill-neutral" style="margin-left:6px">${esc(rule.category)}</span>` : ''}
+                                   </div>
+                                   <div style="font-size:11px;color:var(--text-muted)">
+                                     ${esc(rule.packageName)} · <span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
+                                   </div>
+                                 </div>
+                                 <div class="row-wrap">
+                                   <input
+                                     class="input tabular"
+                                     type="number"
+                                     min="0"
+                                     max="1440"
+                                     style="width:88px"
+                                     data-app-limit-pkg="${esc(rule.packageName)}"
+                                     data-app-limit-label="${esc(rule.label)}"
+                                     aria-label="${esc(rule.label)} daily limit"
+                                     title="${esc(gl(L, 'appLimitZeroHint'))}"
+                                     value="${rule.dailyLimitMinutes}"
+                                   />
+                                   <button
+                                     class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                                     data-action="toggle-app-block"
+                                     data-pkg="${esc(rule.packageName)}"
+                                     data-label="${esc(rule.label)}"
+                                   >
+                                     ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
+                                   </button>
+                                 </div>
+                               </div>
+                               <div class="progress-track">
+                                 <div class="progress-fill time-bar-${tier}" style="width:${pct}%"></div>
+                               </div>
+                             </div>
+                           `;
+                         })
+                         .join('')}
+                     </div>`
+              }
+            </section>
+          `
+          : `
+            <section class="card">
+              <div class="row" style="flex-wrap:wrap">
+                <div>
+                  <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'webShieldLabel'))}</h2>
+                  <div style="font-size:12px;color:var(--text-muted)">
+                    ${webFilter.enabled ? esc(gl(L, 'webShieldOn')) : esc(gl(L, 'webShieldOff'))}
+                  </div>
+                </div>
+                <div class="row-wrap">
+                  <button
+                    class="toggle ${webFilter.enabled ? 'on' : ''}"
+                    data-action="toggle-web-shield"
+                    role="switch"
+                    aria-checked="${webFilter.enabled}"
+                    aria-label="${esc(gl(L, 'webShieldLabel'))}"
+                  ></button>
+                  <button class="btn btn-primary" data-action="save-web-filter">${esc(gl(L, 'saveWebFilterBtn'))}</button>
+                </div>
+              </div>
+
+              <div style="font-size:13px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'webPresetsTitle'))}</div>
+              <div class="row-wrap">
+                ${WEB_FILTER_PRESETS.map((p) => {
+                  const isBlocked = blockedSet.has(p.id);
+                  return `<button class="preset-chip ${isBlocked ? 'blocked' : ''}" data-action="toggle-service" data-id="${esc(p.id)}">
+                            ${isBlocked ? '✕' : '○'} ${esc(L === 'sk' ? p.labelSk : p.labelEn)}
+                          </button>`;
+                }).join('')}
+              </div>
+
+              <div class="row" style="padding-top:8px;border-top:1px solid var(--border)">
+                <input id="block-input" class="input" placeholder="${esc(gl(L, 'blockSitePlaceholder'))}" />
+                <button class="btn btn-danger" data-action="add-block">${esc(gl(L, 'blockSiteBtn'))}</button>
+              </div>
+              <div class="row-wrap">
+                ${pol.blockedDomains
+                  .map(
+                    (d) => `<span class="chip">${esc(d)} <button class="chip-remove" data-action="remove-block" data-domain="${esc(d)}" aria-label="Remove ${esc(d)}">×</button></span>`,
+                  )
+                  .join('')}
+              </div>
+            </section>
+          `
+      }
     `;
   };
 
   const renderLocation = (): string => {
     const L = state.locale;
+    const templates = buildRoutineTemplates();
+    const routines = state.routines ?? [];
+
     return `
+      <section class="card">
+        <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'routineTemplatesTitle'))}</h2>
+        <div class="grid-3">
+          ${templates
+            .map(
+              (tpl) => `
+                <article class="routine-card">
+                  <div class="row">
+                    <strong style="font-size:14px">${esc(tpl.icon)} ${esc(tpl.name)}</strong>
+                    <button class="btn btn-safe" data-action="add-routine-template" data-template-id="${esc(tpl.routineId)}">+</button>
+                  </div>
+                  <div class="row-wrap">
+                    ${tpl.conditions
+                      .map((c) => {
+                        const text =
+                          c.type === 'TIME_WINDOW'
+                            ? `${c.start}–${c.end}`
+                            : c.type === 'DAYS_OF_WEEK'
+                              ? `${c.days.length}d`
+                              : c.type === 'LOCATION_GEOFENCE'
+                                ? c.zoneName
+                                : c.label;
+                        return `<span class="chip">${esc(text)}</span>`;
+                      })
+                      .join('')}
+                  </div>
+                </article>
+              `,
+            )
+            .join('')}
+        </div>
+      </section>
+
+      ${
+        routines.length > 0
+          ? `<section class="card">
+               <h2 class="card-title">${icons.rules(18)} ${esc(gl(L, 'activeRoutinesLabel'))}</h2>
+               <div class="grid-2">
+                 ${routines
+                   .map(
+                     (r) => `
+                       <article class="routine-card ${r.enabled ? '' : 'disabled'}">
+                         <div class="row">
+                           <strong>${esc(r.icon)} ${esc(r.name)}</strong>
+                           <div class="row-wrap">
+                             <button
+                               class="toggle ${r.enabled ? 'on' : ''}"
+                               data-action="toggle-routine"
+                               data-id="${esc(r.routineId)}"
+                               role="switch"
+                               aria-checked="${r.enabled}"
+                             ></button>
+                             <button class="btn btn-danger" data-action="delete-routine" data-id="${esc(r.routineId)}">
+                               ${esc(gl(L, 'deleteRoutineBtn'))}
+                             </button>
+                           </div>
+                         </div>
+                         <div class="row-wrap">
+                           ${r.conditions
+                             .map((c) => {
+                               const text =
+                                 c.type === 'TIME_WINDOW'
+                                   ? `${c.start}–${c.end}`
+                                   : c.type === 'DAYS_OF_WEEK'
+                                     ? `${c.days.length}d`
+                                     : c.type === 'LOCATION_GEOFENCE'
+                                       ? c.zoneName
+                                       : c.label;
+                               return `<span class="chip">${esc(text)}</span>`;
+                             })
+                             .join('')}
+                         </div>
+                       </article>
+                     `,
+                   )
+                   .join('')}
+               </div>
+             </section>`
+          : ''
+      }
+
       <section class="card">
         <div class="row">
           <h2 class="card-title">${icons.mapPin(18)} ${esc(gl(L, 'geofenceZones'))}</h2>
@@ -1160,9 +1364,9 @@ export function mountParentApp(root: HTMLElement): void {
     const session = api.getSession();
     const navItems: { id: GuardState['activeTab']; label: string; icon: string; badge?: number }[] = [
       { id: 'overview', label: t(L, 'parent.overview'), icon: icons.overview(17) },
-      { id: 'inbox', label: gl(L, 'inbox'), icon: icons.inbox(17), badge: pendingCount() },
-      { id: 'rules', label: t(L, 'parent.rules'), icon: icons.rules(17) },
-      { id: 'location', label: t(L, 'parent.location'), icon: icons.mapPin(17) },
+      { id: 'rules', label: gl(L, 'appsAndWebNav'), icon: icons.rules(17) },
+      { id: 'location', label: gl(L, 'routinesNav'), icon: icons.mapPin(17) },
+      { id: 'inbox', label: gl(L, 'approvalsNav'), icon: icons.inbox(17), badge: pendingCount() },
       { id: 'devices', label: t(L, 'parent.devices'), icon: icons.devices(17) },
     ];
 
@@ -1334,12 +1538,117 @@ export function mountParentApp(root: HTMLElement): void {
       });
     });
 
+    root.querySelectorAll<HTMLInputElement>('[data-category-slider]').forEach((slider) => {
+      slider.addEventListener('change', () => {
+        const cat = slider.dataset.categorySlider as CategoryLimit['category'];
+        const val = Number(slider.value);
+        const dailyLimitMinutes = val >= 180 ? -1 : Math.max(0, val);
+        const base =
+          state.categoryLimits && state.categoryLimits.length > 0
+            ? state.categoryLimits
+            : buildDefaultCategoryLimits();
+        state = {
+          ...state,
+          categoryLimits: base.map((c) =>
+            c.category === cat
+              ? { ...c, dailyLimitMinutes, blocked: dailyLimitMinutes === 0 }
+              : c,
+          ),
+        };
+        render();
+      });
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
         if (action === 'nav') {
           state = { ...state, activeTab: btn.dataset.tab as GuardState['activeTab'] };
           render();
+        } else if (action === 'rules-segment') {
+          rulesSegment = btn.dataset.segment === 'web' ? 'web' : 'apps';
+          render();
+        } else if (action === 'toggle-web-shield') {
+          const prev = state.webFilter ?? {
+            enabled: true,
+            safeSearch: true,
+            blockedServices: state.networkPolicy.blockedServices,
+            blockedDomains: state.networkPolicy.blockedDomains,
+            allowlistDomains: state.networkPolicy.allowlistDomains,
+            browserMode: state.networkPolicy.browserMode,
+          };
+          const next = { ...prev, enabled: !prev.enabled };
+          state = { ...state, webFilter: next };
+          render();
+          if (api.getToken()) {
+            void api.updateWebFilter(next);
+          }
+        } else if (action === 'save-web-filter') {
+          const wf = state.webFilter ?? {
+            enabled: true,
+            safeSearch: true,
+            blockedServices: state.networkPolicy.blockedServices,
+            blockedDomains: state.networkPolicy.blockedDomains,
+            allowlistDomains: state.networkPolicy.allowlistDomains,
+            browserMode: state.networkPolicy.browserMode,
+          };
+          void (async () => {
+            if (!api.getToken()) {
+              showToast(gl(state.locale, 'offlineMode'));
+              return;
+            }
+            const res = await api.updateWebFilter({
+              ...wf,
+              blockedServices: state.networkPolicy.blockedServices,
+              blockedDomains: state.networkPolicy.blockedDomains,
+            });
+            showToast(res.ok ? 'Web filter saved' : (res.error ?? 'ERROR'));
+          })();
+        } else if (action === 'apply-category-presets') {
+          const presets = buildDefaultCategoryLimits();
+          state = { ...state, categoryLimits: presets };
+          render();
+          if (api.getToken()) {
+            void api.updateCategoryLimits(presets, true);
+          }
+        } else if (action === 'save-categories') {
+          const cats = state.categoryLimits ?? buildDefaultCategoryLimits();
+          void (async () => {
+            if (!api.getToken()) {
+              showToast(gl(state.locale, 'offlineMode'));
+              return;
+            }
+            const res = await api.updateCategoryLimits(cats, false);
+            showToast(res.ok ? 'Category limits saved' : (res.error ?? 'ERROR'));
+          })();
+        } else if (action === 'add-routine-template') {
+          const tplId = btn.dataset.templateId;
+          const tpl = buildRoutineTemplates().find((t) => t.routineId === tplId);
+          if (!tpl) return;
+          const nextRoutine: Routine = { ...tpl, routineId: `rt-${Date.now()}`, enabled: true };
+          state = { ...state, routines: [...(state.routines ?? []), nextRoutine] };
+          render();
+          if (api.getToken()) {
+            void api.saveRoutine(nextRoutine as unknown as Record<string, unknown>);
+          }
+        } else if (action === 'toggle-routine') {
+          const id = btn.dataset.id ?? '';
+          const nextList = (state.routines ?? []).map((r) =>
+            r.routineId === id ? { ...r, enabled: !r.enabled } : r,
+          );
+          const updated = nextList.find((r) => r.routineId === id);
+          state = { ...state, routines: nextList };
+          render();
+          if (api.getToken() && updated) {
+            void api.saveRoutine(updated as unknown as Record<string, unknown>);
+          }
+        } else if (action === 'delete-routine') {
+          const id = btn.dataset.id ?? '';
+          state = { ...state, routines: (state.routines ?? []).filter((r) => r.routineId !== id) };
+          render();
+          if (api.getToken()) {
+            void api.deleteRoutine(id);
+          }
         } else if (action === 'set-locale') {
           state = { ...state, locale: btn.dataset.locale as Locale };
           render();

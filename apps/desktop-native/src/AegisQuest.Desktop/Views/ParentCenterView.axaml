@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AegisQuest.Desktop.ViewModels"
              xmlns:models="using:AegisQuest.Desktop.Models"
+             xmlns:services="using:AegisQuest.Desktop.Services"
              x:Class="AegisQuest.Desktop.Views.ParentCenterView"
              x:DataType="vm:ParentCenterViewModel"
              Background="{StaticResource AqCanvasBrush}">
@@ -29,6 +30,8 @@
                   Command="{Binding SelectTabCommand}" CommandParameter="TimePools" />
           <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Aplikácie a web"
                   Command="{Binding SelectTabCommand}" CommandParameter="AppsAndWeb" />
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Rutiny"
+                  Command="{Binding SelectTabCommand}" CommandParameter="Routines" />
           <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Úlohy"
                   Command="{Binding SelectTabCommand}" CommandParameter="Quests" />
           <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Schvaľovanie"
@@ -50,7 +53,7 @@
 
     <!-- Main Content Area -->
     <ScrollViewer Grid.Column="1">
-      <StackPanel Spacing="18" Margin="28" MaxWidth="920">
+      <StackPanel Spacing="18" Margin="28" MaxWidth="940">
         <!-- Status Banner -->
         <Border Classes="card" Padding="12"
                 IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -107,13 +110,44 @@
           </Border>
         </StackPanel>
 
-        <!-- Tab 2: Apps & Web Blocking -->
+        <!-- Tab 2: Smart Apps & Web Filters -->
         <StackPanel Spacing="16" IsVisible="{Binding IsAppsAndWebTab}">
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto,10,Auto">
             <TextBlock Grid.Column="0" Text="Aplikácie a web" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="gold" Content="Skenovať nainštalované appky"
+            <Button Grid.Column="1" Classes="secondary" Content="Automaticky roztriediť"
+                    Command="{Binding AutoCategorizeAppsCommand}" />
+            <Button Grid.Column="3" Classes="gold" Content="Skenovať nainštalované appky"
                     Command="{Binding ScanInstalledAppsCommand}" />
           </Grid>
+
+          <!-- Category Limit Sliders -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Limity podľa kategórií" FontSize="16" FontWeight="SemiBold" />
+                <Button Grid.Column="1" Classes="secondary" Content="Použiť na appky"
+                        Command="{Binding ApplyCategoryLimitsCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding CategoryLimits}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:CategoryLimit">
+                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="10" Padding="12" Margin="0,4">
+                      <Grid ColumnDefinitions="170,*,130">
+                        <TextBlock Grid.Column="0" Text="{Binding LabelSk}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Slider Grid.Column="1" Margin="12,0" Minimum="-1" Maximum="240"
+                                Value="{Binding DailyLimitMinutes}" />
+                        <TextBlock Grid.Column="2" Text="{Binding LimitDisplayText}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{StaticResource AqGoldBrightBrush}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- App Rules -->
           <Border Classes="card">
             <StackPanel Spacing="12">
               <Grid ColumnDefinitions="*,10,*,10,140,10,Auto">
@@ -126,22 +160,84 @@
               <ItemsControl ItemsSource="{Binding AppRules}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="models:AppAccessRule">
-                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="12" Margin="0,6,0,0">
-                      <Grid ColumnDefinitions="*,120,Auto,Auto">
-                        <StackPanel Grid.Column="0">
-                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                          <TextBlock Text="{Binding TargetPattern}" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
-                        </StackPanel>
-                        <NumericUpDown Grid.Column="1" Margin="0,0,8,0" Minimum="0" Maximum="600" Increment="15"
-                                       Value="{Binding DailyMinutes}" />
-                        <Button Grid.Column="2" Classes="secondary" Margin="0,0,8,0" Content="Blokovať / Povoliť"
-                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ToggleAppRuleCommand}"
-                                CommandParameter="{Binding .}" />
-                        <Button Grid.Column="3" Classes="danger" Content="Odstrániť"
-                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveAppRuleCommand}"
-                                CommandParameter="{Binding .}" />
-                      </Grid>
+                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="10" Padding="14" Margin="0,6,0,0">
+                      <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,120,Auto,Auto">
+                          <StackPanel Grid.Column="0" Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                              <Border Background="{StaticResource AqCanvasBrush}"
+                                      BorderBrush="{StaticResource AqBorderBrush}"
+                                      BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                <TextBlock Text="{Binding TagsSummary}" FontSize="11"
+                                           Foreground="{StaticResource AqGoldBrightBrush}" />
+                              </Border>
+                            </StackPanel>
+                            <TextBlock Text="{Binding RemainingDisplayText}" FontSize="12"
+                                       Foreground="{StaticResource AqInkMutedBrush}" />
+                          </StackPanel>
+                          <NumericUpDown Grid.Column="1" Margin="0,0,8,0" Minimum="0" Maximum="600" Increment="15"
+                                         Value="{Binding DailyMinutes}" />
+                          <Button Grid.Column="2" Classes="secondary" Margin="0,0,8,0" Content="Blokovať / Povoliť"
+                                  Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ToggleAppRuleCommand}"
+                                  CommandParameter="{Binding .}" />
+                          <Button Grid.Column="3" Classes="danger" Content="Odstrániť"
+                                  Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveAppRuleCommand}"
+                                  CommandParameter="{Binding .}" />
+                        </Grid>
+                        <ProgressBar Minimum="0" Maximum="100" Height="6" CornerRadius="3"
+                                     Value="{Binding RemainingPercent}"
+                                     Foreground="{Binding TimeStatusColorHex, Converter={x:Static services:HexToBrushConverter.Instance}}" />
+                      </StackPanel>
                     </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- Webové filtre (1-tap presets + custom blocked site) -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Webové filtre" FontSize="18" FontWeight="Bold" />
+                <CheckBox Grid.Column="1" Content="Ochrana internetu zapnutá" IsChecked="{Binding IsWebFilterEnabled}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding WebServicePresets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:WebServicePreset">
+                    <Button Classes="secondary" Margin="0,0,8,8"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ToggleWebServicePresetCommand}"
+                            CommandParameter="{Binding .}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Label}" />
+                        <TextBlock Text="✕" IsVisible="{Binding IsBlocked}" Foreground="{StaticResource AqDangerBrush}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBox Grid.Column="0" Watermark="Zablokovať stránku (napr. poki.com)" Text="{Binding NewBlockedDomain}" />
+                <Button Grid.Column="2" Classes="gold" Content="Pridať stránku" Command="{Binding AddBlockedDomainCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding BlockedDomains}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Button Classes="secondary" Margin="0,0,8,8"
+                            Content="{Binding ., StringFormat='{}{0} ✕'}"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveBlockedDomainCommand}"
+                            CommandParameter="{Binding .}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -149,7 +245,66 @@
           </Border>
         </StackPanel>
 
-        <!-- Tab 3: Quests (with mandatory photo proof toggle) -->
+        <!-- Tab 3: Unified Routines -->
+        <StackPanel Spacing="16" IsVisible="{Binding IsRoutinesTab}">
+          <TextBlock Text="Rutiny" FontSize="24" FontWeight="Bold" />
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Text="Šablóny jedným klikom" FontSize="16" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding RoutineTemplates}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:RoutineRule">
+                    <Button Classes="secondary" Margin="0,0,10,10"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).AddRoutineFromTemplateCommand}"
+                            CommandParameter="{Binding .}">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Icon}" />
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card" IsVisible="{Binding HasNoRoutines}">
+            <TextBlock Text="Zatiaľ nemáte aktívne žiadne rutiny. Vyberte si šablónu vyššie."
+                       Foreground="{StaticResource AqInkMutedBrush}" />
+          </Border>
+
+          <ItemsControl ItemsSource="{Binding Routines}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:RoutineRule">
+                <Border Classes="card" Margin="0,0,0,10">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Icon}" FontSize="18" />
+                        <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="Bold" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding ConditionSummary}" FontSize="13"
+                                 Foreground="{StaticResource AqGoldBrightBrush}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="secondary" Margin="0,0,8,0" Content="Zapnúť / Pozastaviť"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ToggleRoutineCommand}"
+                            CommandParameter="{Binding .}" />
+                    <Button Grid.Column="2" Classes="danger" Content="Odstrániť"
+                            Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveRoutineCommand}"
+                            CommandParameter="{Binding .}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- Tab 4: Quests (with mandatory photo proof toggle) -->
         <StackPanel Spacing="16" IsVisible="{Binding IsQuestsTab}">
           <TextBlock Text="Úlohy" FontSize="24" FontWeight="Bold" />
           <Border Classes="card">
@@ -176,7 +331,7 @@
           </Border>
         </StackPanel>
 
-        <!-- Tab 4: Approvals -->
+        <!-- Tab 5: Approvals -->
         <StackPanel Spacing="16" IsVisible="{Binding IsApprovalsTab}">
           <TextBlock Text="Schvaľovanie" FontSize="24" FontWeight="Bold" />
           <Border Classes="card" IsVisible="{Binding HasNoPendingApprovals}">
@@ -226,7 +381,7 @@
           </ItemsControl>
         </StackPanel>
 
-        <!-- Tab 5: Reward Shop -->
+        <!-- Tab 6: Reward Shop -->
         <StackPanel Spacing="16" IsVisible="{Binding IsRewardShopTab}">
           <TextBlock Text="Obchod odmien" FontSize="24" FontWeight="Bold" />
           <Border Classes="card">
@@ -257,7 +412,7 @@
           </Border>
         </StackPanel>
 
-        <!-- Tab 6: Settings -->
+        <!-- Tab 7: Settings -->
         <StackPanel Spacing="16" IsVisible="{Binding IsSettingsTab}">
           <TextBlock Text="Nastavenia" FontSize="24" FontWeight="Bold" />
           <Border Classes="card">

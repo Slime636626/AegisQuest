@@ -30,6 +30,12 @@ public sealed partial class ChildModeViewModel(
     public partial ChildProfile? ActiveChild { get; set; }
 
     [ObservableProperty]
+    public partial AppAccessRule? SelectedAppDetail { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSafeWebEnabled { get; set; } = true;
+
+    [ObservableProperty]
     public partial string AskParentMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
@@ -41,8 +47,11 @@ public sealed partial class ChildModeViewModel(
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
 
-    /// <summary>Allowed apps and websites configured by the parent.</summary>
+    /// <summary>All tracked apps with color-coded remaining time bars.</summary>
     public ObservableCollection<AppAccessRule> MyApps { get; } = [];
+
+    /// <summary>Active routines affecting the child right now.</summary>
+    public ObservableCollection<RoutineRule> ActiveRoutines { get; } = [];
 
     /// <summary>Quests assigned to the child.</summary>
     public ObservableCollection<QuestItem> Quests { get; } = [];
@@ -77,6 +86,15 @@ public sealed partial class ChildModeViewModel(
         ? "Rodič ti tu pridá odmeny za hviezdičky a mince."
         : "Your parent will add rewards here soon.";
     public string RedeemButtonText => Language == AppLanguage.Sk ? "Vybrať odmenu" : "Get reward";
+    public string WebSafetyPillText => IsSafeWebEnabled
+        ? (Language == AppLanguage.Sk ? "Bezpečný internet zapnutý" : "Safe internet is on")
+        : (Language == AppLanguage.Sk ? "Ochrana internetu vypnutá" : "Safe internet is off");
+    public string ActiveRoutinesBannerText => ActiveRoutines.Count == 0
+        ? string.Empty
+        : (Language == AppLanguage.Sk
+            ? $"Aktívne režimy: {string.Join(" · ", ActiveRoutines.Select(r => r.Name))}"
+            : $"Active modes: {string.Join(" · ", ActiveRoutines.Select(r => r.Name))}");
+    public string CloseDetailButtonText => Language == AppLanguage.Sk ? "Zavrieť" : "Close";
     public string RemainingTimeDisplay => ActiveChild is not null
         ? $"{ActiveChild.RemainingMinutesToday} min"
         : "0 min";
@@ -94,8 +112,36 @@ public sealed partial class ChildModeViewModel(
     public bool HasNoApps => MyApps.Count == 0;
     public bool HasNoQuests => Quests.Count == 0;
     public bool HasNoRewards => Rewards.Count == 0;
+    public bool HasActiveRoutines => ActiveRoutines.Count > 0;
+    public bool IsAppDetailOpen => SelectedAppDetail is not null;
+
+    public string SelectedAppRoutinesText
+    {
+        get
+        {
+            if (SelectedAppDetail is null || ActiveRoutines.Count == 0)
+                return Language == AppLanguage.Sk ? "Žiadne obmedzenia režimom" : "No mode limits right now";
+
+            var matching = ActiveRoutines
+                .Where(r => r.BlockedCategories.Contains(SelectedAppDetail.AppCategory))
+                .Select(r => r.Name)
+                .ToList();
+
+            return matching.Count == 0
+                ? (Language == AppLanguage.Sk ? "Žiadne obmedzenia režimom" : "No mode limits right now")
+                : string.Join(" · ", matching);
+        }
+    }
 
     partial void OnLanguageChanged(AppLanguage value) => NotifyLabelsChanged();
+
+    partial void OnIsSafeWebEnabledChanged(bool value) => OnPropertyChanged(nameof(WebSafetyPillText));
+
+    partial void OnSelectedAppDetailChanged(AppAccessRule? value)
+    {
+        OnPropertyChanged(nameof(IsAppDetailOpen));
+        OnPropertyChanged(nameof(SelectedAppRoutinesText));
+    }
 
     partial void OnActiveChildChanged(ChildProfile? value)
     {
@@ -113,6 +159,10 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(HasNoApps));
         OnPropertyChanged(nameof(HasNoQuests));
         OnPropertyChanged(nameof(HasNoRewards));
+        OnPropertyChanged(nameof(HasActiveRoutines));
+        OnPropertyChanged(nameof(ActiveRoutinesBannerText));
+        OnPropertyChanged(nameof(WebSafetyPillText));
+        OnPropertyChanged(nameof(SelectedAppRoutinesText));
         OnPropertyChanged(nameof(GreetingTitle));
         OnPropertyChanged(nameof(RemainingTimeDisplay));
         OnPropertyChanged(nameof(LevelDisplay));
@@ -141,12 +191,33 @@ public sealed partial class ChildModeViewModel(
         EmptyQuestsText,
         EmptyRewardsText,
         RedeemButtonText,
+        WebSafetyPillText,
+        CloseDetailButtonText,
         RemainingTimeDisplay,
         LevelDisplay,
         XpDisplay,
         CoinsDisplay,
         StreakDisplay
     ];
+
+    [RelayCommand]
+    private void OpenAppDetail(AppAccessRule? app) => SelectedAppDetail = app;
+
+    [RelayCommand]
+    private void CloseAppDetail() => SelectedAppDetail = null;
+
+    [RelayCommand]
+    private void AskParentAboutSelectedApp()
+    {
+        if (SelectedAppDetail is null)
+            return;
+
+        AskParentMessage = Language == AppLanguage.Sk
+            ? $"Môžem prosím viac času na {SelectedAppDetail.Name}?"
+            : $"Can I please have more time for {SelectedAppDetail.Name}?";
+        AskParent();
+        SelectedAppDetail = null;
+    }
 
     [RelayCommand]
     private async Task PickPhotoProofAsync(QuestItem? quest, CancellationToken ct)
@@ -272,6 +343,9 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(EmptyQuestsText));
         OnPropertyChanged(nameof(EmptyRewardsText));
         OnPropertyChanged(nameof(RedeemButtonText));
+        OnPropertyChanged(nameof(WebSafetyPillText));
+        OnPropertyChanged(nameof(ActiveRoutinesBannerText));
+        OnPropertyChanged(nameof(CloseDetailButtonText));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
         OnPropertyChanged(nameof(StreakDisplay));

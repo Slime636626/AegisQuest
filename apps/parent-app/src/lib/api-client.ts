@@ -398,6 +398,41 @@ export class ParentApiClient {
     return this.request('POST', '/api/rules/apps', { appLimits });
   }
 
+  getRoutines(): Promise<ApiResult<{ routines?: Record<string, unknown>[] }>> {
+    return this.request('GET', '/api/routines');
+  }
+
+  saveRoutine(routine: Record<string, unknown>): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/routines', routine);
+  }
+
+  deleteRoutine(id: string): Promise<ApiResult<{ ok: boolean }>> {
+    return this.request('DELETE', `/api/routines/${encodeURIComponent(id)}`);
+  }
+
+  updateCategoryLimits(
+    categoryLimits: Array<{
+      category: string;
+      labelSk?: string;
+      dailyLimitMinutes: number;
+      blocked: boolean;
+    }>,
+    applyPreset = false,
+  ): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/rules/categories', { categoryLimits, applyPreset });
+  }
+
+  updateWebFilter(webFilter: {
+    enabled: boolean;
+    safeSearch?: boolean;
+    blockedServices: string[];
+    blockedDomains: string[];
+    allowlistDomains?: string[];
+    browserMode?: 'BLOCKLIST_PLUS_SERVICES' | 'ALLOWLIST_ONLY';
+  }): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/rules/web', webFilter);
+  }
+
   reviewQuestSubmission(
     questId: string,
     submissionId: string,

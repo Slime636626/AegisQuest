@@ -59,6 +59,14 @@ object DnsSniPacketInspector {
         "twitch" to setOf("twitch.tv", "jtvnw.net", "ttvnw.net"),
         "roblox" to setOf("roblox.com", "rbxcdn.com"),
         "reddit" to setOf("reddit.com", "redd.it", "redditmedia.com"),
+        "gaming_web" to setOf(
+            "poki.com", "crazygames.com", "friv.com", "y8.com",
+            "coolmathgames.com", "miniclip.com", "agar.io", "slither.io", "krunker.io",
+        ),
+        "adult_18" to setOf(
+            "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
+            "redtube.com", "onlyfans.com", "chaturbate.com", "youporn.com",
+        ),
     )
 
     fun normalizeDomain(raw: String): String =

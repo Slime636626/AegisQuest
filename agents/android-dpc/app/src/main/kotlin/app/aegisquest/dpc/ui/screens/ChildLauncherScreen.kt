@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,29 +17,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -66,11 +70,16 @@ import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
+import app.aegisquest.dpc.domain.RemainingTimeTier
 import app.aegisquest.dpc.domain.RewardItem
+import app.aegisquest.dpc.domain.Routine
+import app.aegisquest.dpc.domain.RoutineAction
+import app.aegisquest.dpc.domain.computeRemainingTimeTier
 import app.aegisquest.dpc.ui.components.PhotoProofPicker
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
 import app.aegisquest.dpc.ui.theme.NordicCream
+import app.aegisquest.dpc.ui.theme.NordicDanger
 import app.aegisquest.dpc.ui.theme.NordicGold
 import app.aegisquest.dpc.ui.theme.NordicGoldBright
 import app.aegisquest.dpc.ui.theme.NordicMuted
@@ -81,24 +90,29 @@ import app.aegisquest.dpc.ui.theme.NordicSurface
 import app.aegisquest.dpc.ui.theme.NordicSurfaceElevated
 
 /**
- * 100% Native Kid-Friendly Child Launcher (Nordic Carbon & Gold).
- * STRICTLY ZERO technical jargon (no VPN, DNS, SNI, DoH, QUIC, IPC, Nonce, ES256, Device ID, etc.).
+ * 100% Native Kid-Friendly Child App (Apple-HIG Spacious Nordic Carbon & Gold).
+ * - Shows ALL tracked apps with dynamic color-coded remaining-time bars (Green / Gold / Red).
+ * - Tapping ANY app opens a spacious App Detail ModalBottomSheet (does NOT launch external apps!).
+ * - STRICTLY ZERO technical jargon anywhere in Child UI!
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChildLauncherScreen(
     child: ChildProfile?,
     quests: List<QuestItem>,
     rewards: List<RewardItem>,
     appRules: List<AppRule>,
+    activeRoutines: List<Routine> = emptyList(),
+    webSafetyActive: Boolean = false,
     parentPin: String,
     onSubmitQuest: (questId: String, photoUri: String?) -> Unit,
     onRedeemReward: (rewardId: String) -> Unit,
     onAskParent: (message: String) -> Unit,
-    onOpenApp: (packageName: String) -> Unit,
     onEnterParentZone: () -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeQuestForProof by remember { mutableStateOf<QuestItem?>(null) }
+    var selectedAppDetail by remember { mutableStateOf<AppRule?>(null) }
     var showPinDialog by remember { mutableStateOf(false) }
     var askParentSent by remember { mutableStateOf(false) }
 
@@ -111,34 +125,20 @@ fun ChildLauncherScreen(
     val level = child?.level ?: 1
     val streak = child?.streakDays ?: 0
 
+    val heroColor = when {
+        progress > 0.5f -> NordicSuccess
+        progress >= 0.2f -> NordicGold
+        else -> NordicDanger
+    }
+
     Scaffold(
         containerColor = NordicCarbon,
         bottomBar = {
             NavigationBar(containerColor = NordicSurface) {
-                ChildNavItem(
-                    selected = selectedTab == 0,
-                    label = "Moje appky",
-                    icon = Icons.Rounded.Apps,
-                    onClick = { selectedTab = 0 },
-                )
-                ChildNavItem(
-                    selected = selectedTab == 1,
-                    label = "Úlohy",
-                    icon = Icons.Rounded.EmojiEvents,
-                    onClick = { selectedTab = 1 },
-                )
-                ChildNavItem(
-                    selected = selectedTab == 2,
-                    label = "Odmeny",
-                    icon = Icons.Rounded.CardGiftcard,
-                    onClick = { selectedTab = 2 },
-                )
-                ChildNavItem(
-                    selected = selectedTab == 3,
-                    label = "Pomoc",
-                    icon = Icons.Rounded.HelpOutline,
-                    onClick = { selectedTab = 3 },
-                )
+                ChildNavItem(selectedTab == 0, "Moje appky", Icons.Rounded.Apps) { selectedTab = 0 }
+                ChildNavItem(selectedTab == 1, "Úlohy", Icons.Rounded.EmojiEvents) { selectedTab = 1 }
+                ChildNavItem(selectedTab == 2, "Odmeny", Icons.Rounded.CardGiftcard) { selectedTab = 2 }
+                ChildNavItem(selectedTab == 3, "Pomoc", Icons.AutoMirrored.Rounded.HelpOutline) { selectedTab = 3 }
             }
         },
     ) { padding ->
@@ -147,10 +147,10 @@ fun ChildLauncherScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // Kid-Friendly Header
+            // Spacious Kid-Friendly Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -181,25 +181,11 @@ fun ChildLauncherScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MonetizationOn,
-                            contentDescription = "Mince",
-                            tint = NordicGoldBright,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = coins.toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = NordicCream,
-                        )
+                        Icon(Icons.Rounded.MonetizationOn, contentDescription = "Mince", tint = NordicGoldBright, modifier = Modifier.size(18.dp))
+                        Text(coins.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NordicCream)
                     }
                     IconButton(onClick = { showPinDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Rodičovská zóna",
-                            tint = NordicMuted,
-                        )
+                        Icon(Icons.Rounded.Lock, contentDescription = "Rodičovská zóna", tint = NordicMuted)
                     }
                 }
             }
@@ -208,9 +194,9 @@ fun ChildLauncherScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NordicSurface, RoundedCornerShape(20.dp))
-                    .border(1.dp, NordicBorder, RoundedCornerShape(20.dp))
-                    .padding(18.dp),
+                    .background(NordicSurface, RoundedCornerShape(22.dp))
+                    .border(1.dp, NordicBorder, RoundedCornerShape(22.dp))
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -219,44 +205,44 @@ fun ChildLauncherScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text(
-                            text = "Tvoj čas dnes",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = NordicMuted,
-                        )
+                        Text("Tvoj čas dnes", style = MaterialTheme.typography.labelLarge, color = NordicMuted)
                         Text(
                             text = formatMinutesFriendly(remainingMinutes),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (remainingMinutes > 15) NordicGoldBright else NordicOrange,
+                            color = heroColor,
                         )
                     }
-                    if (streak > 0) {
-                        Row(
-                            modifier = Modifier
-                                .background(NordicOrange.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Whatshot,
-                                contentDescription = null,
-                                tint = NordicOrange,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "$streak dní",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = NordicOrange,
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (webSafetyActive) {
+                            Row(
+                                modifier = Modifier
+                                    .background(NordicSuccess.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Shield, contentDescription = null, tint = NordicSuccess, modifier = Modifier.size(14.dp))
+                                Text("Bezpečný web", style = MaterialTheme.typography.labelSmall, color = NordicSuccess, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (streak > 0) {
+                            Row(
+                                modifier = Modifier
+                                    .background(NordicOrange.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Whatshot, contentDescription = null, tint = NordicOrange, modifier = Modifier.size(16.dp))
+                                Text("$streak dní", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicOrange)
+                            }
                         }
                     }
                 }
                 LinearProgressIndicator(
                     progress = { progress },
-                    color = if (remainingMinutes > 15) NordicGold else NordicOrange,
+                    color = heroColor,
                     trackColor = NordicBorder,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -265,7 +251,7 @@ fun ChildLauncherScreen(
                 )
                 Text(
                     text = if (remainingMinutes > 0) {
-                        "Zostáva ti ešte čas na obľúbené hry a appky."
+                        "Ťukni na hociktorú appku pre detail času."
                     } else {
                         "Čas na dnes vypršal. Splň úlohu alebo sa opýtaj rodiča."
                     },
@@ -274,10 +260,31 @@ fun ChildLauncherScreen(
                 )
             }
 
+            // Active Routines Banner
+            if (activeRoutines.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NordicPurple.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                        .border(1.dp, NordicPurple.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "Práve platí: ${activeRoutines.joinToString { it.name }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = NordicCream,
+                    )
+                }
+            }
+
             when (selectedTab) {
                 0 -> ChildAppsTab(
-                    appRules = appRules.filter { !it.blocked },
-                    onOpenApp = onOpenApp,
+                    appRules = appRules,
+                    onInspectApp = { selectedAppDetail = it },
                     onGoToQuests = { selectedTab = 1 },
                     onAskParent = {
                         onAskParent("Prosím o chvíľku času navyše.")
@@ -285,7 +292,6 @@ fun ChildLauncherScreen(
                     },
                     askParentSent = askParentSent,
                 )
-
                 1 -> ChildQuestsTab(
                     quests = quests,
                     onOpenQuest = { quest ->
@@ -294,13 +300,11 @@ fun ChildLauncherScreen(
                         }
                     },
                 )
-
                 2 -> ChildRewardsTab(
                     rewards = rewards,
                     coins = coins,
                     onRedeem = onRedeemReward,
                 )
-
                 3 -> ChildHelpTab(
                     askParentSent = askParentSent,
                     onAskParent = { msg ->
@@ -310,6 +314,39 @@ fun ChildLauncherScreen(
                     onOpenParentZone = { showPinDialog = true },
                 )
             }
+        }
+    }
+
+    // Apple-style App Detail ModalBottomSheet (replaces launching external apps!)
+    selectedAppDetail?.let { rule ->
+        val affectingRoutines = activeRoutines.filter { r ->
+            r.actions.any { act ->
+                when (act) {
+                    is RoutineAction.BlockCategories -> rule.appCategory in act.categories
+                    is RoutineAction.AllowOnlyCategories -> rule.appCategory !in act.categories
+                    is RoutineAction.OverrideCategoryLimit -> act.category == rule.appCategory
+                    else -> false
+                }
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { selectedAppDetail = null },
+            containerColor = NordicSurface,
+        ) {
+            AppDetailSheetContent(
+                rule = rule,
+                affectingRoutines = affectingRoutines,
+                onAskParent = {
+                    onAskParent("Prosím o viac času na ${rule.label}.")
+                    askParentSent = true
+                    selectedAppDetail = null
+                },
+                onGoToQuests = {
+                    selectedAppDetail = null
+                    selectedTab = 1
+                },
+                onClose = { selectedAppDetail = null },
+            )
         }
     }
 
@@ -333,6 +370,132 @@ fun ChildLauncherScreen(
                 onEnterParentZone()
             },
         )
+    }
+}
+
+@Composable
+private fun tierColor(tier: RemainingTimeTier): Color = when (tier) {
+    RemainingTimeTier.HEALTHY_GREEN -> NordicSuccess
+    RemainingTimeTier.CAUTION_GOLD -> NordicGold
+    RemainingTimeTier.CRITICAL_RED -> NordicDanger
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppDetailSheetContent(
+    rule: AppRule,
+    affectingRoutines: List<Routine>,
+    onAskParent: () -> Unit,
+    onGoToQuests: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val tier = computeRemainingTimeTier(rule)
+    val accent = tierColor(tier)
+    val ratio = when {
+        rule.blocked -> 0f
+        rule.unlimited -> 1f
+        rule.dailyCapMinutes <= 0 -> 0f
+        else -> (rule.remainingMinutes.toFloat() / rule.dailyCapMinutes.toFloat()).coerceIn(0f, 1f)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = rule.label,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = NordicCream,
+                modifier = Modifier.weight(1f),
+            )
+            StatusPill(
+                text = when {
+                    rule.blocked -> "Zamknutá"
+                    rule.unlimited -> "Bez limitu"
+                    rule.remainingMinutes == 0 -> "Čas vypršal"
+                    else -> "Povolená"
+                },
+                color = accent,
+            )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StatusPill(text = rule.appCategory.labelSk, color = NordicPurple)
+            rule.tags.forEach { tag ->
+                StatusPill(text = tag, color = NordicGoldBright)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NordicSurfaceElevated, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = when {
+                    rule.blocked -> "Táto appka je teraz zamknutá"
+                    rule.unlimited -> "Bez denného limitu"
+                    else -> "Zostáva ${rule.remainingMinutes} min z ${rule.dailyCapMinutes} min (${(ratio * 100).toInt()}%)"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+            )
+            LinearProgressIndicator(
+                progress = { ratio },
+                color = accent,
+                trackColor = NordicBorder,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+            )
+        }
+
+        if (affectingRoutines.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Ovplyvňujúce pravidlá", style = MaterialTheme.typography.labelMedium, color = NordicMuted)
+                affectingRoutines.forEach { r ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(16.dp))
+                        Text(r.name, style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = onAskParent,
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text("Opýtať sa rodiča", color = NordicGold, fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = onGoToQuests,
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text("Splniť úlohu", fontWeight = FontWeight.Bold)
+            }
+        }
+        TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Zavrieť", color = NordicMuted)
+        }
     }
 }
 
@@ -361,7 +524,7 @@ private fun androidx.compose.foundation.layout.RowScope.ChildNavItem(
 @Composable
 private fun ChildAppsTab(
     appRules: List<AppRule>,
-    onOpenApp: (String) -> Unit,
+    onInspectApp: (AppRule) -> Unit,
     onGoToQuests: () -> Unit,
     onAskParent: () -> Unit,
     askParentSent: Boolean,
@@ -376,28 +539,59 @@ private fun ChildAppsTab(
         if (appRules.isEmpty()) {
             EmptyChildCard(
                 title = "Zatiaľ tu nie sú žiadne appky",
-                message = "Rodič ti čoskoro vyberie obľúbené appky a hry. Zatiaľ sa môžeš pozrieť na úlohy!",
+                message = "Rodič ti čoskoro pripraví prehľad tvojich appiek. Zatiaľ sa môžeš pozrieť na úlohy!",
                 actionLabel = "Pozrieť úlohy",
                 onAction = onGoToQuests,
             )
         } else {
             appRules.forEach { app ->
-                Row(
+                val tier = computeRemainingTimeTier(app)
+                val barColor = tierColor(tier)
+                val ratio = when {
+                    app.blocked -> 0f
+                    app.unlimited -> 1f
+                    app.dailyCapMinutes <= 0 -> 0f
+                    else -> (app.remainingMinutes.toFloat() / app.dailyCapMinutes.toFloat()).coerceIn(0f, 1f)
+                }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(NordicSurface)
-                        .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
-                        .clickable { onOpenApp(app.packageName) }
+                        .border(1.dp, barColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                        .clickable { onInspectApp(app) }
                         .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(app.label, style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.SemiBold)
-                        Text("${app.dailyCapMinutes} min denne", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(app.label, style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.Bold)
+                            Text(app.appCategory.labelSk, style = MaterialTheme.typography.labelSmall, color = NordicMuted)
+                        }
+                        Text(
+                            text = when {
+                                app.blocked -> "Zamknutá"
+                                app.unlimited -> "Bez limitu"
+                                else -> "${app.remainingMinutes} min"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = barColor,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
-                    Text("Otvoriť", style = MaterialTheme.typography.labelLarge, color = NordicGold)
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        color = barColor,
+                        trackColor = NordicBorder,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
                 }
             }
         }
@@ -421,12 +615,7 @@ private fun ChildQuestsTab(
     onOpenQuest: (QuestItem) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "Úlohy",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = NordicCream,
-        )
+        Text("Úlohy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
         if (quests.isEmpty()) {
             EmptyChildCard(
                 title = "Žiadne nové úlohy",
@@ -443,25 +632,15 @@ private fun ChildQuestsTab(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(NordicSurface)
-                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
                         .clickable { onOpenQuest(quest) }
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = quest.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = NordicCream,
-                            modifier = Modifier.weight(1f),
-                        )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(quest.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream, modifier = Modifier.weight(1f))
                         StatusPill(
                             text = when (quest.status) {
                                 QuestStatus.ACTIVE -> "Splniť"
@@ -475,10 +654,7 @@ private fun ChildQuestsTab(
                     if (quest.description.isNotBlank()) {
                         Text(quest.description, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         RewardChip("+${quest.rewardXp} XP", Icons.Rounded.Star, NordicGoldBright)
                         RewardChip("+${quest.rewardCoins} mincí", Icons.Rounded.MonetizationOn, NordicGold)
                         if (quest.rewardMinutes > 0) {
@@ -486,21 +662,9 @@ private fun ChildQuestsTab(
                         }
                     }
                     if (quest.requiresPhotoProof && quest.status != QuestStatus.APPROVED) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = null,
-                                tint = NordicPurple,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Vyžaduje fotku splnenej úlohy",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NordicPurple,
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(16.dp))
+                            Text("Vyžaduje fotku splnenej úlohy", style = MaterialTheme.typography.labelSmall, color = NordicPurple)
                         }
                     }
                 }
@@ -516,12 +680,7 @@ private fun ChildRewardsTab(
     onRedeem: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "Odmeny",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = NordicCream,
-        )
+        Text("Odmeny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
         if (rewards.isEmpty()) {
             EmptyChildCard(
                 title = "Obchod s odmenami je zatiaľ prázdny",
@@ -533,8 +692,8 @@ private fun ChildRewardsTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(NordicSurface, RoundedCornerShape(16.dp))
-                        .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
+                        .background(NordicSurface, RoundedCornerShape(18.dp))
+                        .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -553,10 +712,7 @@ private fun ChildRewardsTab(
                     Button(
                         onClick = { onRedeem(reward.id) },
                         enabled = canAfford,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NordicGold,
-                            contentColor = NordicCarbon,
-                        ),
+                        colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
                     ) {
                         Text("Vymeniť", fontWeight = FontWeight.SemiBold)
                     }
@@ -577,8 +733,8 @@ private fun ChildHelpTab(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(NordicSurface, RoundedCornerShape(16.dp))
-                .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
+                .background(NordicSurface, RoundedCornerShape(18.dp))
+                .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -603,10 +759,7 @@ private fun ChildHelpTab(
             }
         }
 
-        OutlinedButton(
-            onClick = onOpenParentZone,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-        ) {
+        OutlinedButton(onClick = onOpenParentZone, modifier = Modifier.fillMaxWidth().height(50.dp)) {
             Icon(Icons.Rounded.Lock, contentDescription = null, tint = NordicGold, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Rodičovská zóna", color = NordicGold, fontWeight = FontWeight.SemiBold)
@@ -626,9 +779,7 @@ private fun QuestProofDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NordicSurface,
-        title = {
-            Text(quest.title, color = NordicCream, fontWeight = FontWeight.Bold)
-        },
+        title = { Text(quest.title, color = NordicCream, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (quest.description.isNotBlank()) {
@@ -674,9 +825,7 @@ private fun QuestProofDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Zavrieť", color = NordicMuted)
-            }
+            TextButton(onClick = onDismiss) { Text("Zavrieť", color = NordicMuted) }
         },
     )
 }
@@ -716,22 +865,14 @@ private fun ParentPinDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (pin == expectedPin) {
-                        onVerified()
-                    } else {
-                        wrong = true
-                    }
-                },
+                onClick = { if (pin == expectedPin) onVerified() else wrong = true },
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
             ) {
                 Text("Odomknúť", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Zrušiť", color = NordicMuted)
-            }
+            TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) }
         },
     )
 }
@@ -746,8 +887,8 @@ private fun EmptyChildCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(NordicSurface, RoundedCornerShape(16.dp))
-            .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
+            .background(NordicSurface, RoundedCornerShape(18.dp))
+            .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

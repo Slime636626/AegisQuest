@@ -63,12 +63,33 @@ data class RewardItem(
 data class AppRule(
     val packageName: String,
     val label: String,
-    val category: String = "App",
+    val category: String = "Ostatné",
     val blocked: Boolean = false,
     val dailyCapMinutes: Int = 60,
     val usedMinutesToday: Int = 0,
     val isSystemApp: Boolean = false,
     val isInstalled: Boolean = true,
+    val appCategory: AppCategory = AppCategory.OTHER,
+    val tags: List<String> = emptyList(),
+    val unlimited: Boolean = false,
+) {
+    val remainingMinutes: Int
+        get() = if (unlimited) Int.MAX_VALUE else (dailyCapMinutes - usedMinutesToday).coerceAtLeast(0)
+}
+
+data class CategoryLimit(
+    val category: AppCategory,
+    val dailyLimitMinutes: Int = category.defaultDailyMinutes, // -1 = unlimited, 0 = blocked
+    val blocked: Boolean = false,
+)
+
+data class WebFilterPolicy(
+    val enabled: Boolean = false,
+    val safeSearch: Boolean = true,
+    val blockDohAndQuic: Boolean = true,
+    val blockedServices: Set<String> = emptySet(),
+    val blockedDomains: Set<String> = emptySet(),
+    val allowlistDomains: Set<String> = emptySet(),
 )
 
 data class ScheduleRule(
@@ -87,6 +108,32 @@ data class GeofenceZone(
     val longitude: Double = 17.1077,
     val radiusMeters: Double = 250.0,
     val kind: String = "HOME",
+)
+
+sealed interface RoutineCondition {
+    data class TimeWindow(val startTime: String, val endTime: String) : RoutineCondition
+    data class DaysOfWeek(val days: Set<Int>) : RoutineCondition // 1=Mon .. 7=Sun
+    data class LocationGeofence(val zoneId: String, val zoneName: String, val triggerOnEnter: Boolean = true) : RoutineCondition
+    data class QuestOrReward(val requireCompletedQuestCount: Int = 0, val minCoins: Int = 0) : RoutineCondition
+}
+
+sealed interface RoutineAction {
+    data class BlockCategories(val categories: Set<AppCategory>) : RoutineAction
+    data class AllowOnlyCategories(val categories: Set<AppCategory>) : RoutineAction
+    data class OverrideCategoryLimit(val category: AppCategory, val limitMinutes: Int) : RoutineAction
+    data object EnableSafeWeb : RoutineAction
+    data class BlockWebDomains(val domains: Set<String>) : RoutineAction
+    data class GrantBonusMinutes(val minutes: Int) : RoutineAction
+}
+
+data class Routine(
+    val id: String,
+    val name: String,
+    val icon: String = "clock",
+    val enabled: Boolean = true,
+    val priority: Int = 10,
+    val conditions: List<RoutineCondition> = emptyList(),
+    val actions: List<RoutineAction> = emptyList(),
 )
 
 data class FamilyAlert(
@@ -112,6 +159,9 @@ data class FamilyState(
     val quests: List<QuestItem> = emptyList(),
     val rewards: List<RewardItem> = emptyList(),
     val appRules: List<AppRule> = emptyList(),
+    val categoryLimits: List<CategoryLimit> = emptyList(),
+    val webFilter: WebFilterPolicy = WebFilterPolicy(),
+    val routines: List<Routine> = emptyList(),
     val schedules: List<ScheduleRule> = emptyList(),
     val geofences: List<GeofenceZone> = emptyList(),
     val alerts: List<FamilyAlert> = emptyList(),

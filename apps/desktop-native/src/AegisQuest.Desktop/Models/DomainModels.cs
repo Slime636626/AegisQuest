@@ -33,6 +33,20 @@ public enum QuestStatus
 }
 
 /// <summary>
+/// Smart app categories distinguishing video games from educational and utility apps.
+/// </summary>
+public enum AppCategory
+{
+    VideoGames,
+    Educational,
+    Social,
+    VideoMedia,
+    Browsers,
+    ToolsCreativity,
+    Other
+}
+
+/// <summary>
 /// Represents an authenticated parent session returned by Firebase Auth REST API.
 /// </summary>
 public sealed record AuthSession(
@@ -119,7 +133,8 @@ public sealed partial class ChildProfile : ObservableObject
 }
 
 /// <summary>
-/// Represents an allowed app or website rule configured by the parent.
+/// Represents a tracked app or website rule configured by the parent,
+/// including smart category tagging and color-coded remaining time helpers.
 /// </summary>
 public sealed partial class AppAccessRule : ObservableObject
 {
@@ -130,9 +145,17 @@ public sealed partial class AppAccessRule : ObservableObject
     [ObservableProperty]
     public partial string Name { get; set; } = string.Empty;
 
-    /// <summary>Category shown to the child (e.g. Hry, Učenie, Video).</summary>
+    /// <summary>Category shown to the child (e.g. Videohry, Edukatívne, Video a hudba).</summary>
     [ObservableProperty]
     public partial string Category { get; set; } = string.Empty;
+
+    /// <summary>Smart classification category.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CategoryLabelSk))]
+    public partial AppCategory AppCategory { get; set; } = AppCategory.Other;
+
+    /// <summary>Friendly tags describing the app (e.g. "Hra", "Online", "Škola").</summary>
+    public List<string> Tags { get; set; } = [];
 
     /// <summary>Domain or executable pattern enforced by the parent.</summary>
     [ObservableProperty]
@@ -140,11 +163,192 @@ public sealed partial class AppAccessRule : ObservableObject
 
     /// <summary>Whether the app or website is currently allowed.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingMinutes), nameof(RemainingRatio), nameof(RemainingPercent), nameof(TimeStatusColorHex), nameof(StatusDisplaySk))]
     public partial bool IsAllowed { get; set; } = true;
 
-    /// <summary>Optional daily minute limit for this specific app or site.</summary>
+    /// <summary>Daily minute limit for this specific app or site (0 = blocked).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingMinutes), nameof(RemainingRatio), nameof(RemainingPercent), nameof(TimeStatusColorHex), nameof(StatusDisplaySk))]
     public partial int DailyMinutes { get; set; } = 60;
+
+    /// <summary>Minutes already spent in this app today.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingMinutes), nameof(RemainingRatio), nameof(RemainingPercent), nameof(TimeStatusColorHex), nameof(StatusDisplaySk))]
+    public partial int UsedMinutesToday { get; set; }
+
+    /// <summary>True when this app has no daily time cap (e.g. educational apps).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingMinutes), nameof(RemainingRatio), nameof(RemainingPercent), nameof(TimeStatusColorHex), nameof(StatusDisplaySk))]
+    public partial bool IsUnlimited { get; set; }
+
+    /// <summary>Formatted tags string for compact UI display.</summary>
+    public string TagsSummary => Tags.Count == 0 ? CategoryLabelSk : string.Join(" · ", Tags);
+
+    /// <summary>Slovak human-friendly label for <see cref="AppCategory"/>.</summary>
+    public string CategoryLabelSk => AppCategory switch
+    {
+        AppCategory.VideoGames => "Videohry",
+        AppCategory.Educational => "Edukatívne",
+        AppCategory.Social => "Sociálne siete",
+        AppCategory.VideoMedia => "Video a hudba",
+        AppCategory.Browsers => "Prehliadače",
+        AppCategory.ToolsCreativity => "Nástroje a tvorba",
+        _ => "Ostatné"
+    };
+
+    /// <summary>Remaining minutes today (0 if blocked).</summary>
+    public int RemainingMinutes => !IsAllowed
+        ? 0
+        : (IsUnlimited ? DailyMinutes : Math.Max(0, DailyMinutes - UsedMinutesToday));
+
+    /// <summary>Remaining time ratio between 0.0 and 1.0 for progress bars.</summary>
+    public double RemainingRatio
+    {
+        get
+        {
+            if (!IsAllowed) return 0.0;
+            if (IsUnlimited) return 1.0;
+            if (DailyMinutes <= 0) return 0.0;
+            return Math.Clamp((double)RemainingMinutes / DailyMinutes, 0.0, 1.0);
+        }
+    }
+
+    /// <summary>Remaining time percentage between 0 and 100.</summary>
+    public double RemainingPercent => Math.Round(RemainingRatio * 100.0, 0);
+
+    /// <summary>
+    /// Color-coded status hex:
+    /// <c>&gt;50%</c> green (<c>#22C55E</c>), <c>20–50%</c> gold/amber (<c>#EAB308</c>),
+    /// <c>&lt;20%</c> or blocked red (<c>#EF4444</c>).
+    /// </summary>
+    public string TimeStatusColorHex
+    {
+        get
+        {
+            if (!IsAllowed || (!IsUnlimited && DailyMinutes <= 0)) return "#EF4444";
+            if (IsUnlimited) return "#22C55E";
+            if (RemainingRatio > 0.5) return "#22C55E";
+            if (RemainingRatio >= 0.2) return "#EAB308";
+            return "#EF4444";
+        }
+    }
+
+    /// <summary>Kid-friendly status badge text.</summary>
+    public string StatusDisplaySk => !IsAllowed || (!IsUnlimited && DailyMinutes <= 0)
+        ? "Zamknutá"
+        : (IsUnlimited ? "Bez limitu" : "Povolená");
+
+    /// <summary>Kid-friendly remaining-time caption.</summary>
+    public string RemainingDisplayText => !IsAllowed || (!IsUnlimited && DailyMinutes <= 0)
+        ? "Zamknutá"
+        : (IsUnlimited ? "Bez limitu" : $"Zostáva {RemainingMinutes} z {DailyMinutes} min");
+}
+
+/// <summary>
+/// Per-category daily limit preset controlled by the parent.
+/// </summary>
+public sealed partial class CategoryLimit : ObservableObject
+{
+    /// <summary>Target smart category.</summary>
+    public required AppCategory Category { get; init; }
+
+    /// <summary>Human-friendly Slovak category label.</summary>
+    [ObservableProperty]
+    public partial string LabelSk { get; set; } = string.Empty;
+
+    /// <summary>Daily limit in minutes (-1 = unlimited, 0 = blocked).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LimitDisplayText))]
+    public partial int DailyLimitMinutes { get; set; } = 60;
+
+    /// <summary>Whether the entire category is currently blocked.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LimitDisplayText))]
+    public partial bool IsBlocked { get; set; }
+
+    /// <summary>Formatted display string for the slider card.</summary>
+    public string LimitDisplayText => IsBlocked || DailyLimitMinutes == 0
+        ? "Blokované"
+        : (DailyLimitMinutes < 0 ? "Bez limitu" : $"{DailyLimitMinutes} min / deň");
+}
+
+/// <summary>
+/// Parent-configurable web safety & 1-tap service filter settings.
+/// </summary>
+public sealed partial class WebFilterSettings : ObservableObject
+{
+    /// <summary>Master Safe Web toggle.</summary>
+    [ObservableProperty]
+    public partial bool IsEnabled { get; set; } = true;
+
+    /// <summary>Enforce SafeSearch on supported search engines.</summary>
+    [ObservableProperty]
+    public partial bool SafeSearchEnabled { get; set; } = true;
+
+    /// <summary>Blocked service preset IDs (e.g. "tiktok", "youtube", "adult_18").</summary>
+    public List<string> BlockedServices { get; set; } = [];
+
+    /// <summary>Custom blocked domain names entered by the parent.</summary>
+    public List<string> BlockedDomains { get; set; } = [];
+}
+
+/// <summary>
+/// Unified routine rule combining time window, days, location/place, and quest/coin conditions.
+/// </summary>
+public sealed partial class RoutineRule : ObservableObject
+{
+    /// <summary>Unique identifier of the routine.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Short Slovak display name (e.g. "Škola", "Večierka").</summary>
+    [ObservableProperty]
+    public partial string Name { get; set; } = string.Empty;
+
+    /// <summary>Optional short emoji or icon symbol.</summary>
+    [ObservableProperty]
+    public partial string Icon { get; set; } = "🛡️";
+
+    /// <summary>Whether this routine is currently enabled.</summary>
+    [ObservableProperty]
+    public partial bool IsEnabled { get; set; } = true;
+
+    /// <summary>Optional start time in HH:mm format.</summary>
+    [ObservableProperty]
+    public partial string StartTime { get; set; } = string.Empty;
+
+    /// <summary>Optional end time in HH:mm format.</summary>
+    [ObservableProperty]
+    public partial string EndTime { get; set; } = string.Empty;
+
+    /// <summary>Active days of week (0=Sun..6=Sat or 1=Mon..7=Sun using <see cref="DayOfWeek"/> values).</summary>
+    public List<DayOfWeek> ActiveDays { get; set; } = [];
+
+    /// <summary>Optional place/zone name (e.g. "Škola", "Doma").</summary>
+    [ObservableProperty]
+    public partial string PlaceName { get; set; } = string.Empty;
+
+    /// <summary>Optional quest requirement label (e.g. "Splň domácu úlohu").</summary>
+    [ObservableProperty]
+    public partial string QuestCondition { get; set; } = string.Empty;
+
+    /// <summary>Categories blocked while this routine is active.</summary>
+    public List<AppCategory> BlockedCategories { get; set; } = [];
+
+    /// <summary>Short human-friendly summary of conditions.</summary>
+    public string ConditionSummary
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(StartTime) && !string.IsNullOrWhiteSpace(EndTime))
+                parts.Add($"{StartTime}–{EndTime}");
+            if (!string.IsNullOrWhiteSpace(PlaceName))
+                parts.Add(PlaceName);
+            if (!string.IsNullOrWhiteSpace(QuestCondition))
+                parts.Add(QuestCondition);
+            return parts.Count == 0 ? "Vždy aktívna" : string.Join(" · ", parts);
+        }
+    }
 }
 
 /// <summary>
@@ -257,6 +461,9 @@ public sealed class FamilyWorkspaceState
     public string BedtimeEnd { get; set; } = "07:00";
     public List<ChildProfile> Children { get; set; } = [];
     public List<AppAccessRule> AppRules { get; set; } = [];
+    public List<CategoryLimit> CategoryLimits { get; set; } = [];
+    public WebFilterSettings WebFilter { get; set; } = new();
+    public List<RoutineRule> Routines { get; set; } = [];
     public List<QuestItem> Quests { get; set; } = [];
     public List<RewardShopItem> Rewards { get; set; } = [];
     public List<ParentRequestItem> PendingRequests { get; set; } = [];

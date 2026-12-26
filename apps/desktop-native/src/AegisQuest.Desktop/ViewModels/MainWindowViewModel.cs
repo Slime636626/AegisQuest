@@ -178,6 +178,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ParentCenter.AppRules.Clear();
         foreach (var rule in _workspaceState.AppRules) ParentCenter.AppRules.Add(rule);
 
+        ParentCenter.CategoryLimits.Clear();
+        foreach (var limit in _workspaceState.CategoryLimits) ParentCenter.CategoryLimits.Add(limit);
+        ParentCenter.EnsureDefaultCategoryLimits();
+
+        ParentCenter.IsWebFilterEnabled = _workspaceState.WebFilter.IsEnabled;
+        ParentCenter.IsSafeSearchEnabled = _workspaceState.WebFilter.SafeSearchEnabled;
+        foreach (var preset in ParentCenter.WebServicePresets)
+            preset.IsBlocked = _workspaceState.WebFilter.BlockedServices.Contains(preset.Id, StringComparer.OrdinalIgnoreCase);
+
+        ParentCenter.BlockedDomains.Clear();
+        foreach (var domain in _workspaceState.WebFilter.BlockedDomains)
+            ParentCenter.BlockedDomains.Add(domain);
+
+        ParentCenter.Routines.Clear();
+        foreach (var routine in _workspaceState.Routines)
+            ParentCenter.Routines.Add(routine);
+
         ParentCenter.Quests.Clear();
         foreach (var quest in _workspaceState.Quests) ParentCenter.Quests.Add(quest);
 
@@ -196,10 +213,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         ChildMode.Language = ParentCenter.Language;
         ChildMode.ActiveChild = ParentCenter.Children.FirstOrDefault();
+        ChildMode.IsSafeWebEnabled = ParentCenter.IsWebFilterEnabled;
 
         ChildMode.MyApps.Clear();
-        foreach (var rule in ParentCenter.AppRules.Where(r => r.IsAllowed))
+        foreach (var rule in ParentCenter.AppRules)
             ChildMode.MyApps.Add(rule);
+
+        ChildMode.ActiveRoutines.Clear();
+        var now = DateTime.Now;
+        foreach (var routine in RoutineEvaluator.GetActiveRoutines(ParentCenter.Routines, now.TimeOfDay, now.DayOfWeek))
+            ChildMode.ActiveRoutines.Add(routine);
 
         ChildMode.Quests.Clear();
         foreach (var quest in ParentCenter.Quests)
@@ -223,6 +246,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _workspaceState.BedtimeEnd = ParentCenter.BedtimeEnd;
         _workspaceState.Children = [.. ParentCenter.Children];
         _workspaceState.AppRules = [.. ParentCenter.AppRules];
+        _workspaceState.CategoryLimits = [.. ParentCenter.CategoryLimits];
+        _workspaceState.WebFilter = new WebFilterSettings
+        {
+            IsEnabled = ParentCenter.IsWebFilterEnabled,
+            SafeSearchEnabled = ParentCenter.IsSafeSearchEnabled,
+            BlockedServices = [.. ParentCenter.WebServicePresets.Where(p => p.IsBlocked).Select(p => p.Id)],
+            BlockedDomains = [.. ParentCenter.BlockedDomains]
+        };
+        _workspaceState.Routines = [.. ParentCenter.Routines];
         _workspaceState.Quests = [.. ParentCenter.Quests];
         _workspaceState.Rewards = [.. ParentCenter.Rewards];
         _workspaceState.PendingRequests = [.. ParentCenter.PendingRequests];

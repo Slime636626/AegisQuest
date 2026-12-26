@@ -35,10 +35,21 @@ export interface ChildRecord extends ChildRpgProfile {
   createdAt: string;
 }
 
+export type AppCategory =
+  | 'VIDEO_GAMES'
+  | 'EDUCATIONAL'
+  | 'SOCIAL'
+  | 'VIDEO_MEDIA'
+  | 'BROWSERS'
+  | 'TOOLS_CREATIVITY'
+  | 'OTHER';
+
 export interface InstalledAppRecord {
   packageName: string;
   label: string;
   category: string;
+  appCategory?: AppCategory;
+  tags?: string[];
   isSystemApp?: boolean;
   usedMinutesToday?: number;
   lastDetectedAt: string;
@@ -48,9 +59,62 @@ export interface AppLimitRuleRecord {
   packageName: string;
   label: string;
   category?: string;
+  appCategory?: AppCategory;
+  tags?: string[];
   blocked: boolean;
   dailyLimitMinutes: number;
   updatedAt: string;
+}
+
+export interface CategoryLimitRecord {
+  category: AppCategory;
+  labelSk: string;
+  /** `-1` = unlimited, `0` = blocked, `>0` = daily minute cap */
+  dailyLimitMinutes: number;
+  blocked: boolean;
+  updatedAt: string;
+}
+
+export type RoutineCondition =
+  | { type: 'TIME_WINDOW'; start: string; end: string }
+  | { type: 'DAYS_OF_WEEK'; days: number[] }
+  | { type: 'LOCATION_GEOFENCE'; zoneId?: string; zoneName?: string; mode?: 'INSIDE' | 'OUTSIDE' }
+  | { type: 'QUEST_OR_REWARD'; minQuestsCompleted?: number; minCoins?: number };
+
+export type RoutineAction =
+  | { type: 'BLOCK_CATEGORIES'; categories: AppCategory[] }
+  | { type: 'ALLOW_ONLY_CATEGORIES'; categories: AppCategory[] }
+  | {
+      type: 'OVERRIDE_APP_LIMIT';
+      packageName: string;
+      label?: string;
+      blocked: boolean;
+      dailyLimitMinutes: number;
+    }
+  | { type: 'ENABLE_SAFE_WEB'; safeSearch?: boolean }
+  | { type: 'BLOCK_WEB_DOMAINS'; domains: string[] }
+  | { type: 'GRANT_REWARD'; bonusMinutes?: number; coins?: number };
+
+export interface RoutineRecord {
+  routineId: string;
+  familyId: string;
+  name: string;
+  icon: string;
+  enabled: boolean;
+  priority: number;
+  conditions: RoutineCondition[];
+  actions: RoutineAction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebFilterPolicyRecord {
+  enabled: boolean;
+  safeSearch: boolean;
+  blockedServices: string[];
+  blockedDomains: string[];
+  allowlistDomains: string[];
+  browserMode: BrowserMode;
 }
 
 export interface DeviceRecord {
@@ -173,6 +237,8 @@ export interface FamilyRulesRecord {
   allowedApps: string[];
   lockedApps: string[];
   appLimits: AppLimitRuleRecord[];
+  categoryLimits?: CategoryLimitRecord[];
+  webFilter?: WebFilterPolicyRecord;
   updatedAt: string;
 }
 
@@ -230,6 +296,7 @@ export interface StoreSnapshot {
   timePools: TimePoolRecord[];
   geofenceZones: GeofenceZoneRecord[];
   enrollTokens: EnrollTokenRecord[];
+  routines?: RoutineRecord[];
 }
 
 export class AegisStore {
@@ -251,6 +318,7 @@ export class AegisStore {
   public readonly timePools = new Map<string, TimePoolRecord>();
   public readonly geofenceZones = new Map<string, GeofenceZoneRecord>();
   public readonly enrollTokens = new Map<string, EnrollTokenRecord>();
+  public readonly routines = new Map<string, RoutineRecord>();
 
   createFamily(familyName: string): FamilyRecord {
     const keys = generateEs256KeyPair();
@@ -545,6 +613,7 @@ export class AegisStore {
       rules: this.familyRules.get(familyId) ?? null,
       timePools: [...this.timePools.values()].filter((p) => p.familyId === familyId),
       geofenceZones: [...this.geofenceZones.values()].filter((z) => z.familyId === familyId),
+      routines: [...this.routines.values()].filter((r) => r.familyId === familyId),
     };
   }
 
@@ -591,6 +660,9 @@ export class AegisStore {
     for (const [code, t] of this.enrollTokens.entries()) {
       if (t.familyId === familyId) this.enrollTokens.delete(code);
     }
+    for (const [id, r] of this.routines.entries()) {
+      if (r.familyId === familyId) this.routines.delete(id);
+    }
     this.familyRules.delete(familyId);
 
     this.pruneArray(this.rewardLedger, (r) => r.familyId === familyId);
@@ -622,6 +694,7 @@ export class AegisStore {
       timePools: [...this.timePools.values()],
       geofenceZones: [...this.geofenceZones.values()],
       enrollTokens: [...this.enrollTokens.values()],
+      routines: [...this.routines.values()],
     };
   }
 
@@ -644,6 +717,7 @@ export class AegisStore {
     this.timePools.clear();
     this.geofenceZones.clear();
     this.enrollTokens.clear();
+    this.routines.clear();
 
     for (const f of snap.families ?? []) this.families.set(f.familyId, f);
     for (const u of snap.users ?? []) {
@@ -670,6 +744,7 @@ export class AegisStore {
     for (const tp of snap.timePools ?? []) this.timePools.set(tp.poolId, tp);
     for (const z of snap.geofenceZones ?? []) this.geofenceZones.set(z.zoneId, z);
     for (const et of snap.enrollTokens ?? []) this.enrollTokens.set(et.code, et);
+    for (const rt of snap.routines ?? []) this.routines.set(rt.routineId, rt);
   }
 
   save(): void {

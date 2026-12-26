@@ -87,10 +87,149 @@ export interface GeofenceZone {
   activeChildren: string[];
 }
 
+export type AppCategory =
+  | 'VIDEO_GAMES'
+  | 'EDUCATIONAL'
+  | 'SOCIAL'
+  | 'VIDEO_MEDIA'
+  | 'BROWSERS'
+  | 'TOOLS_CREATIVITY'
+  | 'OTHER';
+
+export interface CategoryLimit {
+  category: AppCategory;
+  labelSk: string;
+  labelEn: string;
+  dailyLimitMinutes: number; // -1 = unlimited, 0 = blocked
+  blocked: boolean;
+  updatedAt?: string;
+}
+
+export interface WebFilterPolicy {
+  enabled: boolean;
+  safeSearch: boolean;
+  blockedServices: string[];
+  blockedDomains: string[];
+  allowlistDomains: string[];
+  browserMode: 'BLOCKLIST_PLUS_SERVICES' | 'ALLOWLIST_ONLY';
+}
+
+export type RoutineCondition =
+  | { type: 'TIME_WINDOW'; start: string; end: string }
+  | { type: 'DAYS_OF_WEEK'; days: number[] }
+  | { type: 'LOCATION_GEOFENCE'; zoneName: string; zoneId?: string; radiusMeters?: number }
+  | { type: 'QUEST_OR_REWARD'; label: string; minCoins?: number };
+
+export type RoutineAction =
+  | { type: 'BLOCK_CATEGORIES'; categories: AppCategory[] }
+  | { type: 'ALLOW_ONLY_CATEGORIES'; categories: AppCategory[] }
+  | { type: 'OVERRIDE_APP_LIMIT'; category: AppCategory; dailyLimitMinutes: number }
+  | { type: 'ENABLE_SAFE_WEB'; enabled: boolean }
+  | { type: 'BLOCK_WEB_DOMAINS'; domains: string[] }
+  | { type: 'GRANT_REWARD'; minutes: number };
+
+export interface Routine {
+  routineId: string;
+  name: string;
+  icon: string;
+  enabled: boolean;
+  priority: number;
+  conditions: RoutineCondition[];
+  actions: RoutineAction[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type TimeColorTier = 'green' | 'amber' | 'red';
+
+export function remainingTimeColorTier(
+  remainingMinutes: number,
+  limitMinutes: number,
+): TimeColorTier {
+  if (limitMinutes < 0) return 'green';
+  if (limitMinutes === 0 || remainingMinutes <= 0) return 'red';
+  const ratio = remainingMinutes / limitMinutes;
+  if (ratio > 0.5) return 'green';
+  if (ratio >= 0.2) return 'amber';
+  return 'red';
+}
+
+export function buildDefaultCategoryLimits(): CategoryLimit[] {
+  return [
+    { category: 'VIDEO_GAMES', labelSk: 'Videohry', labelEn: 'Video Games', dailyLimitMinutes: 45, blocked: false },
+    { category: 'SOCIAL', labelSk: 'Sociálne siete', labelEn: 'Social', dailyLimitMinutes: 30, blocked: false },
+    { category: 'VIDEO_MEDIA', labelSk: 'Video a hudba', labelEn: 'Video & Media', dailyLimitMinutes: 60, blocked: false },
+    { category: 'BROWSERS', labelSk: 'Prehliadače', labelEn: 'Browsers', dailyLimitMinutes: 60, blocked: false },
+    { category: 'EDUCATIONAL', labelSk: 'Edukatívne', labelEn: 'Educational', dailyLimitMinutes: -1, blocked: false },
+    { category: 'TOOLS_CREATIVITY', labelSk: 'Nástroje a tvorba', labelEn: 'Tools & Creativity', dailyLimitMinutes: -1, blocked: false },
+    { category: 'OTHER', labelSk: 'Ostatné', labelEn: 'Other', dailyLimitMinutes: 60, blocked: false },
+  ];
+}
+
+export function buildRoutineTemplates(): Routine[] {
+  return [
+    {
+      routineId: 'tpl-school',
+      name: 'Škola / School Focus',
+      icon: '🎓',
+      enabled: false,
+      priority: 90,
+      conditions: [
+        { type: 'TIME_WINDOW', start: '08:00', end: '14:00' },
+        { type: 'DAYS_OF_WEEK', days: [1, 2, 3, 4, 5] },
+        { type: 'LOCATION_GEOFENCE', zoneName: 'Škola', radiusMeters: 180 },
+      ],
+      actions: [
+        { type: 'BLOCK_CATEGORIES', categories: ['VIDEO_GAMES', 'SOCIAL', 'VIDEO_MEDIA'] },
+        { type: 'ENABLE_SAFE_WEB', enabled: true },
+      ],
+    },
+    {
+      routineId: 'tpl-bedtime',
+      name: 'Večierka / Bedtime',
+      icon: '🌙',
+      enabled: false,
+      priority: 100,
+      conditions: [{ type: 'TIME_WINDOW', start: '21:00', end: '07:00' }],
+      actions: [
+        { type: 'ALLOW_ONLY_CATEGORIES', categories: ['EDUCATIONAL'] },
+        { type: 'ENABLE_SAFE_WEB', enabled: true },
+      ],
+    },
+    {
+      routineId: 'tpl-homework',
+      name: 'Domáce úlohy / Homework First',
+      icon: '📚',
+      enabled: false,
+      priority: 80,
+      conditions: [
+        { type: 'TIME_WINDOW', start: '15:00', end: '17:00' },
+        { type: 'QUEST_OR_REWARD', label: 'Splnená 1 úloha' },
+      ],
+      actions: [
+        { type: 'BLOCK_CATEGORIES', categories: ['VIDEO_GAMES'] },
+        { type: 'GRANT_REWARD', minutes: 20 },
+      ],
+    },
+  ];
+}
+
+export const WEB_FILTER_PRESETS: Array<{ id: string; labelSk: string; labelEn: string }> = [
+  { id: 'tiktok', labelSk: 'TikTok', labelEn: 'TikTok' },
+  { id: 'youtube', labelSk: 'YouTube', labelEn: 'YouTube' },
+  { id: 'instagram', labelSk: 'Instagram', labelEn: 'Instagram' },
+  { id: 'roblox', labelSk: 'Roblox', labelEn: 'Roblox' },
+  { id: 'discord', labelSk: 'Discord', labelEn: 'Discord' },
+  { id: 'gaming_web', labelSk: 'Webové hry', labelEn: 'Web Games' },
+  { id: 'adult_18', labelSk: '18+ obsah', labelEn: '18+ Content' },
+];
+
 export interface InstalledAppInfo {
   packageName: string;
   label: string;
   category: string;
+  appCategory?: AppCategory;
+  tags?: string[];
   isSystemApp?: boolean;
   usedMinutesToday?: number;
   lastDetectedAt?: string;
@@ -100,6 +239,8 @@ export interface AppLimitRule {
   packageName: string;
   label: string;
   category?: string;
+  appCategory?: AppCategory;
+  tags?: string[];
   blocked: boolean;
   dailyLimitMinutes: number;
   updatedAt?: string;
@@ -115,6 +256,9 @@ export interface GuardState {
   networkPolicy: NetworkFilterPolicy;
   installedApps?: InstalledAppInfo[];
   appLimits?: AppLimitRule[];
+  categoryLimits?: CategoryLimit[];
+  webFilter?: WebFilterPolicy;
+  routines?: Routine[];
   domainTestInput: string;
   domainTestResult: DomainMatchResult | null;
   zones: GeofenceZone[];

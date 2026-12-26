@@ -13,6 +13,7 @@ public enum ParentTab
 {
     TimePools,
     AppsAndWeb,
+    Routines,
     Quests,
     Approvals,
     RewardShop,
@@ -20,8 +21,20 @@ public enum ParentTab
 }
 
 /// <summary>
-/// ViewModel for the Parent Control Center managing Time Pools, Apps/Web Blocking,
-/// Quests (with mandatory photo proof toggle), Approvals, Reward Shop, and Settings.
+/// Represents a 1-tap web service preset toggle in Parent Center.
+/// </summary>
+public sealed partial class WebServicePreset : ObservableObject
+{
+    public required string Id { get; init; }
+    public required string Label { get; init; }
+
+    [ObservableProperty]
+    public partial bool IsBlocked { get; set; }
+}
+
+/// <summary>
+/// ViewModel for the Parent Control Center managing Time Pools, Smart Apps/Web Filters,
+/// Unified Routines, Quests (with mandatory photo proof toggle), Approvals, Reward Shop, and Settings.
 /// </summary>
 public sealed partial class ParentCenterViewModel(
     ILocalAgentBridgeClient agentBridge,
@@ -60,6 +73,16 @@ public sealed partial class ParentCenterViewModel(
     [ObservableProperty]
     public partial string BedtimeEnd { get; set; } = "07:00";
 
+    // Web filter controls
+    [ObservableProperty]
+    public partial bool IsWebFilterEnabled { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool IsSafeSearchEnabled { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string NewBlockedDomain { get; set; } = string.Empty;
+
     // New child form
     [ObservableProperty]
     public partial string NewChildName { get; set; } = string.Empty;
@@ -75,7 +98,7 @@ public sealed partial class ParentCenterViewModel(
     public partial string NewAppName { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial string NewAppCategory { get; set; } = "Hry";
+    public partial string NewAppCategory { get; set; } = "Videohry";
 
     [ObservableProperty]
     public partial string NewAppPattern { get; set; } = string.Empty;
@@ -127,6 +150,20 @@ public sealed partial class ParentCenterViewModel(
 
     public ObservableCollection<ChildProfile> Children { get; } = [];
     public ObservableCollection<AppAccessRule> AppRules { get; } = [];
+    public ObservableCollection<CategoryLimit> CategoryLimits { get; } = [];
+    public ObservableCollection<WebServicePreset> WebServicePresets { get; } =
+    [
+        new() { Id = "tiktok", Label = "TikTok" },
+        new() { Id = "youtube", Label = "YouTube" },
+        new() { Id = "instagram", Label = "Instagram" },
+        new() { Id = "roblox", Label = "Roblox" },
+        new() { Id = "discord", Label = "Discord" },
+        new() { Id = "gaming_web", Label = "Webové hry" },
+        new() { Id = "adult_18", Label = "18+ obsah" }
+    ];
+    public ObservableCollection<string> BlockedDomains { get; } = [];
+    public ObservableCollection<RoutineRule> Routines { get; } = [];
+    public ObservableCollection<RoutineRule> RoutineTemplates { get; } = [.. RoutineEvaluator.BuildTemplates()];
     public ObservableCollection<QuestItem> Quests { get; } = [];
     public ObservableCollection<QuestItem> PendingQuests { get; } = [];
     public ObservableCollection<RewardShopItem> Rewards { get; } = [];
@@ -134,6 +171,7 @@ public sealed partial class ParentCenterViewModel(
 
     public bool IsTimePoolsTab => SelectedTab == ParentTab.TimePools;
     public bool IsAppsAndWebTab => SelectedTab == ParentTab.AppsAndWeb;
+    public bool IsRoutinesTab => SelectedTab == ParentTab.Routines;
     public bool IsQuestsTab => SelectedTab == ParentTab.Quests;
     public bool IsApprovalsTab => SelectedTab == ParentTab.Approvals;
     public bool IsRewardShopTab => SelectedTab == ParentTab.RewardShop;
@@ -141,15 +179,26 @@ public sealed partial class ParentCenterViewModel(
 
     public int PendingApprovalsCount => PendingQuests.Count + PendingRequests.Count(r => !r.IsResolved);
     public bool HasNoPendingApprovals => PendingApprovalsCount == 0;
+    public bool HasNoRoutines => Routines.Count == 0;
 
     partial void OnSelectedTabChanged(ParentTab value)
     {
         OnPropertyChanged(nameof(IsTimePoolsTab));
         OnPropertyChanged(nameof(IsAppsAndWebTab));
+        OnPropertyChanged(nameof(IsRoutinesTab));
         OnPropertyChanged(nameof(IsQuestsTab));
         OnPropertyChanged(nameof(IsApprovalsTab));
         OnPropertyChanged(nameof(IsRewardShopTab));
         OnPropertyChanged(nameof(IsSettingsTab));
+    }
+
+    public void EnsureDefaultCategoryLimits()
+    {
+        if (CategoryLimits.Count == 0)
+        {
+            foreach (var preset in DesktopAppCategorizer.BuildDefaultCategoryLimits())
+                CategoryLimits.Add(preset);
+        }
     }
 
     public void SyncPendingQuests()
@@ -162,6 +211,7 @@ public sealed partial class ParentCenterViewModel(
 
         OnPropertyChanged(nameof(PendingApprovalsCount));
         OnPropertyChanged(nameof(HasNoPendingApprovals));
+        OnPropertyChanged(nameof(HasNoRoutines));
     }
 
     [RelayCommand]
@@ -190,6 +240,10 @@ public sealed partial class ParentCenterViewModel(
             RemainingMinutesToday = limit
         });
 
+        EnsureDefaultCategoryLimits();
+        if (AppRules.Count > 0)
+            DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
+
         NewChildName = string.Empty;
         StatusMessage = "Dieťa bolo pridané.";
         _onStateChanged();
@@ -204,28 +258,34 @@ public sealed partial class ParentCenterViewModel(
             return;
         }
 
+        var classification = DesktopAppCategorizer.Classify(NewAppName, NewAppPattern, NewAppCategory);
         AppRules.Add(new AppAccessRule
         {
             Id = Guid.NewGuid().ToString("N"),
             Name = NewAppName.Trim(),
-            Category = string.IsNullOrWhiteSpace(NewAppCategory) ? "Ostatné" : NewAppCategory.Trim(),
+            Category = classification.LabelSk,
+            AppCategory = classification.Category,
+            Tags = [.. classification.Tags],
             TargetPattern = NewAppPattern.Trim(),
             IsAllowed = NewAppIsAllowed,
-            DailyMinutes = Math.Clamp(NewAppDailyMinutes, 0, 600)
+            DailyMinutes = NewAppIsAllowed ? Math.Clamp(NewAppDailyMinutes, 15, 600) : 0
         });
 
         NewAppName = string.Empty;
         NewAppPattern = string.Empty;
-        StatusMessage = "Pravidlo bolo pridané.";
+        StatusMessage = $"Pravidlo bolo pridané ({classification.LabelSk}).";
         _onStateChanged();
     }
 
     [RelayCommand]
     private void ScanInstalledApps()
     {
+        EnsureDefaultCategoryLimits();
         var detected = _installedAppsScanner.ScanInstalledApps();
         var existingCount = AppRules.Count;
         var merged = DesktopInstalledAppsScanner.MergeDetectedApps(detected, AppRules);
+
+        DesktopAppCategorizer.AutoCategorizeRules(merged, CategoryLimits, applyLimitPreset: false);
 
         AppRules.Clear();
         foreach (var rule in merged)
@@ -239,6 +299,111 @@ public sealed partial class ParentCenterViewModel(
     }
 
     [RelayCommand]
+    private void AutoCategorizeApps()
+    {
+        EnsureDefaultCategoryLimits();
+        DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
+        StatusMessage = "Aplikácie boli automaticky roztriedené podľa kategórií.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ApplyCategoryLimits()
+    {
+        DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
+        StatusMessage = "Kategóriové limity boli použité na aplikácie.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ToggleWebServicePreset(WebServicePreset? preset)
+    {
+        if (preset is null)
+            return;
+
+        preset.IsBlocked = !preset.IsBlocked;
+        StatusMessage = preset.IsBlocked
+            ? $"Webová služba „{preset.Label}“ je teraz blokovaná."
+            : $"Webová služba „{preset.Label}“ je teraz povolená.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddBlockedDomain()
+    {
+        var domain = NewBlockedDomain.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(domain))
+            return;
+
+        if (!BlockedDomains.Contains(domain, StringComparer.OrdinalIgnoreCase))
+            BlockedDomains.Add(domain);
+
+        NewBlockedDomain = string.Empty;
+        StatusMessage = $"Stránka „{domain}“ bola pridaná do zoznamu blokovaných.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveBlockedDomain(string? domain)
+    {
+        if (string.IsNullOrWhiteSpace(domain))
+            return;
+
+        BlockedDomains.Remove(domain);
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddRoutineFromTemplate(RoutineRule? template)
+    {
+        if (template is null)
+            return;
+
+        var copy = new RoutineRule
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Name = template.Name,
+            Icon = template.Icon,
+            IsEnabled = true,
+            StartTime = template.StartTime,
+            EndTime = template.EndTime,
+            ActiveDays = [.. template.ActiveDays],
+            PlaceName = template.PlaceName,
+            QuestCondition = template.QuestCondition,
+            BlockedCategories = [.. template.BlockedCategories]
+        };
+
+        Routines.Add(copy);
+        OnPropertyChanged(nameof(HasNoRoutines));
+        StatusMessage = $"Rutina „{copy.Name}“ bola aktivovaná.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ToggleRoutine(RoutineRule? routine)
+    {
+        if (routine is null)
+            return;
+
+        routine.IsEnabled = !routine.IsEnabled;
+        StatusMessage = routine.IsEnabled
+            ? $"Rutina „{routine.Name}“ je zapnutá."
+            : $"Rutina „{routine.Name}“ je pozastavená.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveRoutine(RoutineRule? routine)
+    {
+        if (routine is null)
+            return;
+
+        Routines.Remove(routine);
+        OnPropertyChanged(nameof(HasNoRoutines));
+        _onStateChanged();
+    }
+
+    [RelayCommand]
     private void ToggleAppRule(AppAccessRule? rule)
     {
         if (rule is null)
@@ -246,9 +411,14 @@ public sealed partial class ParentCenterViewModel(
 
         rule.IsAllowed = !rule.IsAllowed;
         if (!rule.IsAllowed)
+        {
+            rule.IsUnlimited = false;
             rule.DailyMinutes = 0;
-        else if (rule.DailyMinutes == 0)
+        }
+        else if (rule.DailyMinutes == 0 && !rule.IsUnlimited)
+        {
             rule.DailyMinutes = 60;
+        }
 
         StatusMessage = rule.IsAllowed
             ? $"„{rule.Name}“ je teraz povolené."
@@ -262,7 +432,7 @@ public sealed partial class ParentCenterViewModel(
         if (rule is null)
             return;
 
-        rule.IsAllowed = rule.DailyMinutes > 0;
+        rule.IsAllowed = rule.DailyMinutes > 0 || rule.IsUnlimited;
         StatusMessage = rule.IsAllowed
             ? $"Limit pre „{rule.Name}“: {rule.DailyMinutes} min denne."
             : $"„{rule.Name}“ je teraz blokované (0 min).";

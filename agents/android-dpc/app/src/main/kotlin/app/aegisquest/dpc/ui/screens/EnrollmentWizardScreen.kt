@@ -128,14 +128,14 @@ fun EnrollmentWizardScreen(
             if (selectedTab == 0) {
                 WizardSectionCard {
                     Text(
-                        text = "Click & Go — Works with Google Account",
+                        text = "Rýchle nastavenie ochrany (funguje s Google účtom)",
                         style = MaterialTheme.typography.titleMedium,
                         color = NordicCream,
                     )
-                    ChecklistRow("Device Admin (blocks uninstall)", isDeviceAdmin, onEnableDeviceAdmin)
-                    ChecklistRow("Accessibility Guard (anti-tamper)", accessibilityEnabled, onOpenAccessibility)
-                    ChecklistRow("Usage Access (app metering)", usageAccessEnabled, onOpenUsageAccess)
-                    ChecklistRow("VPN Filter (DNS / DoH / QUIC)", vpnActive, onStartVpn)
+                    ChecklistRow("Ochrana pred odinštalovaním", isDeviceAdmin, onEnableDeviceAdmin)
+                    ChecklistRow("Strážca aplikácií", accessibilityEnabled, onOpenAccessibility)
+                    ChecklistRow("Meranie času aplikácií", usageAccessEnabled, onOpenUsageAccess)
+                    ChecklistRow("Ochrana internetu", vpnActive, onStartVpn)
                 }
 
                 WizardSectionCard {

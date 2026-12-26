@@ -1,5 +1,6 @@
 package app.aegisquest.dpc
 
+import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.net.VpnService
@@ -7,12 +8,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +28,8 @@ import app.aegisquest.dpc.crypto.Es256Verifier
 import app.aegisquest.dpc.data.AegisLocalStore
 import app.aegisquest.dpc.data.FirebaseClient
 import app.aegisquest.dpc.domain.AlertSeverity
+import app.aegisquest.dpc.domain.AppCategorizer
 import app.aegisquest.dpc.domain.AppMode
-import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
@@ -33,7 +37,7 @@ import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
 import app.aegisquest.dpc.domain.RewardItem
-import app.aegisquest.dpc.domain.ScheduleRule
+import app.aegisquest.dpc.domain.RoutineEvaluator
 import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
@@ -58,12 +62,15 @@ import app.aegisquest.dpc.vpn.AegisQuestVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 import java.util.UUID
 import kotlin.random.Random
 
 /**
  * 100% Native Jetpack Compose + Material 3 Production Activity for AegisQuest.
- * Zero WebView! Keeps all Dual-Mode enforcement services intact.
+ * Zero WebView! Keeps all Dual-Mode enforcement services intact, with:
+ * - True DNS-Intercept Local VPN consent via StartActivityForResult launcher
+ * - Unified RoutineEvaluator syncing live policy to BOTH AccessibilityService & VpnService
  */
 class MainActivity : ComponentActivity() {
 
@@ -101,8 +108,8 @@ class MainActivity : ComponentActivity() {
         val initialSync = syncStore.loadStatus()
         val initialLease = leaseStore.currentState()
 
-        // Ensure AccessibilityService immediately enforces persisted app rules on startup
-        AegisQuestAccessibilityService.syncPolicyFromFamilyState(this, localStore.loadFamilyState())
+        // Hydrate live enforcement engines immediately on startup
+        syncEnginesWithState(localStore.loadFamilyState(), enforcer, startVpnIfEnabled = false)
 
         setContent {
             AegisQuestTheme {
@@ -121,17 +128,58 @@ class MainActivity : ComponentActivity() {
                 var policyVersion by remember { mutableLongStateOf(initialLease.policyVersion) }
                 var remainingPoolSec by remember { mutableLongStateOf(initialSync.remainingPoolSec) }
 
-                fun persistFamily(updated: FamilyState) {
+                val vpnActive by AegisQuestVpnService.vpnActiveFlow.collectAsState()
+                val vpnBlockedCount by AegisQuestVpnService.blockedCountFlow.collectAsState()
+                val lastBlockedDomain by AegisQuestVpnService.lastBlockedDomainFlow.collectAsState()
+
+                // Bug #3 Fix: properly handle VPN consent ActivityResult so VPN starts immediately!
+                val vpnPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult(),
+                ) { result ->
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        enforcer.ensureVpnStarted()
+                        Toast.makeText(this@MainActivity, "Ochrana internetu bola zapnutá.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Pre zapnutie ochrany internetu je potrebné povolenie.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                fun requestStartVpn() {
+                    val prepare = VpnService.prepare(this@MainActivity)
+                    if (prepare != null) {
+                        vpnPermissionLauncher.launch(prepare)
+                    } else {
+                        enforcer.ensureVpnStarted()
+                    }
+                }
+
+                fun stopVpnService() {
+                    runCatching {
+                        startService(
+                            Intent(this@MainActivity, AegisQuestVpnService::class.java).apply {
+                                action = AegisQuestVpnService.ACTION_STOP
+                            },
+                        )
+                    }
+                }
+
+                fun persistFamily(updated: FamilyState, pushVpnUpdate: Boolean = true) {
                     familyState = updated
                     localStore.saveFamilyState(updated)
-                    // Immediately sync app limits & blocks into live AccessibilityService guard
-                    AegisQuestAccessibilityService.syncPolicyFromFamilyState(this@MainActivity, updated)
-                    // Mirror parent PIN for LockOverlayActivity
+                    syncEnginesWithState(updated, enforcer, startVpnIfEnabled = false)
+                    if (pushVpnUpdate && AegisQuestVpnService.isVpnActive.get()) {
+                        runCatching {
+                            startService(
+                                Intent(this@MainActivity, AegisQuestVpnService::class.java).apply {
+                                    action = AegisQuestVpnService.ACTION_UPDATE_POLICY
+                                },
+                            )
+                        }
+                    }
                     getSharedPreferences(LockOverlayActivity.PREFS_GUARD, MODE_PRIVATE)
                         .edit()
                         .putString(LockOverlayActivity.KEY_PARENT_PIN, updated.parentPin)
                         .apply()
-                    // Best-effort Firestore sync when signed in
                     val uid = firebaseClient.currentUid()
                     if (uid != null) {
                         scope.launch(Dispatchers.IO) {
@@ -144,6 +192,15 @@ class MainActivity : ComponentActivity() {
                     appMode = mode
                     localStore.saveAppMode(mode)
                 }
+
+                val cal = Calendar.getInstance()
+                val dayOfWeek = ((cal.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
+                val effectivePolicy = RoutineEvaluator.evaluate(
+                    state = familyState,
+                    nowHour = cal.get(Calendar.HOUR_OF_DAY),
+                    nowMinute = cal.get(Calendar.MINUTE),
+                    dayOfWeek = dayOfWeek,
+                )
 
                 Box(
                     modifier = Modifier
@@ -165,8 +222,8 @@ class MainActivity : ComponentActivity() {
                             policyVersion = policyVersion,
                             clockIntegrityOk = leaseStore.checkClockDrift(),
                             tamperCount = leaseStore.currentState().tamperEvents.size,
-                            vpnActive = AegisQuestVpnService.isVpnActive.get(),
-                            vpnBlockedCount = AegisQuestVpnService.blockedCount.get(),
+                            vpnActive = vpnActive,
+                            vpnBlockedCount = vpnBlockedCount,
                             vpnForwardedCount = AegisQuestVpnService.forwardedDnsCount.get(),
                             backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
                             syncStatus = syncLabel,
@@ -179,10 +236,7 @@ class MainActivity : ComponentActivity() {
                             onEnableDeviceAdmin = {
                                 val i = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                                     putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-                                    putExtra(
-                                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                        "Prevents uninstallation and enables AegisQuest Standard Guard.",
-                                    )
+                                    putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Zabraňuje odinštalovaniu AegisQuest.")
                                 }
                                 runCatching { startActivity(i) }
                             },
@@ -192,14 +246,7 @@ class MainActivity : ComponentActivity() {
                             onOpenUsageAccess = {
                                 runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
                             },
-                            onStartVpn = {
-                                val prepare = VpnService.prepare(this@MainActivity)
-                                if (prepare != null) {
-                                    runCatching { startActivity(prepare) }
-                                } else {
-                                    enforcer.ensureVpnStarted()
-                                }
-                            },
+                            onStartVpn = { requestStartVpn() },
                             onSyncNow = {
                                 if (!syncInProgress) {
                                     syncInProgress = true
@@ -319,6 +366,7 @@ class MainActivity : ComponentActivity() {
                                                 parentPin = pin,
                                                 children = listOf(child),
                                                 selectedChildId = child.id,
+                                                categoryLimits = familyState.categoryLimits.ifEmpty { AppCategorizer.defaultCategoryLimits() },
                                             ),
                                         )
                                         switchMode(AppMode.PARENT_DASHBOARD)
@@ -369,6 +417,8 @@ class MainActivity : ComponentActivity() {
                                     quests = childQuests,
                                     rewards = familyState.rewards,
                                     appRules = familyState.appRules,
+                                    activeRoutines = effectivePolicy.activeRoutines,
+                                    webSafetyActive = familyState.webFilter.enabled && vpnActive,
                                     parentPin = familyState.parentPin,
                                     onSubmitQuest = { questId, photoUri ->
                                         val target = familyState.quests.firstOrNull { it.id == questId } ?: return@ChildLauncherScreen
@@ -393,11 +443,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         persistFamily(familyState.copy(quests = updatedQuests))
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Super! Úloha bola poslaná rodičovi.",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
+                                        Toast.makeText(this@MainActivity, "Super! Úloha bola poslaná rodičovi.", Toast.LENGTH_SHORT).show()
                                     },
                                     onRedeemReward = { rewardId ->
                                         val reward = familyState.rewards.firstOrNull { it.id == rewardId } ?: return@ChildLauncherScreen
@@ -409,9 +455,7 @@ class MainActivity : ComponentActivity() {
                                                     coins = c.coins - reward.costCoins,
                                                     dailyLimitMinutes = c.dailyLimitMinutes + reward.bonusMinutes,
                                                 )
-                                            } else {
-                                                c
-                                            }
+                                            } else c
                                         }
                                         val updatedRewards = familyState.rewards.map { r ->
                                             if (r.id == rewardId) r.copy(redeemedCount = r.redeemedCount + 1) else r
@@ -429,34 +473,6 @@ class MainActivity : ComponentActivity() {
                                         )
                                         persistFamily(familyState.copy(alerts = listOf(alert) + familyState.alerts))
                                     },
-                                    onOpenApp = { packageName ->
-                                        val rule = familyState.appRules.firstOrNull {
-                                            it.packageName.equals(packageName, ignoreCase = true)
-                                        }
-                                        val isBlocked = rule != null && (
-                                            rule.blocked ||
-                                                rule.dailyCapMinutes <= 0 ||
-                                                rule.usedMinutesToday >= rule.dailyCapMinutes
-                                            )
-                                        if (isBlocked) {
-                                            val lockIntent = Intent(this@MainActivity, LockOverlayActivity::class.java).apply {
-                                                putExtra(LockOverlayActivity.EXTRA_CATEGORY, "APP_BLOCKED")
-                                                putExtra(
-                                                    LockOverlayActivity.EXTRA_REASON,
-                                                    "Rodič nastavil limit pre túto aplikáciu.",
-                                                )
-                                                putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, packageName)
-                                            }
-                                            runCatching { startActivity(lockIntent) }
-                                        } else {
-                                            val launch = packageManager.getLaunchIntentForPackage(packageName)
-                                            if (launch != null) {
-                                                runCatching { startActivity(launch) }
-                                            } else {
-                                                Toast.makeText(this@MainActivity, "Táto appka tu ešte nie je.", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    },
                                     onEnterParentZone = { switchMode(AppMode.PARENT_DASHBOARD) },
                                 )
                             }
@@ -466,6 +482,10 @@ class MainActivity : ComponentActivity() {
                                     state = familyState,
                                     hasMapsKey = BuildConfig.HAS_MAPS_KEY,
                                     accessibilityGuardConnected = AegisQuestAccessibilityService.isServiceConnected.get(),
+                                    vpnActive = vpnActive,
+                                    vpnBlockedCount = vpnBlockedCount,
+                                    lastBlockedDomain = lastBlockedDomain,
+                                    activeRoutinesCount = effectivePolicy.activeRoutines.size,
                                     tamperEvents = leaseStore.currentState().tamperEvents,
                                     onSelectChild = { id -> persistFamily(familyState.copy(selectedChildId = id)) },
                                     onAddChild = { name, age ->
@@ -475,20 +495,11 @@ class MainActivity : ComponentActivity() {
                                             age = age,
                                             pairingCode = generatePairingCode(),
                                         )
-                                        persistFamily(
-                                            familyState.copy(
-                                                children = familyState.children + c,
-                                                selectedChildId = c.id,
-                                            ),
-                                        )
+                                        persistFamily(familyState.copy(children = familyState.children + c, selectedChildId = c.id))
                                     },
                                     onAdjustDailyLimit = { childId, delta ->
                                         val updated = familyState.children.map { c ->
-                                            if (c.id == childId) {
-                                                c.copy(dailyLimitMinutes = (c.dailyLimitMinutes + delta).coerceIn(15, 720))
-                                            } else {
-                                                c
-                                            }
+                                            if (c.id == childId) c.copy(dailyLimitMinutes = (c.dailyLimitMinutes + delta).coerceIn(15, 720)) else c
                                         }
                                         persistFamily(familyState.copy(children = updated))
                                     },
@@ -498,11 +509,45 @@ class MainActivity : ComponentActivity() {
                                         }
                                         persistFamily(familyState.copy(appRules = updated))
                                     },
-                                    onUpdateAppLimit = { pkg, newLimit ->
+                                    onUpdateAppLimit = { pkg, newLimit, unlimited ->
                                         val updated = familyState.appRules.map { a ->
-                                            if (a.packageName == pkg) a.copy(dailyCapMinutes = newLimit.coerceIn(0, 480)) else a
+                                            if (a.packageName == pkg) {
+                                                a.copy(
+                                                    dailyCapMinutes = if (unlimited) 0 else newLimit.coerceIn(0, 480),
+                                                    unlimited = unlimited,
+                                                )
+                                            } else a
                                         }
                                         persistFamily(familyState.copy(appRules = updated))
+                                    },
+                                    onChangeAppCategory = { pkg, cat ->
+                                        val updated = familyState.appRules.map { a ->
+                                            if (a.packageName == pkg) a.copy(appCategory = cat, category = cat.labelSk) else a
+                                        }
+                                        persistFamily(familyState.copy(appRules = updated))
+                                    },
+                                    onUpdateCategoryLimit = { newLimit ->
+                                        val updatedLimits = (familyState.categoryLimits.filterNot { it.category == newLimit.category } + newLimit)
+                                        val isUnlimited = newLimit.dailyLimitMinutes < 0
+                                        val updatedApps = familyState.appRules.map { a ->
+                                            if (a.appCategory == newLimit.category) {
+                                                a.copy(
+                                                    dailyCapMinutes = if (isUnlimited) 0 else newLimit.dailyLimitMinutes,
+                                                    unlimited = isUnlimited,
+                                                    blocked = newLimit.blocked,
+                                                )
+                                            } else a
+                                        }
+                                        persistFamily(familyState.copy(categoryLimits = updatedLimits, appRules = updatedApps))
+                                    },
+                                    onAutoCategorizeApps = {
+                                        val (categorized, limits) = AppCategorizer.autoCategorizeAndApplyPreset(
+                                            rules = familyState.appRules,
+                                            existingCategoryLimits = familyState.categoryLimits,
+                                            applyDefaultLimits = true,
+                                        )
+                                        persistFamily(familyState.copy(appRules = categorized, categoryLimits = limits))
+                                        Toast.makeText(this@MainActivity, "Aplikácie boli automaticky roztriedené.", Toast.LENGTH_SHORT).show()
                                     },
                                     onScanInstalledApps = {
                                         scope.launch {
@@ -513,13 +558,13 @@ class MainActivity : ComponentActivity() {
                                                 detected = detected,
                                                 existingRules = familyState.appRules,
                                             )
-                                            persistFamily(familyState.copy(appRules = merged))
-                                            Toast.makeText(
-                                                this@MainActivity,
-                                                "Nájdených aplikácií: ${detected.size}",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                            // Best-effort upload to backend when paired
+                                            val (categorized, limits) = AppCategorizer.autoCategorizeAndApplyPreset(
+                                                rules = merged,
+                                                existingCategoryLimits = familyState.categoryLimits,
+                                                applyDefaultLimits = familyState.categoryLimits.isEmpty(),
+                                            )
+                                            persistFamily(familyState.copy(appRules = categorized, categoryLimits = limits))
+                                            Toast.makeText(this@MainActivity, "Nájdených aplikácií: ${detected.size}", Toast.LENGTH_SHORT).show()
                                             val cfg = syncStore.loadConfig()
                                             if (cfg.deviceId.isNotBlank() && detected.isNotEmpty()) {
                                                 launch(Dispatchers.IO) {
@@ -540,46 +585,60 @@ class MainActivity : ComponentActivity() {
                                         if (launch != null) {
                                             runCatching { startActivity(launch) }
                                         } else {
-                                            val lockIntent = Intent(this@MainActivity, LockOverlayActivity::class.java).apply {
-                                                putExtra(LockOverlayActivity.EXTRA_CATEGORY, "APP_BLOCKED")
-                                                putExtra(
-                                                    LockOverlayActivity.EXTRA_REASON,
-                                                    "Rodič nastavil limit pre túto aplikáciu.",
-                                                )
-                                                putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, pkg)
-                                            }
-                                            runCatching { startActivity(lockIntent) }
+                                            startActivity(
+                                                Intent(this@MainActivity, LockOverlayActivity::class.java).apply {
+                                                    putExtra(LockOverlayActivity.EXTRA_CATEGORY, "APP_BLOCKED")
+                                                    putExtra(LockOverlayActivity.EXTRA_REASON, "Rodič nastavil limit pre túto aplikáciu.")
+                                                    putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, pkg)
+                                                },
+                                            )
                                         }
                                     },
-                                    onAddAppRule = { label, pkg, cap ->
+                                    onToggleWebShield = { enable ->
+                                        persistFamily(familyState.copy(webFilter = familyState.webFilter.copy(enabled = enable)))
+                                        if (enable) requestStartVpn() else stopVpnService()
+                                    },
+                                    onToggleWebService = { serviceId ->
+                                        val current = familyState.webFilter.blockedServices
+                                        val next = if (serviceId in current) current - serviceId else current + serviceId
+                                        persistFamily(familyState.copy(webFilter = familyState.webFilter.copy(blockedServices = next)))
+                                    },
+                                    onAddBlockedDomain = { domain ->
                                         persistFamily(
                                             familyState.copy(
-                                                appRules = familyState.appRules + AppRule(
-                                                    packageName = pkg,
-                                                    label = label,
-                                                    dailyCapMinutes = cap,
+                                                webFilter = familyState.webFilter.copy(
+                                                    blockedDomains = familyState.webFilter.blockedDomains + domain,
                                                 ),
                                             ),
                                         )
                                     },
-                                    onAddSchedule = { label, start, end, days ->
+                                    onRemoveBlockedDomain = { domain ->
                                         persistFamily(
                                             familyState.copy(
-                                                schedules = familyState.schedules + ScheduleRule(
-                                                    id = UUID.randomUUID().toString(),
-                                                    label = label,
-                                                    startTime = start,
-                                                    endTime = end,
-                                                    daysLabel = days,
+                                                webFilter = familyState.webFilter.copy(
+                                                    blockedDomains = familyState.webFilter.blockedDomains - domain,
                                                 ),
                                             ),
                                         )
                                     },
-                                    onToggleSchedule = { id ->
-                                        val updated = familyState.schedules.map { s ->
-                                            if (s.id == id) s.copy(active = !s.active) else s
+                                    onToggleRoutine = { id ->
+                                        val updated = familyState.routines.map { r ->
+                                            if (r.id == id) r.copy(enabled = !r.enabled) else r
                                         }
-                                        persistFamily(familyState.copy(schedules = updated))
+                                        persistFamily(familyState.copy(routines = updated))
+                                    },
+                                    onSaveRoutine = { routine ->
+                                        val updated = familyState.routines.filterNot { it.id == routine.id } + routine
+                                        persistFamily(familyState.copy(routines = updated))
+                                    },
+                                    onDeleteRoutine = { id ->
+                                        persistFamily(familyState.copy(routines = familyState.routines.filterNot { it.id == id }))
+                                    },
+                                    onAddGeofence = { zone ->
+                                        persistFamily(familyState.copy(geofences = familyState.geofences + zone))
+                                    },
+                                    onDeleteGeofence = { id ->
+                                        persistFamily(familyState.copy(geofences = familyState.geofences.filterNot { it.id == id }))
                                     },
                                     onCreateQuest = { title, desc, xp, coins, mins, requiresPhoto ->
                                         val q = QuestItem(
@@ -609,9 +668,7 @@ class MainActivity : ComponentActivity() {
                                                     level = (newXp / 100) + 1,
                                                     dailyLimitMinutes = c.dailyLimitMinutes + target.rewardMinutes,
                                                 )
-                                            } else {
-                                                c
-                                            }
+                                            } else c
                                         }
                                         persistFamily(familyState.copy(quests = updatedQuests, children = updatedChildren))
                                     },
@@ -629,12 +686,6 @@ class MainActivity : ComponentActivity() {
                                             bonusMinutes = mins,
                                         )
                                         persistFamily(familyState.copy(rewards = familyState.rewards + r))
-                                    },
-                                    onAddGeofence = { zone ->
-                                        persistFamily(familyState.copy(geofences = familyState.geofences + zone))
-                                    },
-                                    onDeleteGeofence = { id ->
-                                        persistFamily(familyState.copy(geofences = familyState.geofences.filterNot { it.id == id }))
                                     },
                                     onUpdatePin = { newPin ->
                                         persistFamily(familyState.copy(parentPin = newPin))
@@ -654,12 +705,11 @@ class MainActivity : ComponentActivity() {
                                     onDeleteGdpr = {
                                         val uid = firebaseClient.currentUid()
                                         if (uid != null) {
-                                            scope.launch(Dispatchers.IO) {
-                                                firebaseClient.deleteFamilyData(uid)
-                                            }
+                                            scope.launch(Dispatchers.IO) { firebaseClient.deleteFamilyData(uid) }
                                         }
                                         localStore.clearAll()
                                         familyState = FamilyState()
+                                        stopVpnService()
                                         switchMode(AppMode.ONBOARDING)
                                     },
                                     onSignOut = {
@@ -672,6 +722,30 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun syncEnginesWithState(
+        state: FamilyState,
+        enforcer: DpcPolicyEnforcer,
+        startVpnIfEnabled: Boolean,
+    ) {
+        val cal = Calendar.getInstance()
+        val dayOfWeek = ((cal.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
+        val effective = RoutineEvaluator.evaluate(
+            state = state,
+            nowHour = cal.get(Calendar.HOUR_OF_DAY),
+            nowMinute = cal.get(Calendar.MINUTE),
+            dayOfWeek = dayOfWeek,
+        )
+        AegisQuestAccessibilityService.currentPolicy = AegisQuestAccessibilityService.currentPolicy.copy(
+            blockedPackages = effective.blockedPackages,
+            perAppLimitsMinutes = effective.perAppLimitsMinutes,
+            perAppUsedMinutes = effective.perAppUsedMinutes,
+        )
+        AegisQuestVpnService.updatePolicy(effective.webPolicy)
+        if (startVpnIfEnabled && state.webFilter.enabled) {
+            enforcer.ensureVpnStarted()
         }
     }
 

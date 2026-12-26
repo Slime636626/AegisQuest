@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import app.aegisquest.dpc.domain.AppCategorizer
 import app.aegisquest.dpc.domain.AppRule
 
 data class InstalledAppInfo(
@@ -135,27 +136,33 @@ object InstalledAppsScanner {
             val key = app.packageName.lowercase()
             if (!seenLower.add(key)) continue
             val existing = existingByPkg[key]
+            val classified = AppCategorizer.classify(app.packageName, app.label, app.category)
             if (existing != null) {
                 merged.add(
                     existing.copy(
                         label = app.label.ifBlank { existing.label },
-                        category = app.category.ifBlank { existing.category },
+                        category = existing.appCategory.labelSk.ifBlank { classified.category.labelSk },
                         usedMinutesToday = app.usedMinutesToday,
                         isSystemApp = app.isSystemApp,
                         isInstalled = true,
+                        tags = existing.tags.ifEmpty { classified.tags },
                     ),
                 )
             } else {
+                val isUnlimited = classified.category.defaultDailyMinutes < 0
                 merged.add(
                     AppRule(
                         packageName = app.packageName,
                         label = app.label,
-                        category = app.category,
+                        category = classified.category.labelSk,
                         blocked = false,
-                        dailyCapMinutes = DEFAULT_DAILY_CAP_MINUTES,
+                        dailyCapMinutes = if (isUnlimited) 0 else classified.category.defaultDailyMinutes,
                         usedMinutesToday = app.usedMinutesToday,
                         isSystemApp = app.isSystemApp,
                         isInstalled = true,
+                        appCategory = classified.category,
+                        tags = classified.tags,
+                        unlimited = isUnlimited,
                     ),
                 )
             }
