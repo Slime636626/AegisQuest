@@ -92,6 +92,140 @@ public sealed record AgentBridgeStatus(
     DateTimeOffset? CheckedAtUtc = null);
 
 /// <summary>
+/// Cosmetic equipment slots for the Habitica-style hero avatar.
+/// </summary>
+public enum CosmeticSlot
+{
+    Hat,
+    Outfit,
+    Pet,
+    Aura
+}
+
+/// <summary>
+/// Base hero class chosen by the child.
+/// </summary>
+public enum HeroClass
+{
+    Explorer,
+    Knight,
+    Mage,
+    Astronaut
+}
+
+/// <summary>
+/// Type of habit or goal tracked by the child and parent.
+/// </summary>
+public enum HabitKind
+{
+    Habit,
+    Goal
+}
+
+/// <summary>
+/// Author role determining whether a child may delete a habit.
+/// </summary>
+public enum CreatedByRole
+{
+    Child,
+    Parent
+}
+
+/// <summary>
+/// A cosmetic item purchasable with earned coins (never real money).
+/// </summary>
+public sealed record CosmeticItem(
+    string Id,
+    CosmeticSlot Slot,
+    string NameSk,
+    string NameEn,
+    int CostCoins,
+    string Icon,
+    string ColorHex);
+
+/// <summary>
+/// Equipped cosmetics and ownership list for a child's hero avatar.
+/// </summary>
+public sealed partial class HeroAvatarConfig : ObservableObject
+{
+    [ObservableProperty]
+    public partial HeroClass BaseClass { get; set; } = HeroClass.Explorer;
+
+    [ObservableProperty]
+    public partial string? EquippedHat { get; set; }
+
+    [ObservableProperty]
+    public partial string? EquippedOutfit { get; set; } = "outfit_explorer";
+
+    [ObservableProperty]
+    public partial string? EquippedPet { get; set; } = "pet_fox";
+
+    [ObservableProperty]
+    public partial string? EquippedAura { get; set; }
+
+    public List<string> OwnedCosmeticIds { get; set; } = ["outfit_explorer", "pet_fox"];
+}
+
+/// <summary>
+/// Represents a daily habit or goal tracked by the child (and optionally assigned by the parent).
+/// </summary>
+public sealed partial class HabitGoal : ObservableObject
+{
+    public required string Id { get; init; }
+
+    [ObservableProperty]
+    public partial string Title { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string Icon { get; set; } = "⭐";
+
+    [ObservableProperty]
+    public partial HabitKind Kind { get; set; } = HabitKind.Habit;
+
+    [ObservableProperty]
+    public partial int TargetPerWeek { get; set; } = 5;
+
+    public List<string> CompletedDates { get; set; } = [];
+
+    [ObservableProperty]
+    public partial int StreakDays { get; set; }
+
+    [ObservableProperty]
+    public partial CreatedByRole CreatedBy { get; set; } = CreatedByRole.Child;
+
+    [ObservableProperty]
+    public partial string? ParentNote { get; set; }
+
+    [ObservableProperty]
+    public partial int RewardXp { get; set; } = 20;
+
+    [ObservableProperty]
+    public partial int RewardCoins { get; set; } = 10;
+
+    public bool IsFromParent => CreatedBy == CreatedByRole.Parent;
+    public bool CanChildDelete => CreatedBy == CreatedByRole.Child;
+    public string BadgeText => IsFromParent ? "Od rodiča" : "Môj návyk";
+}
+
+/// <summary>
+/// A warm encouraging note sent directly from the parent to the child.
+/// </summary>
+public sealed partial class ParentMessage : ObservableObject
+{
+    public required string Id { get; init; }
+
+    [ObservableProperty]
+    public partial string Text { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAtUtc { get; init; } = DateTimeOffset.UtcNow;
+
+    [ObservableProperty]
+    public partial DateTimeOffset? AcknowledgedAtUtc { get; set; }
+
+    public bool IsAcknowledged => AcknowledgedAtUtc.HasValue;
+}
+
+/// <summary>
 /// Represents a real child profile created by the parent (never pre-seeded with fake data).
 /// </summary>
 public sealed partial class ChildProfile : ObservableObject
@@ -110,6 +244,10 @@ public sealed partial class ChildProfile : ObservableObject
     /// <summary>Daily screen time limit in minutes.</summary>
     [ObservableProperty]
     public partial int DailyLimitMinutes { get; set; } = 90;
+
+    /// <summary>Optional voluntary self-limit set by the child (strictly clamped to parent max).</summary>
+    [ObservableProperty]
+    public partial int? ChildSelfDailyLimitMinutes { get; set; }
 
     /// <summary>Remaining screen time today in minutes.</summary>
     [ObservableProperty]
@@ -130,6 +268,9 @@ public sealed partial class ChildProfile : ObservableObject
     /// <summary>Current daily streak in days.</summary>
     [ObservableProperty]
     public partial int StreakDays { get; set; }
+
+    /// <summary>Habitica-style avatar & companion pet customization.</summary>
+    public HeroAvatarConfig Avatar { get; set; } = new();
 }
 
 /// <summary>
@@ -170,6 +311,14 @@ public sealed partial class AppAccessRule : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RemainingMinutes), nameof(RemainingRatio), nameof(RemainingPercent), nameof(TimeStatusColorHex), nameof(StatusDisplaySk))]
     public partial int DailyMinutes { get; set; } = 60;
+
+    /// <summary>Optional voluntary self-limit set by the child (never exceeds parent limit).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingMinutes), nameof(RemainingRatio), nameof(RemainingPercent), nameof(TimeStatusColorHex), nameof(StatusDisplaySk), nameof(HasChildSelfCap))]
+    public partial int? ChildSelfCapMinutes { get; set; }
+
+    /// <summary>True when the child set a stricter voluntary self-limit on this app.</summary>
+    public bool HasChildSelfCap => ChildSelfCapMinutes.HasValue && (!IsAllowed || IsUnlimited || ChildSelfCapMinutes.Value < DailyMinutes);
 
     /// <summary>Minutes already spent in this app today.</summary>
     [ObservableProperty]
@@ -574,6 +723,8 @@ public sealed class FamilyWorkspaceState
     public string CountryCode { get; set; } = "SK";
     public List<HolidayEntry> Holidays { get; set; } = [];
     public List<QuestItem> Quests { get; set; } = [];
+    public List<HabitGoal> Habits { get; set; } = [];
+    public List<ParentMessage> ParentMessages { get; set; } = [];
     public List<RewardShopItem> Rewards { get; set; } = [];
     public List<ParentRequestItem> PendingRequests { get; set; } = [];
 }

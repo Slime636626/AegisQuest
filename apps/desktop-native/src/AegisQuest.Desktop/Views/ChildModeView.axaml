@@ -52,6 +52,52 @@
                      Foreground="{StaticResource AqPurpleBrush}" />
         </Border>
 
+        <!-- Parent-to-Child Warm Message Banner -->
+        <Border Classes="card" Padding="16"
+                BorderBrush="{StaticResource AqGoldBrush}"
+                IsVisible="{Binding HasUnreadMessage}">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="4">
+              <TextBlock Text="{Binding ParentMessageHeading}"
+                         FontSize="12" FontWeight="SemiBold"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+              <TextBlock Text="{Binding LatestUnreadMessage.Text}"
+                         FontSize="16" TextWrapping="Wrap"
+                         Foreground="{StaticResource AqInkBrush}" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="gold" VerticalAlignment="Center"
+                    Content="{Binding AckMessageButtonText}"
+                    Command="{Binding AcknowledgeParentMessageCommand}"
+                    CommandParameter="{Binding LatestUnreadMessage}" />
+          </Grid>
+        </Border>
+
+        <!-- Habitica-style Hero & Companion Pet Card -->
+        <Border Classes="card">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Border Grid.Column="0" Width="68" Height="68" CornerRadius="16"
+                    Background="{StaticResource AqElevatedBrush}"
+                    BorderBrush="{StaticResource AqPurpleBrush}" BorderThickness="2"
+                    Margin="0,0,16,0">
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="0">
+                <TextBlock Text="{Binding HeroHatIcon}" FontSize="16" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding HeroOutfitIcon}" FontSize="26" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+              <TextBlock Text="{Binding HeroMoodCaption}"
+                         FontSize="16" FontWeight="Bold"
+                         Foreground="{StaticResource AqInkBrush}" />
+              <TextBlock Text="{Binding HeroAuraIcon}" FontSize="14"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+            </StackPanel>
+            <Border Grid.Column="2" Background="{StaticResource AqElevatedBrush}"
+                    CornerRadius="14" Padding="12,8" VerticalAlignment="Center">
+              <TextBlock Text="{Binding HeroPetIcon}" FontSize="28" />
+            </Border>
+          </Grid>
+        </Border>
+
         <!-- Feedback Banner -->
         <Border Classes="card"
                 Padding="14"
@@ -196,6 +242,73 @@
           </Border>
         </Grid>
 
+        <!-- Habits & Goals Tracker -->
+        <Border Classes="card">
+          <StackPanel Spacing="12">
+            <TextBlock Text="{Binding HabitsHeading}"
+                       FontSize="20" FontWeight="Bold"
+                       Foreground="{StaticResource AqPurpleBrush}" />
+            <Grid ColumnDefinitions="*,10,Auto">
+              <TextBox Grid.Column="0" Watermark="Pridať svoj návyk alebo cieľ" Text="{Binding NewHabitTitle}" />
+              <Button Grid.Column="2" Classes="gold" Content="Pridať" Command="{Binding AddChildHabitCommand}" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Habits}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:HabitGoal">
+                  <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="10" Padding="12" Margin="0,4">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                      <StackPanel Grid.Column="0" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource AqInkBrush}" />
+                        <TextBlock Text="{Binding BadgeText}" FontSize="11" Foreground="{StaticResource AqGoldBrightBrush}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center"
+                                 Foreground="{StaticResource AqOrangeBrush}"
+                                 Text="{Binding StreakDays, StringFormat='{}{0} d'}" />
+                      <Button Grid.Column="2" Classes="gold" Margin="0,0,6,0" Content="Hotovo"
+                              Command="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).CheckInHabitCommand}"
+                              CommandParameter="{Binding .}" />
+                      <Button Grid.Column="3" Classes="secondary" Content="✕"
+                              IsVisible="{Binding CanChildDelete}"
+                              Command="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).DeleteChildHabitCommand}"
+                              CommandParameter="{Binding .}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- Kozmetický obchod -->
+        <Border Classes="card">
+          <StackPanel Spacing="12">
+            <TextBlock Text="{Binding CosmeticsHeading}"
+                       FontSize="20" FontWeight="Bold"
+                       Foreground="{StaticResource AqPurpleBrush}" />
+            <ItemsControl ItemsSource="{Binding Cosmetics}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:CosmeticItem">
+                  <Button Classes="secondary" Margin="0,0,8,8" Padding="12,8"
+                          Command="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).BuyOrEquipCosmeticCommand}"
+                          CommandParameter="{Binding .}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="{Binding Icon}" FontSize="16" />
+                      <TextBlock Text="{Binding NameSk}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding CostCoins, StringFormat='({0})'}"
+                                 Foreground="{StaticResource AqGoldBrightBrush}" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
         <!-- Rewards Shop -->
         <Border Classes="card">
           <StackPanel Spacing="12">
@@ -272,6 +385,16 @@
           <TextBlock Text="{Binding SelectedAppRoutinesText}"
                      Foreground="{StaticResource AqPurpleBrush}"
                      TextWrapping="Wrap" />
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding MyOwnLimitLabel}" FontSize="12"
+                       Foreground="{StaticResource AqGoldBrightBrush}" />
+            <Grid ColumnDefinitions="*,10,Auto">
+              <Slider Grid.Column="0" Minimum="5" Maximum="180"
+                      Value="{Binding SelectedAppSelfCapMinutes}" />
+              <Button Grid.Column="2" Classes="secondary" Content="Uložiť"
+                      Command="{Binding SaveSelectedAppSelfCapCommand}" />
+            </Grid>
+          </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
             <Button Classes="secondary"
                     Content="{Binding CloseDetailButtonText}"

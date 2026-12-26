@@ -29,6 +29,8 @@ export interface ChildProfile {
   zone: string;
   sharedPool: PoolUsage;
   devices: DeviceInfo[];
+  childSelfDailyLimitMinutes?: number | null;
+  avatarClass?: string;
 }
 
 export interface QuestProofItem {
@@ -327,6 +329,30 @@ export interface InstalledAppInfo {
   lastDetectedAt?: string;
 }
 
+export interface HabitGoalItem {
+  habitId: string;
+  childId: string;
+  title: string;
+  icon: string;
+  kind: 'HABIT' | 'GOAL';
+  targetPerWeek: number;
+  completedDates: string[];
+  streakDays: number;
+  createdBy: 'CHILD' | 'PARENT';
+  parentNote?: string;
+  rewardXp: number;
+  rewardCoins: number;
+  active: boolean;
+}
+
+export interface ParentMessageItem {
+  messageId: string;
+  childId: string;
+  text: string;
+  createdAt: string;
+  acknowledgedAt?: string;
+}
+
 export interface AppLimitRule {
   packageName: string;
   label: string;
@@ -335,6 +361,7 @@ export interface AppLimitRule {
   tags?: string[];
   blocked: boolean;
   dailyLimitMinutes: number;
+  childSelfCapMinutes?: number | null;
   updatedAt?: string;
 }
 
@@ -351,6 +378,8 @@ export interface GuardState {
   categoryLimits?: CategoryLimit[];
   webFilter?: WebFilterPolicy;
   routines?: Routine[];
+  habits?: HabitGoalItem[];
+  parentMessages?: ParentMessageItem[];
   countryCode?: string;
   holidays?: HolidayEntry[];
   domainTestInput: string;

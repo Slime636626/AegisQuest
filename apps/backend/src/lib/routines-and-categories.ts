@@ -13,6 +13,7 @@ import {
   isDateMatchingHolidayKind,
   type HolidayEntry,
 } from './holiday-calendar.js';
+import { resolveEffectiveAppCap } from './habitica-and-self-limits.js';
 
 export const CATEGORY_LABELS_SK: Record<AppCategory, string> = {
   VIDEO_GAMES: 'Videohry',
@@ -505,7 +506,14 @@ export function evaluateRoutines(
 
   const blockedPackagesSet = new Set<string>(forcedBlockedPackages);
   for (const rule of appLimitMap.values()) {
-    if (rule.blocked || rule.dailyLimitMinutes === 0) {
+    const resolved = resolveEffectiveAppCap(
+      rule.blocked,
+      rule.dailyLimitMinutes,
+      rule.childSelfCapMinutes,
+    );
+    rule.blocked = resolved.blocked;
+    rule.dailyLimitMinutes = resolved.effectiveCapMinutes;
+    if (resolved.blocked || resolved.effectiveCapMinutes === 0) {
       blockedPackagesSet.add(rule.packageName);
     }
   }

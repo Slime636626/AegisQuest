@@ -59,6 +59,42 @@ public sealed partial class ChildModeViewModel(
     /// <summary>Rewards available for redemption with earned coins.</summary>
     public ObservableCollection<RewardShopItem> Rewards { get; } = [];
 
+    /// <summary>Habitica-style cosmetics catalog purchasable with earned coins.</summary>
+    public ObservableCollection<CosmeticItem> Cosmetics { get; } = [.. CosmeticCatalog.All];
+
+    /// <summary>Daily habits and goals tracked by the child (and assigned by parent).</summary>
+    public ObservableCollection<HabitGoal> Habits { get; } = [];
+
+    /// <summary>Warm encouraging messages sent by the parent.</summary>
+    public ObservableCollection<ParentMessage> ParentMessages { get; } = [];
+
+    [ObservableProperty]
+    public partial string NewHabitTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int ChildSelfDailyGoalMinutes { get; set; } = 90;
+
+    [ObservableProperty]
+    public partial int SelectedAppSelfCapMinutes { get; set; } = 60;
+
+    public ParentMessage? LatestUnreadMessage => ParentMessages.FirstOrDefault(m => !m.IsAcknowledged);
+    public bool HasUnreadMessage => LatestUnreadMessage is not null;
+    public bool HasNoHabits => Habits.Count == 0;
+
+    public string HeroHatIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedHat)?.Icon ?? string.Empty;
+    public string HeroOutfitIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedOutfit)?.Icon ?? "🧭";
+    public string HeroPetIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedPet)?.Icon ?? "🦊";
+    public string HeroAuraIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedAura)?.Icon ?? "✨";
+    public string HeroMoodCaption => (ActiveChild?.StreakDays ?? 0) >= 3
+        ? (Language == AppLanguage.Sk ? "Skvelá séria! Tvoj hrdina žiari!" : "Great streak! Your hero is shining!")
+        : (Language == AppLanguage.Sk ? "Pripravený na dnešné dobrodružstvo!" : "Ready for today's adventure!");
+
+    public string CosmeticsHeading => Language == AppLanguage.Sk ? "Kozmetický obchod" : "Hero shop";
+    public string HabitsHeading => Language == AppLanguage.Sk ? "Návyky a ciele" : "Habits & goals";
+    public string ParentMessageHeading => Language == AppLanguage.Sk ? "Odkaz od rodiča" : "Note from parent";
+    public string AckMessageButtonText => Language == AppLanguage.Sk ? "Pochopil som" : "Got it";
+    public string MyOwnLimitLabel => Language == AppLanguage.Sk ? "Môj vlastný limit" : "My own limit";
+
     // Kid-friendly localized labels (zero technical jargon!)
     public string GreetingTitle => ActiveChild is not null && !string.IsNullOrWhiteSpace(ActiveChild.DisplayName)
         ? (Language == AppLanguage.Sk ? $"Ahoj, {ActiveChild.DisplayName}!" : $"Hi, {ActiveChild.DisplayName}!")
@@ -159,6 +195,14 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(HasNoApps));
         OnPropertyChanged(nameof(HasNoQuests));
         OnPropertyChanged(nameof(HasNoRewards));
+        OnPropertyChanged(nameof(HasNoHabits));
+        OnPropertyChanged(nameof(LatestUnreadMessage));
+        OnPropertyChanged(nameof(HasUnreadMessage));
+        OnPropertyChanged(nameof(HeroHatIcon));
+        OnPropertyChanged(nameof(HeroOutfitIcon));
+        OnPropertyChanged(nameof(HeroPetIcon));
+        OnPropertyChanged(nameof(HeroAuraIcon));
+        OnPropertyChanged(nameof(HeroMoodCaption));
         OnPropertyChanged(nameof(HasActiveRoutines));
         OnPropertyChanged(nameof(ActiveRoutinesBannerText));
         OnPropertyChanged(nameof(WebSafetyPillText));
@@ -193,6 +237,11 @@ public sealed partial class ChildModeViewModel(
         RedeemButtonText,
         WebSafetyPillText,
         CloseDetailButtonText,
+        CosmeticsHeading,
+        HabitsHeading,
+        ParentMessageHeading,
+        AckMessageButtonText,
+        MyOwnLimitLabel,
         RemainingTimeDisplay,
         LevelDisplay,
         XpDisplay,
@@ -201,7 +250,191 @@ public sealed partial class ChildModeViewModel(
     ];
 
     [RelayCommand]
-    private void OpenAppDetail(AppAccessRule? app) => SelectedAppDetail = app;
+    private void OpenAppDetail(AppAccessRule? app)
+    {
+        SelectedAppDetail = app;
+        if (app is not null)
+        {
+            SelectedAppSelfCapMinutes = app.ChildSelfCapMinutes ?? (app.IsUnlimited ? 60 : Math.Max(5, app.DailyMinutes));
+        }
+    }
+
+    [RelayCommand]
+    private void SaveSelectedAppSelfCap()
+    {
+        if (SelectedAppDetail is null)
+            return;
+
+        var clamped = ChildSelfLimitGuard.ClampChildSelfCap(
+            !SelectedAppDetail.IsAllowed,
+            SelectedAppDetail.IsUnlimited,
+            SelectedAppDetail.DailyMinutes,
+            SelectedAppSelfCapMinutes);
+
+        if (!clamped.HasValue)
+        {
+            IsFeedbackError = true;
+            FeedbackMessage = Language == AppLanguage.Sk
+                ? "Túto appku zamkol rodič."
+                : "Your parent locked this app.";
+            return;
+        }
+
+        SelectedAppDetail.ChildSelfCapMinutes = clamped.Value;
+        SelectedAppSelfCapMinutes = clamped.Value;
+        IsFeedbackError = false;
+        FeedbackMessage = Language == AppLanguage.Sk
+            ? $"Tvoj vlastný limit pre {SelectedAppDetail.Name}: {clamped.Value} min."
+            : $"Your own limit for {SelectedAppDetail.Name}: {clamped.Value} min.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void SaveChildDailyGoal()
+    {
+        if (ActiveChild is null)
+            return;
+
+        var clamped = Math.Clamp(ChildSelfDailyGoalMinutes, 15, Math.Max(15, ActiveChild.DailyLimitMinutes));
+        ActiveChild.ChildSelfDailyLimitMinutes = clamped;
+        ChildSelfDailyGoalMinutes = clamped;
+        IsFeedbackError = false;
+        FeedbackMessage = Language == AppLanguage.Sk
+            ? $"Tvoj vlastný denný cieľ: {clamped} min."
+            : $"Your own daily goal: {clamped} min.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AcknowledgeParentMessage(ParentMessage? message)
+    {
+        var target = message ?? LatestUnreadMessage;
+        if (target is null)
+            return;
+
+        target.AcknowledgedAtUtc = DateTimeOffset.UtcNow;
+        OnPropertyChanged(nameof(LatestUnreadMessage));
+        OnPropertyChanged(nameof(HasUnreadMessage));
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void BuyOrEquipCosmetic(CosmeticItem? item)
+    {
+        if (item is null || ActiveChild is null)
+            return;
+
+        var avatar = ActiveChild.Avatar;
+        if (!avatar.OwnedCosmeticIds.Contains(item.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            if (ActiveChild.Coins < item.CostCoins)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = Language == AppLanguage.Sk
+                    ? "Ešte ti chýba pár mincí. Splň úlohu alebo návyk!"
+                    : "You need a few more coins. Complete a quest or habit!";
+                return;
+            }
+
+            ActiveChild.Coins -= item.CostCoins;
+            avatar.OwnedCosmeticIds.Add(item.Id);
+        }
+
+        switch (item.Slot)
+        {
+            case CosmeticSlot.Hat:
+                avatar.EquippedHat = item.Id;
+                break;
+            case CosmeticSlot.Outfit:
+                avatar.EquippedOutfit = item.Id;
+                break;
+            case CosmeticSlot.Pet:
+                avatar.EquippedPet = item.Id;
+                break;
+            case CosmeticSlot.Aura:
+                avatar.EquippedAura = item.Id;
+                break;
+        }
+
+        IsFeedbackError = false;
+        FeedbackMessage = Language == AppLanguage.Sk
+            ? $"Nasadené: {item.NameSk} {item.Icon}"
+            : $"Equipped: {item.NameEn} {item.Icon}";
+        RefreshDerivedState();
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddChildHabit()
+    {
+        if (string.IsNullOrWhiteSpace(NewHabitTitle))
+            return;
+
+        Habits.Add(new HabitGoal
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Title = NewHabitTitle.Trim(),
+            Icon = "⭐",
+            Kind = HabitKind.Habit,
+            CreatedBy = CreatedByRole.Child,
+            RewardXp = 20,
+            RewardCoins = 10
+        });
+
+        NewHabitTitle = string.Empty;
+        IsFeedbackError = false;
+        FeedbackMessage = Language == AppLanguage.Sk ? "Nový návyk pridaný!" : "New habit added!";
+        RefreshDerivedState();
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void CheckInHabit(HabitGoal? habit)
+    {
+        if (habit is null || ActiveChild is null)
+            return;
+
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        if (habit.CompletedDates.Contains(today))
+        {
+            IsFeedbackError = false;
+            FeedbackMessage = Language == AppLanguage.Sk ? "Dnes už máš splnené!" : "Already checked in today!";
+            return;
+        }
+
+        habit.CompletedDates.Add(today);
+        habit.StreakDays++;
+        ActiveChild.Xp += habit.RewardXp;
+        ActiveChild.Coins += habit.RewardCoins;
+        ActiveChild.Level = Math.Max(1, 1 + (ActiveChild.Xp / 100));
+
+        IsFeedbackError = false;
+        FeedbackMessage = Language == AppLanguage.Sk
+            ? $"Paráda! +{habit.RewardXp} XP a +{habit.RewardCoins} mincí!"
+            : $"Awesome! +{habit.RewardXp} XP and +{habit.RewardCoins} coins!";
+        RefreshDerivedState();
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void DeleteChildHabit(HabitGoal? habit)
+    {
+        if (habit is null)
+            return;
+
+        if (!ChildSelfLimitGuard.CanDeleteHabit(habit, CreatedByRole.Child))
+        {
+            IsFeedbackError = true;
+            FeedbackMessage = Language == AppLanguage.Sk
+                ? "Tento návyk pridal rodič, môže ho zmazať len rodič."
+                : "Your parent added this habit, so only your parent can remove it.";
+            return;
+        }
+
+        Habits.Remove(habit);
+        RefreshDerivedState();
+        _onStateChanged();
+    }
 
     [RelayCommand]
     private void CloseAppDetail() => SelectedAppDetail = null;

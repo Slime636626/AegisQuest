@@ -78,14 +78,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.aegisquest.dpc.domain.AppCategory
 import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.CategoryLimit
 import app.aegisquest.dpc.domain.ChildProfile
+import app.aegisquest.dpc.domain.CreatedByRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
+import app.aegisquest.dpc.domain.HabitGoal
+import app.aegisquest.dpc.domain.HabitKind
 import app.aegisquest.dpc.domain.HolidayEntry
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
@@ -163,6 +168,9 @@ fun ParentDashboardScreen(
     onApproveQuest: (questId: String) -> Unit,
     onRejectQuest: (questId: String) -> Unit,
     onCreateReward: (title: String, costCoins: Int, bonusMinutes: Int) -> Unit,
+    onSendParentMessage: (childId: String, text: String) -> Unit = { _, _ -> },
+    onCreateParentHabit: (childId: String, title: String, note: String, kind: HabitKind, rewardXp: Int, rewardCoins: Int) -> Unit = { _, _, _, _, _, _ -> },
+    onDeleteParentHabit: (habitId: String) -> Unit = {},
     onUpdatePin: (newPin: String) -> Unit,
     onSwitchToChildMode: () -> Unit,
     onOpenShieldWizard: () -> Unit,
@@ -172,8 +180,9 @@ fun ParentDashboardScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var appsSegment by remember { mutableIntStateOf(0) } // 0 = Aplikácie, 1 = Webové filtre
-    var questsSegment by remember { mutableIntStateOf(0) } // 0 = Úlohy, 1 = Schválenia, 2 = Odmeny
+    var questsSegment by remember { mutableIntStateOf(0) } // 0 = Úlohy, 1 = Návyky, 2 = Schválenia, 3 = Odmeny
     var showAddQuestDialog by remember { mutableStateOf(false) }
+    var showAddHabitDialog by remember { mutableStateOf(false) }
     var showAddRewardDialog by remember { mutableStateOf(false) }
     var showAddChildDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -187,12 +196,12 @@ fun ParentDashboardScreen(
         containerColor = NordicCarbon,
         bottomBar = {
             NavigationBar(containerColor = NordicSurface) {
-                ParentNavItem(selectedTab == 0, "Prehľad", Icons.Rounded.Dashboard) { selectedTab = 0 }
-                ParentNavItem(selectedTab == 1, "Aplikácie", Icons.Rounded.Apps) { selectedTab = 1 }
-                ParentNavItem(selectedTab == 2, "Rutiny", Icons.Rounded.Schedule) { selectedTab = 2 }
+                ParentNavItem(selectedTab == 0, "Prehľad\ndňa", Icons.Rounded.Dashboard) { selectedTab = 0 }
+                ParentNavItem(selectedTab == 1, "Limity\na Web", Icons.Rounded.Apps) { selectedTab = 1 }
+                ParentNavItem(selectedTab == 2, "Rutiny\na Miesta", Icons.Rounded.Schedule) { selectedTab = 2 }
                 ParentNavItem(
                     selected = selectedTab == 3,
-                    label = if (pendingQuests.isNotEmpty()) "Úlohy (${pendingQuests.size})" else "Úlohy",
+                    label = if (pendingQuests.isNotEmpty()) "Úlohy a\nNávyky (${pendingQuests.size})" else "Úlohy a\nNávyky",
                     icon = Icons.Rounded.EmojiEvents,
                 ) { selectedTab = 3 }
             }
@@ -302,10 +311,13 @@ fun ParentDashboardScreen(
                             onAdjustLimit = { delta -> selectedChild?.let { onAdjustDailyLimit(it.id, delta) } },
                             onAddChild = { showAddChildDialog = true },
                             onOpenApprovals = {
-                                questsSegment = 1
+                                questsSegment = 2
                                 selectedTab = 3
                             },
                             onOpenRoutines = { selectedTab = 2 },
+                            onSendMessage = { msg ->
+                                selectedChild?.let { onSendParentMessage(it.id, msg) }
+                            },
                             onSwitchToChild = onSwitchToChildMode,
                         )
 
@@ -347,7 +359,8 @@ fun ParentDashboardScreen(
                             SegmentedPillRow(
                                 options = listOf(
                                     "Úlohy",
-                                    if (pendingQuests.isNotEmpty()) "Schválenia (${pendingQuests.size})" else "Schválenia",
+                                    "Návyky",
+                                    if (pendingQuests.isNotEmpty()) "Schvál. (${pendingQuests.size})" else "Schvál.",
                                     "Odmeny",
                                 ),
                                 selectedIndex = questsSegment,
@@ -355,8 +368,13 @@ fun ParentDashboardScreen(
                             )
                             when (questsSegment) {
                                 0 -> QuestsListSubTab(state.quests) { showAddQuestDialog = true }
-                                1 -> ApprovalsSubTab(pendingQuests, state.alerts, onApproveQuest, onRejectQuest) { zoomedPhotoUri = it }
-                                2 -> RewardsListSubTab(state.rewards) { showAddRewardDialog = true }
+                                1 -> ParentHabitsSubTab(
+                                    habits = state.habits,
+                                    onAddClick = { showAddHabitDialog = true },
+                                    onDelete = onDeleteParentHabit,
+                                )
+                                2 -> ApprovalsSubTab(pendingQuests, state.alerts, onApproveQuest, onRejectQuest) { zoomedPhotoUri = it }
+                                3 -> RewardsListSubTab(state.rewards) { showAddRewardDialog = true }
                             }
                         }
 
@@ -417,6 +435,15 @@ fun ParentDashboardScreen(
             onSave = { title, desc, xp, coins, mins, requiresPhoto ->
                 onCreateQuest(title, desc, xp, coins, mins, requiresPhoto)
                 showAddQuestDialog = false
+            },
+        )
+    }
+    if (showAddHabitDialog) {
+        AddParentHabitDialog(
+            onDismiss = { showAddHabitDialog = false },
+            onSave = { title, note, kind, xp, coins ->
+                selectedChild?.let { onCreateParentHabit(it.id, title, note, kind, xp, coins) }
+                showAddHabitDialog = false
             },
         )
     }
@@ -531,7 +558,15 @@ private fun androidx.compose.foundation.layout.RowScope.ParentNavItem(
         selected = selected,
         onClick = onClick,
         icon = { Icon(icon, contentDescription = label) },
-        label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+        label = {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+            )
+        },
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = NordicCarbon,
             selectedTextColor = NordicGoldBright,
@@ -554,8 +589,10 @@ private fun ParentOverviewTab(
     onAddChild: () -> Unit,
     onOpenApprovals: () -> Unit,
     onOpenRoutines: () -> Unit,
+    onSendMessage: (String) -> Unit,
     onSwitchToChild: () -> Unit,
 ) {
+    var quickMessage by remember { mutableStateOf("") }
     if (child == null) {
         ParentCard {
             Text("Zatiaľ nemáš pridané žiadne dieťa", style = MaterialTheme.typography.titleMedium, color = NordicCream, fontWeight = FontWeight.Bold)
@@ -638,6 +675,30 @@ private fun ParentOverviewTab(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ParentStatBox("Čaká na schválenie", pendingCount.toString(), if (pendingCount > 0) NordicPurple else NordicSuccess, Modifier.weight(1f).clickable(onClick = onOpenApprovals))
         ParentStatBox("Aktívne rutiny", activeRoutinesCount.toString(), NordicGold, Modifier.weight(1f).clickable(onClick = onOpenRoutines))
+    }
+
+    // Quick Parent-to-Child Message Card
+    ParentCard {
+        Text("Odkaz pre dieťa", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = quickMessage,
+                onValueChange = { quickMessage = it },
+                label = { Text("Napíš povzbudenie alebo odkaz") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    if (quickMessage.isNotBlank()) {
+                        onSendMessage(quickMessage.trim())
+                        quickMessage = ""
+                    }
+                },
+                enabled = quickMessage.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+            ) { Text("Poslať", fontWeight = FontWeight.Bold) }
+        }
     }
 
     Button(
@@ -818,6 +879,13 @@ private fun ParentAppsSubTab(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = barColor,
                                 fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (app.childSelfCapMinutes != null) {
+                            Text(
+                                text = "Vlastný limit dieťaťa: ${app.childSelfCapMinutes} min",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicSuccess,
                             )
                         }
                     }
@@ -1251,6 +1319,85 @@ private fun AddRewardDialog(onDismiss: () -> Unit, onSave: (String, Int, Int) ->
                 enabled = title.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
             ) { Text("Uložiť", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
+    )
+}
+
+@Composable
+private fun ParentHabitsSubTab(
+    habits: List<HabitGoal>,
+    onAddClick: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Návyky a ciele (${habits.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
+        TextButton(onClick = onAddClick) { Text("+ Nový návyk", color = NordicGold) }
+    }
+    if (habits.isEmpty()) {
+        ParentCard {
+            Text("Zatiaľ žiadne návyky. Pridaj denný návyk alebo cieľ pre dieťa.", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+        }
+    } else {
+        habits.forEach { h ->
+            ParentCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(h.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                        Text(
+                            text = "${if (h.createdBy == CreatedByRole.PARENT) "Od rodiča" else "Vlastný cieľ dieťaťa"} · Séria: ${h.streakDays} dní · +${h.rewardCoins} mincí",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NordicGoldBright,
+                        )
+                        if (!h.parentNote.isNullOrBlank()) {
+                            Text(h.parentNote, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+                        }
+                    }
+                    IconButton(onClick = { onDelete(h.id) }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Odstrániť", tint = NordicMuted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddParentHabitDialog(
+    onDismiss: () -> Unit,
+    onSave: (title: String, note: String, kind: HabitKind, xp: Int, coins: Int) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(HabitKind.HABIT) }
+    var xp by remember { mutableStateOf("20") }
+    var coins by remember { mutableStateOf("15") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NordicSurface,
+        title = { Text("Nový návyk od rodiča", color = NordicCream, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Názov") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Poznámka pre dieťa") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HabitKind.entries.forEach { k ->
+                        FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.labelSk) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = xp, onValueChange = { xp = it.filter(Char::isDigit) }, label = { Text("XP") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Mince") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title.trim(), note.trim(), kind, xp.toIntOrNull() ?: 20, coins.toIntOrNull() ?: 15) },
+                enabled = title.trim().isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+            ) { Text("Pridať", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
     )

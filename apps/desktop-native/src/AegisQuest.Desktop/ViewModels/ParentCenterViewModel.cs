@@ -138,6 +138,22 @@ public sealed partial class ParentCenterViewModel(
     [ObservableProperty]
     public partial int NewRewardExtraMinutes { get; set; } = 30;
 
+    // Parent-to-child note & parent habits
+    [ObservableProperty]
+    public partial string NewParentMessageText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string NewParentHabitTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string NewParentHabitNote { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int NewParentHabitXp { get; set; } = 25;
+
+    [ObservableProperty]
+    public partial int NewParentHabitCoins { get; set; } = 15;
+
     // Status & agent bridge health
     [ObservableProperty]
     public partial string StatusMessage { get; set; } = string.Empty;
@@ -287,6 +303,8 @@ public sealed partial class ParentCenterViewModel(
     public ObservableCollection<RoutineRule> Routines { get; } = [];
     public ObservableCollection<RoutineRule> RoutineTemplates { get; } = [.. RoutineEvaluator.BuildTemplates()];
     public ObservableCollection<QuestItem> Quests { get; } = [];
+    public ObservableCollection<HabitGoal> Habits { get; } = [];
+    public ObservableCollection<ParentMessage> ParentMessages { get; } = [];
     public ObservableCollection<QuestItem> PendingQuests { get; } = [];
     public ObservableCollection<RewardShopItem> Rewards { get; } = [];
     public ObservableCollection<ParentRequestItem> PendingRequests { get; } = [];
@@ -883,6 +901,60 @@ public sealed partial class ParentCenterViewModel(
         PendingRequests.Remove(request);
         OnPropertyChanged(nameof(PendingApprovalsCount));
         OnPropertyChanged(nameof(HasNoPendingApprovals));
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void SendParentMessage()
+    {
+        if (string.IsNullOrWhiteSpace(NewParentMessageText))
+            return;
+
+        ParentMessages.Insert(0, new ParentMessage
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Text = NewParentMessageText.Trim()
+        });
+
+        NewParentMessageText = string.Empty;
+        StatusMessage = "Odkaz bol odoslaný dieťaťu.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void AddParentHabit()
+    {
+        if (string.IsNullOrWhiteSpace(NewParentHabitTitle))
+        {
+            StatusMessage = "Zadajte názov návyku alebo cieľa.";
+            return;
+        }
+
+        Habits.Add(new HabitGoal
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Title = NewParentHabitTitle.Trim(),
+            Icon = "🎯",
+            Kind = HabitKind.Habit,
+            CreatedBy = CreatedByRole.Parent,
+            ParentNote = string.IsNullOrWhiteSpace(NewParentHabitNote) ? null : NewParentHabitNote.Trim(),
+            RewardXp = Math.Clamp(NewParentHabitXp, 5, 200),
+            RewardCoins = Math.Clamp(NewParentHabitCoins, 5, 200)
+        });
+
+        NewParentHabitTitle = string.Empty;
+        NewParentHabitNote = string.Empty;
+        StatusMessage = "Návyk bol priradený dieťaťu.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveParentHabit(HabitGoal? habit)
+    {
+        if (habit is null)
+            return;
+
+        Habits.Remove(habit);
         _onStateChanged();
     }
 

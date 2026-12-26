@@ -33,6 +33,8 @@ export function createEmptyGuardState(): GuardState {
       browserMode: 'BLOCKLIST_PLUS_SERVICES',
     },
     routines: [],
+    habits: [],
+    parentMessages: [],
     countryCode: 'SK',
     holidays: [],
     domainTestInput: '',

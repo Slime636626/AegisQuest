@@ -7,12 +7,18 @@ import app.aegisquest.dpc.domain.AppMode
 import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.CategoryLimit
 import app.aegisquest.dpc.domain.ChildProfile
+import app.aegisquest.dpc.domain.CreatedByRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
+import app.aegisquest.dpc.domain.HabitGoal
+import app.aegisquest.dpc.domain.HabitKind
+import app.aegisquest.dpc.domain.HeroAvatarConfig
+import app.aegisquest.dpc.domain.HeroClass
 import app.aegisquest.dpc.domain.HolidayEntry
 import app.aegisquest.dpc.domain.HolidayKind
 import app.aegisquest.dpc.domain.HolidayMatchRule
+import app.aegisquest.dpc.domain.ParentMessage
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.RewardItem
@@ -95,6 +101,17 @@ class AegisLocalStore(context: Context) {
                             put("dailyLimitMinutes", c.dailyLimitMinutes)
                             put("usedMinutesToday", c.usedMinutesToday)
                             put("pairingCode", c.pairingCode)
+                            if (c.childSelfDailyLimitMinutes != null) {
+                                put("childSelfDailyLimitMinutes", c.childSelfDailyLimitMinutes)
+                            }
+                            put("avatar", JSONObject().apply {
+                                put("baseClass", c.avatar.baseClass.name)
+                                if (c.avatar.equippedHat != null) put("equippedHat", c.avatar.equippedHat)
+                                if (c.avatar.equippedOutfit != null) put("equippedOutfit", c.avatar.equippedOutfit)
+                                if (c.avatar.equippedPet != null) put("equippedPet", c.avatar.equippedPet)
+                                if (c.avatar.equippedAura != null) put("equippedAura", c.avatar.equippedAura)
+                                put("ownedCosmeticIds", JSONArray(c.avatar.ownedCosmeticIds.toList()))
+                            })
                         })
                     }
                 })
@@ -145,6 +162,7 @@ class AegisLocalStore(context: Context) {
                             put("appCategory", a.appCategory.name)
                             put("tags", JSONArray(a.tags))
                             put("unlimited", a.unlimited)
+                            if (a.childSelfCapMinutes != null) put("childSelfCapMinutes", a.childSelfCapMinutes)
                         })
                     }
                 })
@@ -212,6 +230,38 @@ class AegisLocalStore(context: Context) {
                         })
                     }
                 })
+
+                put("habits", JSONArray().apply {
+                    state.habits.forEach { h ->
+                        put(JSONObject().apply {
+                            put("id", h.id)
+                            put("childId", h.childId)
+                            put("title", h.title)
+                            put("icon", h.icon)
+                            put("kind", h.kind.name)
+                            put("targetPerWeek", h.targetPerWeek)
+                            put("completedDates", JSONArray(h.completedDates.toList()))
+                            put("streakDays", h.streakDays)
+                            put("createdBy", h.createdBy.name)
+                            if (h.parentNote != null) put("parentNote", h.parentNote)
+                            put("rewardXp", h.rewardXp)
+                            put("rewardCoins", h.rewardCoins)
+                            put("active", h.active)
+                        })
+                    }
+                })
+
+                put("parentMessages", JSONArray().apply {
+                    state.parentMessages.forEach { m ->
+                        put(JSONObject().apply {
+                            put("id", m.id)
+                            put("childId", m.childId)
+                            put("text", m.text)
+                            put("createdAtMs", m.createdAtMs)
+                            if (m.acknowledgedAtMs != null) put("acknowledgedAtMs", m.acknowledgedAtMs)
+                        })
+                    }
+                })
             }
             return root.toString()
         }
@@ -222,6 +272,21 @@ class AegisLocalStore(context: Context) {
             root.optJSONArray("children")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
+                    val avatarObj = o.optJSONObject("avatar")
+                    val avatar = if (avatarObj != null) {
+                        val cls = runCatching { HeroClass.valueOf(avatarObj.optString("baseClass", "EXPLORER")) }
+                            .getOrDefault(HeroClass.EXPLORER)
+                        val owned = readStringList(avatarObj.optJSONArray("ownedCosmeticIds")).toSet()
+                            .ifEmpty { setOf("outfit_explorer", "pet_fox") }
+                        HeroAvatarConfig(
+                            baseClass = cls,
+                            equippedHat = avatarObj.optString("equippedHat", "").takeIf { it.isNotBlank() },
+                            equippedOutfit = avatarObj.optString("equippedOutfit", "").takeIf { it.isNotBlank() },
+                            equippedPet = avatarObj.optString("equippedPet", "").takeIf { it.isNotBlank() },
+                            equippedAura = avatarObj.optString("equippedAura", "").takeIf { it.isNotBlank() },
+                            ownedCosmeticIds = owned,
+                        )
+                    } else HeroAvatarConfig()
                     children.add(
                         ChildProfile(
                             id = o.optString("id"),
@@ -234,6 +299,8 @@ class AegisLocalStore(context: Context) {
                             dailyLimitMinutes = o.optInt("dailyLimitMinutes", 120),
                             usedMinutesToday = o.optInt("usedMinutesToday", 0),
                             pairingCode = o.optString("pairingCode", ""),
+                            avatar = avatar,
+                            childSelfDailyLimitMinutes = if (o.has("childSelfDailyLimitMinutes")) o.optInt("childSelfDailyLimitMinutes") else null,
                         ),
                     )
                 }
@@ -301,6 +368,7 @@ class AegisLocalStore(context: Context) {
                             appCategory = appCat,
                             tags = readStringList(o.optJSONArray("tags")),
                             unlimited = o.optBoolean("unlimited", false),
+                            childSelfCapMinutes = if (o.has("childSelfCapMinutes")) o.optInt("childSelfCapMinutes") else null,
                         ),
                     )
                 }
@@ -414,6 +482,48 @@ class AegisLocalStore(context: Context) {
                 }
             }
 
+            val habits = mutableListOf<HabitGoal>()
+            root.optJSONArray("habits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val kind = runCatching { HabitKind.valueOf(o.optString("kind", "HABIT")) }.getOrDefault(HabitKind.HABIT)
+                    val by = runCatching { CreatedByRole.valueOf(o.optString("createdBy", "CHILD")) }.getOrDefault(CreatedByRole.CHILD)
+                    habits.add(
+                        HabitGoal(
+                            id = o.optString("id"),
+                            childId = o.optString("childId", ""),
+                            title = o.optString("title"),
+                            icon = o.optString("icon", "star"),
+                            kind = kind,
+                            targetPerWeek = o.optInt("targetPerWeek", 5),
+                            completedDates = readStringList(o.optJSONArray("completedDates")).toSet(),
+                            streakDays = o.optInt("streakDays", 0),
+                            createdBy = by,
+                            parentNote = o.optString("parentNote", "").takeIf { it.isNotBlank() },
+                            rewardXp = o.optInt("rewardXp", 15),
+                            rewardCoins = o.optInt("rewardCoins", 10),
+                            active = o.optBoolean("active", true),
+                        ),
+                    )
+                }
+            }
+
+            val parentMessages = mutableListOf<ParentMessage>()
+            root.optJSONArray("parentMessages")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    parentMessages.add(
+                        ParentMessage(
+                            id = o.optString("id"),
+                            childId = o.optString("childId", ""),
+                            text = o.optString("text"),
+                            createdAtMs = o.optLong("createdAtMs", 0L),
+                            acknowledgedAtMs = if (o.has("acknowledgedAtMs")) o.optLong("acknowledgedAtMs") else null,
+                        ),
+                    )
+                }
+            }
+
             FamilyState(
                 familyId = root.optString("familyId", ""),
                 familyName = root.optString("familyName", ""),
@@ -430,6 +540,8 @@ class AegisLocalStore(context: Context) {
                 schedules = schedules,
                 geofences = geofences,
                 alerts = alerts,
+                habits = habits,
+                parentMessages = parentMessages,
                 countryCode = root.optString("countryCode", "SK"),
                 holidays = holidays,
                 preferredLang = root.optString("preferredLang", "sk"),

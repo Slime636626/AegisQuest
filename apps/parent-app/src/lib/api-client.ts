@@ -488,6 +488,35 @@ export class ParentApiClient {
     });
   }
 
+  getHabits(): Promise<ApiResult<{ habits?: Record<string, unknown>[] }>> {
+    return this.request('GET', '/api/habits');
+  }
+
+  createHabit(payload: {
+    childId: string;
+    title: string;
+    icon?: string;
+    kind: 'HABIT' | 'GOAL';
+    targetPerWeek?: number;
+    parentNote?: string;
+    rewardXp?: number;
+    rewardCoins?: number;
+  }): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/habits', payload);
+  }
+
+  deleteHabit(habitId: string): Promise<ApiResult<{ ok: boolean }>> {
+    return this.request('DELETE', `/api/habits/${encodeURIComponent(habitId)}`);
+  }
+
+  getParentMessages(): Promise<ApiResult<{ messages?: Record<string, unknown>[] }>> {
+    return this.request('GET', '/api/parent-messages');
+  }
+
+  sendParentMessage(childId: string, text: string): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', '/api/parent-messages', { childId, text });
+  }
+
   reviewQuestSubmission(
     questId: string,
     submissionId: string,

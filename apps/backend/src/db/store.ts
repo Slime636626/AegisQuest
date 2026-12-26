@@ -10,6 +10,7 @@ import {
 } from '@aegisquest/shared-core';
 import type { BindingMode } from './schema.js';
 import type { HolidayEntry, HolidayMatchRule } from '../lib/holiday-calendar.js';
+import type { HeroAvatarConfig } from '../lib/habitica-and-self-limits.js';
 
 export interface FamilyRecord {
   familyId: string;
@@ -33,6 +34,8 @@ export interface ChildRecord extends ChildRpgProfile {
   familyId: string;
   name: string;
   age: number;
+  avatar?: HeroAvatarConfig;
+  childSelfDailyLimitMinutes?: number | null;
   createdAt: string;
 }
 
@@ -64,7 +67,35 @@ export interface AppLimitRuleRecord {
   tags?: string[];
   blocked: boolean;
   dailyLimitMinutes: number;
+  childSelfCapMinutes?: number | null;
   updatedAt: string;
+}
+
+export interface HabitGoalRecord {
+  habitId: string;
+  familyId: string;
+  childId: string;
+  title: string;
+  icon: string;
+  kind: 'HABIT' | 'GOAL';
+  targetPerWeek: number;
+  completedDates: string[];
+  streakDays: number;
+  createdBy: 'CHILD' | 'PARENT';
+  parentNote?: string;
+  rewardXp: number;
+  rewardCoins: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface ParentMessageRecord {
+  messageId: string;
+  familyId: string;
+  childId: string;
+  text: string;
+  createdAt: string;
+  acknowledgedAt?: string;
 }
 
 export interface CategoryLimitRecord {
@@ -303,6 +334,8 @@ export interface StoreSnapshot {
   geofenceZones: GeofenceZoneRecord[];
   enrollTokens: EnrollTokenRecord[];
   routines?: RoutineRecord[];
+  habits?: HabitGoalRecord[];
+  parentMessages?: ParentMessageRecord[];
 }
 
 export class AegisStore {
@@ -325,6 +358,8 @@ export class AegisStore {
   public readonly geofenceZones = new Map<string, GeofenceZoneRecord>();
   public readonly enrollTokens = new Map<string, EnrollTokenRecord>();
   public readonly routines = new Map<string, RoutineRecord>();
+  public readonly habits = new Map<string, HabitGoalRecord>();
+  public readonly parentMessages = new Map<string, ParentMessageRecord>();
 
   createFamily(familyName: string): FamilyRecord {
     const keys = generateEs256KeyPair();
@@ -620,6 +655,8 @@ export class AegisStore {
       timePools: [...this.timePools.values()].filter((p) => p.familyId === familyId),
       geofenceZones: [...this.geofenceZones.values()].filter((z) => z.familyId === familyId),
       routines: [...this.routines.values()].filter((r) => r.familyId === familyId),
+      habits: [...this.habits.values()].filter((h) => h.familyId === familyId),
+      parentMessages: [...this.parentMessages.values()].filter((m) => m.familyId === familyId),
     };
   }
 
@@ -669,6 +706,12 @@ export class AegisStore {
     for (const [id, r] of this.routines.entries()) {
       if (r.familyId === familyId) this.routines.delete(id);
     }
+    for (const [id, h] of this.habits.entries()) {
+      if (h.familyId === familyId) this.habits.delete(id);
+    }
+    for (const [id, m] of this.parentMessages.entries()) {
+      if (m.familyId === familyId) this.parentMessages.delete(id);
+    }
     this.familyRules.delete(familyId);
 
     this.pruneArray(this.rewardLedger, (r) => r.familyId === familyId);
@@ -701,6 +744,8 @@ export class AegisStore {
       geofenceZones: [...this.geofenceZones.values()],
       enrollTokens: [...this.enrollTokens.values()],
       routines: [...this.routines.values()],
+      habits: [...this.habits.values()],
+      parentMessages: [...this.parentMessages.values()],
     };
   }
 
@@ -724,6 +769,8 @@ export class AegisStore {
     this.geofenceZones.clear();
     this.enrollTokens.clear();
     this.routines.clear();
+    this.habits.clear();
+    this.parentMessages.clear();
 
     for (const f of snap.families ?? []) this.families.set(f.familyId, f);
     for (const u of snap.users ?? []) {
@@ -751,6 +798,8 @@ export class AegisStore {
     for (const z of snap.geofenceZones ?? []) this.geofenceZones.set(z.zoneId, z);
     for (const et of snap.enrollTokens ?? []) this.enrollTokens.set(et.code, et);
     for (const rt of snap.routines ?? []) this.routines.set(rt.routineId, rt);
+    for (const hb of snap.habits ?? []) this.habits.set(hb.habitId, hb);
+    for (const pm of snap.parentMessages ?? []) this.parentMessages.set(pm.messageId, pm);
   }
 
   save(): void {

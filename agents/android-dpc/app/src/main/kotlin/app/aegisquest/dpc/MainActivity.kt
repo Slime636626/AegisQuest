@@ -32,9 +32,15 @@ import app.aegisquest.dpc.domain.AlertSeverity
 import app.aegisquest.dpc.domain.AppCategorizer
 import app.aegisquest.dpc.domain.AppMode
 import app.aegisquest.dpc.domain.ChildProfile
+import app.aegisquest.dpc.domain.ChildSelfLimitGuard
+import app.aegisquest.dpc.domain.CosmeticCatalog
+import app.aegisquest.dpc.domain.CosmeticSlot
+import app.aegisquest.dpc.domain.CreatedByRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
+import app.aegisquest.dpc.domain.HabitGoal
 import app.aegisquest.dpc.domain.HolidayCalendarService
+import app.aegisquest.dpc.domain.ParentMessage
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
@@ -463,9 +469,119 @@ class MainActivity : ComponentActivity() {
                                     quests = childQuests,
                                     rewards = familyState.rewards,
                                     appRules = familyState.appRules,
+                                    habits = familyState.habits.filter { it.childId.isBlank() || it.childId == currentChild?.id },
+                                    parentMessages = familyState.parentMessages.filter { it.childId.isBlank() || it.childId == currentChild?.id },
                                     activeRoutines = effectivePolicy.activeRoutines,
                                     webSafetyActive = familyState.webFilter.enabled && vpnActive,
                                     parentPin = familyState.parentPin,
+                                    onBuyCosmetic = { itemId ->
+                                        val child = currentChild ?: return@ChildLauncherScreen
+                                        val item = CosmeticCatalog.byId(itemId) ?: return@ChildLauncherScreen
+                                        if (item.id in child.avatar.ownedCosmeticIds || child.coins < item.costCoins) return@ChildLauncherScreen
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == child.id) {
+                                                val updatedOwned = c.avatar.ownedCosmeticIds + item.id
+                                                val updatedAvatar = when (item.slot) {
+                                                    CosmeticSlot.HAT -> c.avatar.copy(equippedHat = item.id, ownedCosmeticIds = updatedOwned)
+                                                    CosmeticSlot.OUTFIT -> c.avatar.copy(equippedOutfit = item.id, ownedCosmeticIds = updatedOwned)
+                                                    CosmeticSlot.PET -> c.avatar.copy(equippedPet = item.id, ownedCosmeticIds = updatedOwned)
+                                                    CosmeticSlot.AURA -> c.avatar.copy(equippedAura = item.id, ownedCosmeticIds = updatedOwned)
+                                                }
+                                                c.copy(coins = c.coins - item.costCoins, avatar = updatedAvatar)
+                                            } else c
+                                        }
+                                        persistFamily(familyState.copy(children = updatedChildren))
+                                        Toast.makeText(this@MainActivity, "Získané: ${item.nameSk}!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onEquipCosmetic = { item ->
+                                        val child = currentChild ?: return@ChildLauncherScreen
+                                        if (item.id !in child.avatar.ownedCosmeticIds) return@ChildLauncherScreen
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == child.id) {
+                                                val updatedAvatar = when (item.slot) {
+                                                    CosmeticSlot.HAT -> c.avatar.copy(equippedHat = item.id)
+                                                    CosmeticSlot.OUTFIT -> c.avatar.copy(equippedOutfit = item.id)
+                                                    CosmeticSlot.PET -> c.avatar.copy(equippedPet = item.id)
+                                                    CosmeticSlot.AURA -> c.avatar.copy(equippedAura = item.id)
+                                                }
+                                                c.copy(avatar = updatedAvatar)
+                                            } else c
+                                        }
+                                        persistFamily(familyState.copy(children = updatedChildren))
+                                    },
+                                    onSelectHeroClass = { cls ->
+                                        val child = currentChild ?: return@ChildLauncherScreen
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == child.id) c.copy(avatar = c.avatar.copy(baseClass = cls)) else c
+                                        }
+                                        persistFamily(familyState.copy(children = updatedChildren))
+                                    },
+                                    onSetSelfDailyLimit = { requested ->
+                                        val child = currentChild ?: return@ChildLauncherScreen
+                                        val clamped = requested?.coerceIn(15, child.dailyLimitMinutes.coerceAtLeast(15))
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == child.id) c.copy(childSelfDailyLimitMinutes = clamped) else c
+                                        }
+                                        persistFamily(familyState.copy(children = updatedChildren))
+                                    },
+                                    onSetSelfAppLimit = { pkg, requestedCap ->
+                                        val updatedRules = familyState.appRules.map { r ->
+                                            if (r.packageName == pkg) {
+                                                val clamped = ChildSelfLimitGuard.clampChildSelfCap(
+                                                    parentBlocked = r.blocked,
+                                                    parentUnlimited = r.unlimited,
+                                                    parentCapMinutes = r.dailyCapMinutes,
+                                                    requestedChildCap = requestedCap,
+                                                )
+                                                r.copy(childSelfCapMinutes = clamped)
+                                            } else r
+                                        }
+                                        persistFamily(familyState.copy(appRules = updatedRules))
+                                        Toast.makeText(this@MainActivity, "Tvoj vlastný limit bol uložený!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onCreateChildHabit = { title, kind ->
+                                        val h = HabitGoal(
+                                            id = UUID.randomUUID().toString(),
+                                            childId = currentChild?.id.orEmpty(),
+                                            title = title,
+                                            kind = kind,
+                                            createdBy = CreatedByRole.CHILD,
+                                        )
+                                        persistFamily(familyState.copy(habits = listOf(h) + familyState.habits))
+                                    },
+                                    onCheckInHabit = { habitId ->
+                                        val today = RoutineEvaluator.todayIsoDate()
+                                        val target = familyState.habits.firstOrNull { it.id == habitId } ?: return@ChildLauncherScreen
+                                        if (today in target.completedDates) return@ChildLauncherScreen
+                                        val updatedHabits = familyState.habits.map { h ->
+                                            if (h.id == habitId) {
+                                                h.copy(
+                                                    completedDates = h.completedDates + today,
+                                                    streakDays = h.streakDays + 1,
+                                                )
+                                            } else h
+                                        }
+                                        val cid = target.childId.ifBlank { currentChild?.id.orEmpty() }
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == cid) {
+                                                val newXp = c.xp + target.rewardXp
+                                                c.copy(xp = newXp, coins = c.coins + target.rewardCoins, level = (newXp / 100) + 1)
+                                            } else c
+                                        }
+                                        persistFamily(familyState.copy(habits = updatedHabits, children = updatedChildren))
+                                        Toast.makeText(this@MainActivity, "+${target.rewardXp} XP · +${target.rewardCoins} mincí!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDeleteHabit = { habitId ->
+                                        val target = familyState.habits.firstOrNull { it.id == habitId } ?: return@ChildLauncherScreen
+                                        if (!ChildSelfLimitGuard.canChildDeleteHabit(target)) return@ChildLauncherScreen
+                                        persistFamily(familyState.copy(habits = familyState.habits.filterNot { it.id == habitId }))
+                                    },
+                                    onAckMessage = { msgId ->
+                                        val updated = familyState.parentMessages.map { m ->
+                                            if (m.id == msgId) m.copy(acknowledgedAtMs = System.currentTimeMillis()) else m
+                                        }
+                                        persistFamily(familyState.copy(parentMessages = updated))
+                                    },
                                     onSubmitQuest = { questId, photoUri ->
                                         val target = familyState.quests.firstOrNull { it.id == questId } ?: return@ChildLauncherScreen
                                         val validation = QuestSubmissionValidator.validate(target, photoUri)
@@ -765,6 +881,32 @@ class MainActivity : ComponentActivity() {
                                             bonusMinutes = mins,
                                         )
                                         persistFamily(familyState.copy(rewards = familyState.rewards + r))
+                                    },
+                                    onSendParentMessage = { childId, text ->
+                                        val msg = ParentMessage(
+                                            id = UUID.randomUUID().toString(),
+                                            childId = childId,
+                                            text = text,
+                                            createdAtMs = System.currentTimeMillis(),
+                                        )
+                                        persistFamily(familyState.copy(parentMessages = listOf(msg) + familyState.parentMessages))
+                                        Toast.makeText(this@MainActivity, "Odkaz bol odoslaný dieťaťu.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onCreateParentHabit = { childId, title, note, kind, xp, coins ->
+                                        val h = HabitGoal(
+                                            id = UUID.randomUUID().toString(),
+                                            childId = childId,
+                                            title = title,
+                                            kind = kind,
+                                            createdBy = CreatedByRole.PARENT,
+                                            parentNote = note.ifBlank { null },
+                                            rewardXp = xp,
+                                            rewardCoins = coins,
+                                        )
+                                        persistFamily(familyState.copy(habits = listOf(h) + familyState.habits))
+                                    },
+                                    onDeleteParentHabit = { habitId ->
+                                        persistFamily(familyState.copy(habits = familyState.habits.filterNot { it.id == habitId }))
                                     },
                                     onUpdatePin = { newPin ->
                                         persistFamily(familyState.copy(parentPin = newPin))

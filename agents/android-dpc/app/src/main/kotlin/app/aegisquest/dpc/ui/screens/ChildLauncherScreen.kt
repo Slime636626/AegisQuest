@@ -3,6 +3,7 @@ package app.aegisquest.dpc.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,26 +18,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +54,8 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,9 +72,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.ChildProfile
+import app.aegisquest.dpc.domain.CosmeticCatalog
+import app.aegisquest.dpc.domain.CosmeticItem
+import app.aegisquest.dpc.domain.CosmeticSlot
+import app.aegisquest.dpc.domain.CreatedByRole
+import app.aegisquest.dpc.domain.HabitGoal
+import app.aegisquest.dpc.domain.HabitKind
+import app.aegisquest.dpc.domain.HeroAvatarConfig
+import app.aegisquest.dpc.domain.HeroClass
+import app.aegisquest.dpc.domain.ParentMessage
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
@@ -74,7 +93,9 @@ import app.aegisquest.dpc.domain.RemainingTimeTier
 import app.aegisquest.dpc.domain.RewardItem
 import app.aegisquest.dpc.domain.Routine
 import app.aegisquest.dpc.domain.RoutineAction
+import app.aegisquest.dpc.domain.RoutineEvaluator
 import app.aegisquest.dpc.domain.computeRemainingTimeTier
+import app.aegisquest.dpc.ui.components.HeroAvatarCard
 import app.aegisquest.dpc.ui.components.PhotoProofPicker
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
@@ -90,10 +111,12 @@ import app.aegisquest.dpc.ui.theme.NordicSurface
 import app.aegisquest.dpc.ui.theme.NordicSurfaceElevated
 
 /**
- * 100% Native Kid-Friendly Child App (Apple-HIG Spacious Nordic Carbon & Gold).
- * - Shows ALL tracked apps with dynamic color-coded remaining-time bars (Green / Gold / Red).
- * - Tapping ANY app opens a spacious App Detail ModalBottomSheet (does NOT launch external apps!).
- * - STRICTLY ZERO technical jargon anywhere in Child UI!
+ * 100% Native Kid-Friendly Child App (Habitica-style Hero + Strict Self-Limits + Habits + Shop).
+ * Zero technical jargon anywhere! 4 crisp 2-line bottom tabs:
+ *   0 = Hrdina
+ *   1 = Appky
+ *   2 = Návyky a Úlohy
+ *   3 = Obchod
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,43 +125,49 @@ fun ChildLauncherScreen(
     quests: List<QuestItem>,
     rewards: List<RewardItem>,
     appRules: List<AppRule>,
+    habits: List<HabitGoal> = emptyList(),
+    parentMessages: List<ParentMessage> = emptyList(),
     activeRoutines: List<Routine> = emptyList(),
     webSafetyActive: Boolean = false,
     parentPin: String,
     onSubmitQuest: (questId: String, photoUri: String?) -> Unit,
     onRedeemReward: (rewardId: String) -> Unit,
+    onBuyCosmetic: (itemId: String) -> Unit = {},
+    onEquipCosmetic: (item: CosmeticItem) -> Unit = {},
+    onSelectHeroClass: (HeroClass) -> Unit = {},
+    onSetSelfDailyLimit: (Int?) -> Unit = {},
+    onSetSelfAppLimit: (packageName: String, capMinutes: Int?) -> Unit = { _, _ -> },
+    onCreateChildHabit: (title: String, kind: HabitKind) -> Unit = { _, _ -> },
+    onCheckInHabit: (habitId: String) -> Unit = {},
+    onDeleteHabit: (habitId: String) -> Unit = {},
+    onAckMessage: (messageId: String) -> Unit = {},
     onAskParent: (message: String) -> Unit,
     onEnterParentZone: () -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var questsSegment by remember { mutableIntStateOf(0) } // 0=Návyky a Ciele, 1=Úlohy
+    var shopSegment by remember { mutableIntStateOf(0) }   // 0=Kozmetika, 1=Odmeny
     var activeQuestForProof by remember { mutableStateOf<QuestItem?>(null) }
     var selectedAppDetail by remember { mutableStateOf<AppRule?>(null) }
+    var showCreateHabit by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
-    var askParentSent by remember { mutableStateOf(false) }
 
-    val displayName = child?.name?.takeIf { it.isNotBlank() }
-    val remainingMinutes = child?.remainingMinutes ?: 0
-    val dailyLimitMinutes = (child?.dailyLimitMinutes ?: 120).coerceAtLeast(1)
-    val progress = (remainingMinutes.toFloat() / dailyLimitMinutes.toFloat()).coerceIn(0f, 1f)
+    val displayName = child?.name?.takeIf { it.isNotBlank() } ?: "Hrdina"
     val coins = child?.coins ?: 0
     val xp = child?.xp ?: 0
     val level = child?.level ?: 1
     val streak = child?.streakDays ?: 0
-
-    val heroColor = when {
-        progress > 0.5f -> NordicSuccess
-        progress >= 0.2f -> NordicGold
-        else -> NordicDanger
-    }
+    val avatar = child?.avatar ?: HeroAvatarConfig()
+    val unreadMessages = parentMessages.filter { it.acknowledgedAtMs == null }
 
     Scaffold(
         containerColor = NordicCarbon,
         bottomBar = {
             NavigationBar(containerColor = NordicSurface) {
-                ChildNavItem(selectedTab == 0, "Moje appky", Icons.Rounded.Apps) { selectedTab = 0 }
-                ChildNavItem(selectedTab == 1, "Úlohy", Icons.Rounded.EmojiEvents) { selectedTab = 1 }
-                ChildNavItem(selectedTab == 2, "Odmeny", Icons.Rounded.CardGiftcard) { selectedTab = 2 }
-                ChildNavItem(selectedTab == 3, "Pomoc", Icons.AutoMirrored.Rounded.HelpOutline) { selectedTab = 3 }
+                ChildNavItem(selectedTab == 0, "Hrdina", Icons.Rounded.AutoAwesome) { selectedTab = 0 }
+                ChildNavItem(selectedTab == 1, "Appky", Icons.Rounded.Apps) { selectedTab = 1 }
+                ChildNavItem(selectedTab == 2, "Návyky a\nÚlohy", Icons.Rounded.EmojiEvents) { selectedTab = 2 }
+                ChildNavItem(selectedTab == 3, "Obchod", Icons.Rounded.Storefront) { selectedTab = 3 }
             }
         },
     ) { padding ->
@@ -147,41 +176,25 @@ fun ChildLauncherScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Spacious Kid-Friendly Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // Clean Header
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (displayName != null) "Ahoj, $displayName!" else "Ahoj!",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = NordicCream,
-                    )
-                    Text(
-                        text = "Úroveň $level · $xp XP",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NordicGoldBright,
-                    )
+                    Text("Ahoj, $displayName!", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
+                    Text("Úroveň $level · $xp XP", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier
                             .background(NordicSurface, RoundedCornerShape(999.dp))
                             .border(1.dp, NordicGold.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Rounded.MonetizationOn, contentDescription = "Mince", tint = NordicGoldBright, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = NordicGoldBright, modifier = Modifier.size(16.dp))
                         Text(coins.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NordicCream)
                     }
                     IconButton(onClick = { showPinDialog = true }) {
@@ -190,134 +203,134 @@ fun ChildLauncherScreen(
                 }
             }
 
-            // Hero Time Card ("Tvoj čas dnes")
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(NordicSurface, RoundedCornerShape(22.dp))
-                    .border(1.dp, NordicBorder, RoundedCornerShape(22.dp))
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("Tvoj čas dnes", style = MaterialTheme.typography.labelLarge, color = NordicMuted)
-                        Text(
-                            text = formatMinutesFriendly(remainingMinutes),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = heroColor,
+            when (selectedTab) {
+                0 -> {
+                    HeroAvatarCard(heroName = displayName, level = level, streakDays = streak, avatar = avatar)
+
+                    // Warm Parent-to-Child Message Banner
+                    unreadMessages.firstOrNull()?.let { msg ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NordicGold.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                                .border(1.dp, NordicGold.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Odkaz od rodiča", style = MaterialTheme.typography.labelMedium, color = NordicGoldBright, fontWeight = FontWeight.Bold)
+                            Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = NordicCream)
+                            Button(
+                                onClick = { onAckMessage(msg.id) },
+                                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                            ) { Text("Pochopil som", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+
+                    // Today's Time + Strict Voluntary Self-Goal Slider
+                    val parentDailyMax = (child?.dailyLimitMinutes ?: 120).coerceAtLeast(15)
+                    val effectiveLimit = child?.effectiveDailyLimitMinutes ?: parentDailyMax
+                    val remaining = child?.remainingMinutes ?: 0
+                    val ratio = (remaining.toFloat() / effectiveLimit.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                    val heroColor = when {
+                        ratio > 0.5f -> NordicSuccess
+                        ratio >= 0.2f -> NordicGold
+                        else -> NordicDanger
+                    }
+                    var selfSlider by remember(child?.childSelfDailyLimitMinutes, parentDailyMax) {
+                        mutableStateOf((child?.childSelfDailyLimitMinutes ?: parentDailyMax).coerceIn(15, parentDailyMax).toFloat())
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(NordicSurface, RoundedCornerShape(20.dp))
+                            .border(1.dp, NordicBorder, RoundedCornerShape(20.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text("Tvoj čas dnes", style = MaterialTheme.typography.labelMedium, color = NordicMuted)
+                                Text(formatMinutesFriendly(remaining), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = heroColor)
+                            }
+                            if (webSafetyActive) {
+                                StatusPill("Bezpečný web", NordicSuccess)
+                            }
+                        }
+                        LinearProgressIndicator(progress = { ratio }, color = heroColor, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)))
+                        Text("Môj vlastný denný cieľ: ${selfSlider.toInt()} min (max od rodiča: $parentDailyMax min)", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+                        Slider(
+                            value = selfSlider,
+                            onValueChange = { selfSlider = it },
+                            onValueChangeFinished = {
+                                val chosen = selfSlider.toInt().coerceIn(15, parentDailyMax)
+                                onSetSelfDailyLimit(if (chosen >= parentDailyMax) null else chosen)
+                            },
+                            valueRange = 15f..parentDailyMax.toFloat(),
+                            colors = SliderDefaults.colors(thumbColor = NordicSuccess, activeTrackColor = NordicSuccess),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (webSafetyActive) {
-                            Row(
-                                modifier = Modifier
-                                    .background(NordicSuccess.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.Shield, contentDescription = null, tint = NordicSuccess, modifier = Modifier.size(14.dp))
-                                Text("Bezpečný web", style = MaterialTheme.typography.labelSmall, color = NordicSuccess, fontWeight = FontWeight.Bold)
-                            }
+
+                    if (activeRoutines.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NordicPurple.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(18.dp))
+                            Text("Práve platí: ${activeRoutines.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall, color = NordicCream)
                         }
-                        if (streak > 0) {
-                            Row(
-                                modifier = Modifier
-                                    .background(NordicOrange.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.Whatshot, contentDescription = null, tint = NordicOrange, modifier = Modifier.size(16.dp))
-                                Text("$streak dní", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicOrange)
+                    }
+
+                    OutlinedButton(onClick = { onAskParent("Prosím o chvíľku času navyše.") }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Opýtať sa rodiča", color = NordicGold, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                1 -> ChildAppsTab(appRules = appRules, onInspectApp = { selectedAppDetail = it }, onGoToQuests = { selectedTab = 2 })
+
+                2 -> {
+                    ChildSegmentedPill(listOf("Návyky a Ciele", "Úlohy"), questsSegment) { questsSegment = it }
+                    if (questsSegment == 0) {
+                        ChildHabitsTab(
+                            habits = habits,
+                            onAddClick = { showCreateHabit = true },
+                            onCheckIn = onCheckInHabit,
+                            onDelete = onDeleteHabit,
+                        )
+                    } else {
+                        ChildQuestsTab(quests = quests) { q ->
+                            if (q.status == QuestStatus.ACTIVE || q.status == QuestStatus.REJECTED) {
+                                activeQuestForProof = q
                             }
                         }
                     }
                 }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = heroColor,
-                    trackColor = NordicBorder,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                )
-                Text(
-                    text = if (remainingMinutes > 0) {
-                        "Ťukni na hociktorú appku pre detail času."
+
+                3 -> {
+                    ChildSegmentedPill(listOf("Kozmetika", "Odmeny"), shopSegment) { shopSegment = it }
+                    if (shopSegment == 0) {
+                        ChildCosmeticsShopTab(
+                            avatar = avatar,
+                            heroName = displayName,
+                            level = level,
+                            streakDays = streak,
+                            coins = coins,
+                            onSelectClass = onSelectHeroClass,
+                            onBuy = onBuyCosmetic,
+                            onEquip = onEquipCosmetic,
+                        )
                     } else {
-                        "Čas na dnes vypršal. Splň úlohu alebo sa opýtaj rodiča."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NordicMuted,
-                )
-            }
-
-            // Active Routines Banner
-            if (activeRoutines.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NordicPurple.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                        .border(1.dp, NordicPurple.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(20.dp))
-                    Text(
-                        text = "Práve platí: ${activeRoutines.joinToString { it.name }}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = NordicCream,
-                    )
+                        ChildRewardsTab(rewards = rewards, coins = coins, onRedeem = onRedeemReward)
+                    }
                 }
-            }
-
-            when (selectedTab) {
-                0 -> ChildAppsTab(
-                    appRules = appRules,
-                    onInspectApp = { selectedAppDetail = it },
-                    onGoToQuests = { selectedTab = 1 },
-                    onAskParent = {
-                        onAskParent("Prosím o chvíľku času navyše.")
-                        askParentSent = true
-                    },
-                    askParentSent = askParentSent,
-                )
-                1 -> ChildQuestsTab(
-                    quests = quests,
-                    onOpenQuest = { quest ->
-                        if (quest.status == QuestStatus.ACTIVE || quest.status == QuestStatus.REJECTED) {
-                            activeQuestForProof = quest
-                        }
-                    },
-                )
-                2 -> ChildRewardsTab(
-                    rewards = rewards,
-                    coins = coins,
-                    onRedeem = onRedeemReward,
-                )
-                3 -> ChildHelpTab(
-                    askParentSent = askParentSent,
-                    onAskParent = { msg ->
-                        onAskParent(msg)
-                        askParentSent = true
-                    },
-                    onOpenParentZone = { showPinDialog = true },
-                )
             }
         }
     }
 
-    // Apple-style App Detail ModalBottomSheet (replaces launching external apps!)
     selectedAppDetail?.let { rule ->
         val affectingRoutines = activeRoutines.filter { r ->
             r.actions.any { act ->
@@ -329,25 +342,36 @@ fun ChildLauncherScreen(
                 }
             }
         }
-        ModalBottomSheet(
-            onDismissRequest = { selectedAppDetail = null },
-            containerColor = NordicSurface,
-        ) {
+        ModalBottomSheet(onDismissRequest = { selectedAppDetail = null }, containerColor = NordicSurface) {
             AppDetailSheetContent(
                 rule = rule,
                 affectingRoutines = affectingRoutines,
+                onSaveSelfLimit = { cap ->
+                    onSetSelfAppLimit(rule.packageName, cap)
+                    selectedAppDetail = null
+                },
                 onAskParent = {
                     onAskParent("Prosím o viac času na ${rule.label}.")
-                    askParentSent = true
                     selectedAppDetail = null
                 },
                 onGoToQuests = {
                     selectedAppDetail = null
-                    selectedTab = 1
+                    selectedTab = 2
+                    questsSegment = 1
                 },
                 onClose = { selectedAppDetail = null },
             )
         }
+    }
+
+    if (showCreateHabit) {
+        CreateChildHabitDialog(
+            onDismiss = { showCreateHabit = false },
+            onSave = { title, kind ->
+                onCreateChildHabit(title, kind)
+                showCreateHabit = false
+            },
+        )
     }
 
     activeQuestForProof?.let { quest ->
@@ -365,136 +389,30 @@ fun ChildLauncherScreen(
         ParentPinDialog(
             expectedPin = parentPin,
             onDismiss = { showPinDialog = false },
-            onVerified = {
-                showPinDialog = false
-                onEnterParentZone()
-            },
+            onVerified = { showPinDialog = false; onEnterParentZone() },
         )
     }
 }
 
 @Composable
-private fun tierColor(tier: RemainingTimeTier): Color = when (tier) {
-    RemainingTimeTier.HEALTHY_GREEN -> NordicSuccess
-    RemainingTimeTier.CAUTION_GOLD -> NordicGold
-    RemainingTimeTier.CRITICAL_RED -> NordicDanger
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AppDetailSheetContent(
-    rule: AppRule,
-    affectingRoutines: List<Routine>,
-    onAskParent: () -> Unit,
-    onGoToQuests: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val tier = computeRemainingTimeTier(rule)
-    val accent = tierColor(tier)
-    val ratio = when {
-        rule.blocked -> 0f
-        rule.unlimited -> 1f
-        rule.dailyCapMinutes <= 0 -> 0f
-        else -> (rule.remainingMinutes.toFloat() / rule.dailyCapMinutes.toFloat()).coerceIn(0f, 1f)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 12.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+private fun ChildSegmentedPill(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(14.dp)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = rule.label,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = NordicCream,
-                modifier = Modifier.weight(1f),
-            )
-            StatusPill(
-                text = when {
-                    rule.blocked -> "Zamknutá"
-                    rule.unlimited -> "Bez limitu"
-                    rule.remainingMinutes == 0 -> "Čas vypršal"
-                    else -> "Povolená"
-                },
-                color = accent,
-            )
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StatusPill(text = rule.appCategory.labelSk, color = NordicPurple)
-            rule.tags.forEach { tag ->
-                StatusPill(text = tag, color = NordicGoldBright)
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(NordicSurfaceElevated, RoundedCornerShape(18.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = when {
-                    rule.blocked -> "Táto appka je teraz zamknutá"
-                    rule.unlimited -> "Bez denného limitu"
-                    else -> "Zostáva ${rule.remainingMinutes} min z ${rule.dailyCapMinutes} min (${(ratio * 100).toInt()}%)"
-                },
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = accent,
-            )
-            LinearProgressIndicator(
-                progress = { ratio },
-                color = accent,
-                trackColor = NordicBorder,
+        options.forEachIndexed { idx, label ->
+            val sel = idx == selectedIndex
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-            )
-        }
-
-        if (affectingRoutines.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Ovplyvňujúce pravidlá", style = MaterialTheme.typography.labelMedium, color = NordicMuted)
-                affectingRoutines.forEach { r ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(16.dp))
-                        Text(r.name, style = MaterialTheme.typography.bodySmall, color = NordicCream)
-                    }
-                }
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                onClick = onAskParent,
-                modifier = Modifier.weight(1f).height(48.dp),
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (sel) NordicGold else Color.Transparent)
+                    .clickable { onSelect(idx) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text("Opýtať sa rodiča", color = NordicGold, fontWeight = FontWeight.SemiBold)
+                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, color = if (sel) NordicCarbon else NordicMuted)
             }
-            Button(
-                onClick = onGoToQuests,
-                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-                modifier = Modifier.weight(1f).height(48.dp),
-            ) {
-                Text("Splniť úlohu", fontWeight = FontWeight.Bold)
-            }
-        }
-        TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Zavrieť", color = NordicMuted)
         }
     }
 }
@@ -510,7 +428,15 @@ private fun androidx.compose.foundation.layout.RowScope.ChildNavItem(
         selected = selected,
         onClick = onClick,
         icon = { Icon(icon, contentDescription = label) },
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        label = {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+            )
+        },
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = NordicCarbon,
             selectedTextColor = NordicGoldBright,
@@ -522,291 +448,452 @@ private fun androidx.compose.foundation.layout.RowScope.ChildNavItem(
 }
 
 @Composable
-private fun ChildAppsTab(
-    appRules: List<AppRule>,
-    onInspectApp: (AppRule) -> Unit,
-    onGoToQuests: () -> Unit,
+private fun tierColor(tier: RemainingTimeTier): Color = when (tier) {
+    RemainingTimeTier.HEALTHY_GREEN -> NordicSuccess
+    RemainingTimeTier.CAUTION_GOLD -> NordicGold
+    RemainingTimeTier.CRITICAL_RED -> NordicDanger
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppDetailSheetContent(
+    rule: AppRule,
+    affectingRoutines: List<Routine>,
+    onSaveSelfLimit: (Int?) -> Unit,
     onAskParent: () -> Unit,
-    askParentSent: Boolean,
+    onGoToQuests: () -> Unit,
+    onClose: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "Moje appky",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = NordicCream,
-        )
-        if (appRules.isEmpty()) {
-            EmptyChildCard(
-                title = "Zatiaľ tu nie sú žiadne appky",
-                message = "Rodič ti čoskoro pripraví prehľad tvojich appiek. Zatiaľ sa môžeš pozrieť na úlohy!",
-                actionLabel = "Pozrieť úlohy",
-                onAction = onGoToQuests,
+    val tier = computeRemainingTimeTier(rule)
+    val accent = tierColor(tier)
+    val effectiveCap = rule.effectiveCapMinutes
+    val ratio = when {
+        rule.blocked || effectiveCap == 0 -> 0f
+        effectiveCap < 0 -> 1f
+        else -> (rule.remainingMinutes.toFloat() / effectiveCap.toFloat()).coerceIn(0f, 1f)
+    }
+
+    val maxAllowedByParent = when {
+        rule.blocked -> 0
+        rule.unlimited -> 180
+        else -> rule.dailyCapMinutes.coerceAtLeast(5)
+    }
+    var selfCapSlider by remember(rule.packageName, rule.childSelfCapMinutes) {
+        mutableStateOf((rule.childSelfCapMinutes ?: maxAllowedByParent).coerceIn(5, maxAllowedByParent.coerceAtLeast(5)).toFloat())
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(rule.label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = NordicCream, modifier = Modifier.weight(1f))
+            StatusPill(
+                text = when {
+                    rule.blocked -> "Nastavil rodič"
+                    effectiveCap < 0 -> "Bez limitu"
+                    rule.remainingMinutes == 0 -> "Čas vypršal"
+                    else -> "Povolená"
+                },
+                color = accent,
             )
-        } else {
-            appRules.forEach { app ->
-                val tier = computeRemainingTimeTier(app)
-                val barColor = tierColor(tier)
-                val ratio = when {
-                    app.blocked -> 0f
-                    app.unlimited -> 1f
-                    app.dailyCapMinutes <= 0 -> 0f
-                    else -> (app.remainingMinutes.toFloat() / app.dailyCapMinutes.toFloat()).coerceIn(0f, 1f)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill(rule.appCategory.labelSk, NordicPurple)
+            rule.tags.forEach { StatusPill(it, NordicGoldBright) }
+        }
+        Column(modifier = Modifier.fillMaxWidth().background(NordicSurfaceElevated, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = when {
+                    rule.blocked -> "Táto appka je zamknutá (nastavil rodič)."
+                    effectiveCap < 0 -> "Bez denného limitu"
+                    else -> "Zostáva ${rule.remainingMinutes} min z $effectiveCap min (${(ratio * 100).toInt()}%)"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+            )
+            LinearProgressIndicator(progress = { ratio }, color = accent, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)))
+        }
+
+        // Strict Voluntary Child Self-Limit (NEVER exceeds parent limit!)
+        if (!rule.blocked && maxAllowedByParent >= 5) {
+            Column(modifier = Modifier.fillMaxWidth().background(NordicSurfaceElevated, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Môj vlastný limit pre túto appku: ${selfCapSlider.toInt()} min",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NordicSuccess,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (rule.unlimited) "Dobrovoľný cieľ (môžeš si nastaviť prísnejší limit)" else "Max od rodiča: ${rule.dailyCapMinutes} min",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NordicMuted,
+                )
+                Slider(
+                    value = selfCapSlider,
+                    onValueChange = { selfCapSlider = it },
+                    valueRange = 5f..maxAllowedByParent.toFloat(),
+                    colors = SliderDefaults.colors(thumbColor = NordicSuccess, activeTrackColor = NordicSuccess),
+                )
+                Button(
+                    onClick = {
+                        val chosen = selfCapSlider.toInt().coerceIn(5, maxAllowedByParent)
+                        onSaveSelfLimit(if (!rule.unlimited && chosen >= rule.dailyCapMinutes) null else chosen)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Uložiť môj limit", fontWeight = FontWeight.Bold) }
+            }
+        }
+
+        if (affectingRoutines.isNotEmpty()) {
+            affectingRoutines.forEach { r ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(16.dp))
+                    Text("Pravidlo: ${r.name}", style = MaterialTheme.typography.bodySmall, color = NordicCream)
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(NordicSurface)
-                        .border(1.dp, barColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                        .clickable { onInspectApp(app) }
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(app.label, style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.Bold)
-                            Text(app.appCategory.labelSk, style = MaterialTheme.typography.labelSmall, color = NordicMuted)
-                        }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onAskParent, modifier = Modifier.weight(1f)) { Text("Opýtať sa rodiča", color = NordicGold) }
+            Button(onClick = onGoToQuests, colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon), modifier = Modifier.weight(1f)) { Text("Splniť úlohu", fontWeight = FontWeight.Bold) }
+        }
+        TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Zavrieť", color = NordicMuted) }
+    }
+}
+
+@Composable
+private fun ChildAppsTab(appRules: List<AppRule>, onInspectApp: (AppRule) -> Unit, onGoToQuests: () -> Unit) {
+    if (appRules.isEmpty()) {
+        EmptyChildCard("Zatiaľ žiadne appky", "Rodič ti čoskoro pripraví prehľad appiek.", "Pozrieť úlohy", onGoToQuests)
+    } else {
+        appRules.forEach { app ->
+            val tier = computeRemainingTimeTier(app)
+            val barColor = tierColor(tier)
+            val effectiveCap = app.effectiveCapMinutes
+            val ratio = when {
+                app.blocked || effectiveCap == 0 -> 0f
+                effectiveCap < 0 -> 1f
+                else -> (app.remainingMinutes.toFloat() / effectiveCap.toFloat()).coerceIn(0f, 1f)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(NordicSurface)
+                    .border(1.dp, barColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .clickable { onInspectApp(app) }
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(app.label, style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.Bold)
                         Text(
-                            text = when {
-                                app.blocked -> "Zamknutá"
-                                app.unlimited -> "Bez limitu"
-                                else -> "${app.remainingMinutes} min"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = barColor,
-                            fontWeight = FontWeight.Bold,
+                            text = if (app.childSelfCapMinutes != null) "${app.appCategory.labelSk} · Môj limit: ${app.childSelfCapMinutes}m" else app.appCategory.labelSk,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (app.childSelfCapMinutes != null) NordicSuccess else NordicMuted,
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { ratio },
+                    Text(
+                        text = when {
+                            app.blocked -> "Zamknutá"
+                            effectiveCap < 0 -> "Bez limitu"
+                            else -> "${app.remainingMinutes} min"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
                         color = barColor,
-                        trackColor = NordicBorder,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(999.dp)),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                LinearProgressIndicator(progress = { ratio }, color = barColor, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChildHabitsTab(
+    habits: List<HabitGoal>,
+    onAddClick: () -> Unit,
+    onCheckIn: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    val today = RoutineEvaluator.todayIsoDate()
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Moje návyky a ciele", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
+        TextButton(onClick = onAddClick) {
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = NordicGold, modifier = Modifier.size(16.dp))
+            Text("Pridať", color = NordicGold)
+        }
+    }
+    if (habits.isEmpty()) {
+        EmptyChildCard("Zatiaľ žiadne návyky", "Vytvor si vlastný dobrý návyk alebo cieľ (napr. Čítanie 15 minút) a zbieraj mince!")
+    } else {
+        habits.forEach { habit ->
+            val doneToday = today in habit.completedDates
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NordicSurface, RoundedCornerShape(18.dp))
+                    .border(1.dp, if (doneToday) NordicSuccess.copy(alpha = 0.55f) else NordicBorder, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(habit.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                            if (habit.createdBy == CreatedByRole.PARENT) {
+                                StatusPill("Od rodiča", NordicPurple)
+                            }
+                        }
+                        if (!habit.parentNote.isNullOrBlank()) {
+                            Text(habit.parentNote, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Whatshot, contentDescription = null, tint = NordicOrange, modifier = Modifier.size(14.dp))
+                            Text("${habit.streakDays} dní · +${habit.rewardXp} XP · +${habit.rewardCoins} mincí", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+                        }
+                    }
+                    if (habit.createdBy == CreatedByRole.CHILD) {
+                        IconButton(onClick = { onDelete(habit.id) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Odstrániť", tint = NordicMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                // 7-day progress dots
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("P", "U", "S", "Š", "P", "S", "N").forEachIndexed { idx, letter ->
+                        val filled = idx < (habit.completedDates.size.coerceAtMost(7))
+                        Box(
+                            modifier = Modifier.size(26.dp).clip(CircleShape).background(if (filled) NordicSuccess else NordicSurfaceElevated),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(letter, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (filled) NordicCarbon else NordicMuted)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = { onCheckIn(habit.id) },
+                        enabled = !doneToday,
+                        colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
+                    ) {
+                        Text(if (doneToday) "Splnené" else "Hotovo!", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChildCosmeticsShopTab(
+    avatar: HeroAvatarConfig,
+    heroName: String,
+    level: Int,
+    streakDays: Int,
+    coins: Int,
+    onSelectClass: (HeroClass) -> Unit,
+    onBuy: (String) -> Unit,
+    onEquip: (CosmeticItem) -> Unit,
+) {
+    var selectedSlot by remember { mutableStateOf<CosmeticSlot?>(null) }
+
+    HeroAvatarCard(heroName = heroName, level = level, streakDays = streakDays, avatar = avatar)
+
+    // Hero Class picker
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HeroClass.entries.forEach { cls ->
+            FilterChip(
+                selected = avatar.baseClass == cls,
+                onClick = { onSelectClass(cls) },
+                label = { Text(cls.labelSk) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NordicGold, selectedLabelColor = NordicCarbon),
+            )
+        }
+    }
+
+    // Slot filters
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = selectedSlot == null, onClick = { selectedSlot = null }, label = { Text("Všetko") })
+        CosmeticSlot.entries.forEach { slot ->
+            FilterChip(
+                selected = selectedSlot == slot,
+                onClick = { selectedSlot = slot },
+                label = { Text(slot.labelSk) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NordicPurple, selectedLabelColor = NordicCarbon),
+            )
+        }
+    }
+
+    val items = if (selectedSlot == null) CosmeticCatalog.ALL else CosmeticCatalog.bySlot(selectedSlot!!)
+    items.forEach { item ->
+        val owned = item.id in avatar.ownedCosmeticIds
+        val equipped = when (item.slot) {
+            CosmeticSlot.HAT -> avatar.equippedHat == item.id
+            CosmeticSlot.OUTFIT -> avatar.equippedOutfit == item.id
+            CosmeticSlot.PET -> avatar.equippedPet == item.id
+            CosmeticSlot.AURA -> avatar.equippedAura == item.id
+        }
+        val canAfford = coins >= item.costCoins
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NordicSurface, RoundedCornerShape(16.dp))
+                .border(1.dp, if (equipped) NordicSuccess else NordicBorder, RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(item.colorHex)))
+                Column {
+                    Text(item.nameSk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                    Text(
+                        text = if (owned) item.slot.labelSk else "${item.costCoins} mincí",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (owned) NordicSuccess else NordicGoldBright,
                     )
                 }
             }
-        }
-
-        OutlinedButton(
-            onClick = onAskParent,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) {
-            Text(
-                text = if (askParentSent) "Správa odoslaná rodičovi" else "Opýtať sa rodiča",
-                color = if (askParentSent) NordicSuccess else NordicGold,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChildQuestsTab(
-    quests: List<QuestItem>,
-    onOpenQuest: (QuestItem) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Úlohy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
-        if (quests.isEmpty()) {
-            EmptyChildCard(
-                title = "Žiadne nové úlohy",
-                message = "Keď rodič pridá úlohu, uvidíš ju tu. Za každú splnenú úlohu získaš hviezdy, mince a čas navyše!",
-            )
-        } else {
-            quests.forEach { quest ->
-                val accent = when (quest.status) {
-                    QuestStatus.APPROVED -> NordicSuccess
-                    QuestStatus.PENDING_APPROVAL -> NordicGold
-                    QuestStatus.REJECTED -> NordicOrange
-                    QuestStatus.ACTIVE -> if (quest.requiresPhotoProof) NordicPurple else NordicGold
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(NordicSurface)
-                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                        .clickable { onOpenQuest(quest) }
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(quest.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream, modifier = Modifier.weight(1f))
-                        StatusPill(
-                            text = when (quest.status) {
-                                QuestStatus.ACTIVE -> "Splniť"
-                                QuestStatus.PENDING_APPROVAL -> "Čaká na rodiča"
-                                QuestStatus.APPROVED -> "Hotovo!"
-                                QuestStatus.REJECTED -> "Skús znova"
-                            },
-                            color = accent,
-                        )
-                    }
-                    if (quest.description.isNotBlank()) {
-                        Text(quest.description, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RewardChip("+${quest.rewardXp} XP", Icons.Rounded.Star, NordicGoldBright)
-                        RewardChip("+${quest.rewardCoins} mincí", Icons.Rounded.MonetizationOn, NordicGold)
-                        if (quest.rewardMinutes > 0) {
-                            RewardChip("+${quest.rewardMinutes} min", Icons.Rounded.HourglassTop, NordicSuccess)
-                        }
-                    }
-                    if (quest.requiresPhotoProof && quest.status != QuestStatus.APPROVED) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(16.dp))
-                            Text("Vyžaduje fotku splnenej úlohy", style = MaterialTheme.typography.labelSmall, color = NordicPurple)
-                        }
-                    }
-                }
+            when {
+                equipped -> StatusPill("Používaš", NordicSuccess)
+                owned -> OutlinedButton(onClick = { onEquip(item) }) { Text("Nasadiť", color = NordicGold) }
+                else -> Button(
+                    onClick = { onBuy(item.id) },
+                    enabled = canAfford,
+                    colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                ) { Text("Kúpiť", fontWeight = FontWeight.Bold) }
             }
         }
     }
 }
 
 @Composable
-private fun ChildRewardsTab(
-    rewards: List<RewardItem>,
-    coins: Int,
-    onRedeem: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Odmeny", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
-        if (rewards.isEmpty()) {
-            EmptyChildCard(
-                title = "Obchod s odmenami je zatiaľ prázdny",
-                message = "Zbieraj mince za splnené úlohy — rodič ti sem čoskoro pridá super odmeny.",
-            )
-        } else {
-            rewards.forEach { reward ->
-                val canAfford = coins >= reward.costCoins
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NordicSurface, RoundedCornerShape(18.dp))
-                        .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(reward.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
-                        if (reward.description.isNotBlank()) {
-                            Text(reward.description, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
-                        }
-                        Text(
-                            text = "${reward.costCoins} mincí" + if (reward.bonusMinutes > 0) " · +${reward.bonusMinutes} min" else "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NordicGoldBright,
-                        )
-                    }
-                    Button(
-                        onClick = { onRedeem(reward.id) },
-                        enabled = canAfford,
-                        colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-                    ) {
-                        Text("Vymeniť", fontWeight = FontWeight.SemiBold)
-                    }
-                }
+private fun ChildQuestsTab(quests: List<QuestItem>, onOpenQuest: (QuestItem) -> Unit) {
+    if (quests.isEmpty()) {
+        EmptyChildCard("Žiadne nové úlohy", "Keď rodič pridá úlohu, uvidíš ju tu.")
+    } else {
+        quests.forEach { quest ->
+            val accent = when (quest.status) {
+                QuestStatus.APPROVED -> NordicSuccess
+                QuestStatus.PENDING_APPROVAL -> NordicGold
+                QuestStatus.REJECTED -> NordicOrange
+                QuestStatus.ACTIVE -> if (quest.requiresPhotoProof) NordicPurple else NordicGold
             }
-        }
-    }
-}
-
-@Composable
-private fun ChildHelpTab(
-    askParentSent: Boolean,
-    onAskParent: (String) -> Unit,
-    onOpenParentZone: () -> Unit,
-) {
-    var note by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(NordicSurface, RoundedCornerShape(18.dp))
-                .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Opýtať sa rodiča", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
-            Text("Potrebuješ viac času alebo chceš niečo povedať rodičovi?", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Tvoja správa") },
-                placeholder = { Text("napr. Môžem ešte 15 minút?") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = {
-                    onAskParent(note.trim().ifBlank { "Prosím, môžeš mi pomôcť?" })
-                    note = ""
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(NordicSurface)
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .clickable { onOpenQuest(quest) }
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(if (askParentSent) "Odoslané! Poslať znova" else "Poslať rodičovi", fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(quest.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream, modifier = Modifier.weight(1f))
+                    StatusPill(
+                        text = when (quest.status) {
+                            QuestStatus.ACTIVE -> "Splniť"
+                            QuestStatus.PENDING_APPROVAL -> "Čaká na rodiča"
+                            QuestStatus.APPROVED -> "Hotovo!"
+                            QuestStatus.REJECTED -> "Skús znova"
+                        },
+                        color = accent,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RewardChip("+${quest.rewardXp} XP", Icons.Rounded.Star, NordicGoldBright)
+                    RewardChip("+${quest.rewardCoins} mincí", Icons.Rounded.MonetizationOn, NordicGold)
+                    if (quest.rewardMinutes > 0) RewardChip("+${quest.rewardMinutes}m", Icons.Rounded.HourglassTop, NordicSuccess)
+                }
+                if (quest.requiresPhotoProof && quest.status != QuestStatus.APPROVED) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = NordicPurple, modifier = Modifier.size(16.dp))
+                        Text("Vyžaduje fotku splnenej úlohy", style = MaterialTheme.typography.labelSmall, color = NordicPurple)
+                    }
+                }
             }
-        }
-
-        OutlinedButton(onClick = onOpenParentZone, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Icon(Icons.Rounded.Lock, contentDescription = null, tint = NordicGold, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Rodičovská zóna", color = NordicGold, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun QuestProofDialog(
-    quest: QuestItem,
-    onDismiss: () -> Unit,
-    onSubmit: (photoUri: String?) -> Unit,
-) {
+private fun ChildRewardsTab(rewards: List<RewardItem>, coins: Int, onRedeem: (String) -> Unit) {
+    if (rewards.isEmpty()) {
+        EmptyChildCard("Žiadne odmeny", "Zbieraj mince — rodič ti sem čoskoro pridá super odmeny.")
+    } else {
+        rewards.forEach { reward ->
+            val canAfford = coins >= reward.costCoins
+            Row(
+                modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(18.dp)).border(1.dp, NordicBorder, RoundedCornerShape(18.dp)).padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(reward.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                    Text("${reward.costCoins} mincí" + if (reward.bonusMinutes > 0) " · +${reward.bonusMinutes} min" else "", style = MaterialTheme.typography.labelMedium, color = NordicGoldBright)
+                }
+                Button(onClick = { onRedeem(reward.id) }, enabled = canAfford, colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon)) {
+                    Text("Vymeniť", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateChildHabitDialog(onDismiss: () -> Unit, onSave: (String, HabitKind) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(HabitKind.HABIT) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NordicSurface,
+        title = { Text("Môj návyk / cieľ", color = NordicCream, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Názov") }, placeholder = { Text("napr. Čítať 15 minút") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HabitKind.entries.forEach { k ->
+                        FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.labelSk) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(title.trim(), kind) }, enabled = title.trim().isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon)) {
+                Text("Pridať", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
+    )
+}
+
+@Composable
+private fun QuestProofDialog(quest: QuestItem, onDismiss: () -> Unit, onSubmit: (String?) -> Unit) {
     var selectedPhotoUri by remember { mutableStateOf(quest.photoUri) }
     val canSubmit = QuestSubmissionValidator.canSubmit(quest.requiresPhotoProof, selectedPhotoUri)
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NordicSurface,
         title = { Text(quest.title, color = NordicCream, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (quest.description.isNotBlank()) {
-                    Text(quest.description, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
-                }
                 if (quest.requiresPhotoProof) {
                     Text(
-                        text = if (selectedPhotoUri.isNullOrBlank()) {
-                            QuestSubmissionValidator.HINT_PHOTO_REQUIRED_SK
-                        } else {
-                            "Super! Fotka je pripravená na odoslanie."
-                        },
+                        text = if (selectedPhotoUri.isNullOrBlank()) QuestSubmissionValidator.HINT_PHOTO_REQUIRED_SK else "Super! Fotka je pripravená.",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (selectedPhotoUri.isNullOrBlank()) NordicOrange else NordicSuccess,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                PhotoProofPicker(
-                    photoUri = selectedPhotoUri,
-                    onPhotoSelected = { selectedPhotoUri = it },
-                )
+                PhotoProofPicker(photoUri = selectedPhotoUri, onPhotoSelected = { selectedPhotoUri = it })
                 if (quest.requiresPhotoProof && !canSubmit) {
-                    Text(
-                        text = QuestSubmissionValidator.SUBMIT_BLOCKED_SK,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NordicOrange,
-                    )
+                    Text(QuestSubmissionValidator.SUBMIT_BLOCKED_SK, style = MaterialTheme.typography.labelSmall, color = NordicOrange)
                 }
             }
         },
@@ -814,31 +901,17 @@ private fun QuestProofDialog(
             Button(
                 onClick = { onSubmit(selectedPhotoUri) },
                 enabled = canSubmit,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = NordicGold,
-                    contentColor = NordicCarbon,
-                    disabledContainerColor = NordicSurfaceElevated,
-                    disabledContentColor = NordicMuted,
-                ),
-            ) {
-                Text("Odoslať úlohu", fontWeight = FontWeight.Bold)
-            }
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon, disabledContainerColor = NordicSurfaceElevated, disabledContentColor = NordicMuted),
+            ) { Text("Odoslať úlohu", fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Zavrieť", color = NordicMuted) }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Zavrieť", color = NordicMuted) } },
     )
 }
 
 @Composable
-private fun ParentPinDialog(
-    expectedPin: String,
-    onDismiss: () -> Unit,
-    onVerified: () -> Unit,
-) {
+private fun ParentPinDialog(expectedPin: String, onDismiss: () -> Unit, onVerified: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NordicSurface,
@@ -848,58 +921,32 @@ private fun ParentPinDialog(
                 Text("Zadaj rodičovský PIN pre pokračovanie.", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
                 OutlinedTextField(
                     value = pin,
-                    onValueChange = {
-                        pin = it.filter(Char::isDigit).take(6)
-                        wrong = false
-                    },
+                    onValueChange = { pin = it.filter(Char::isDigit).take(6); wrong = false },
                     label = { Text("PIN") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (wrong) {
-                    Text("Nesprávny PIN. Skús to znova.", style = MaterialTheme.typography.bodySmall, color = NordicOrange)
-                }
+                if (wrong) Text("Nesprávny PIN.", style = MaterialTheme.typography.bodySmall, color = NordicOrange)
             }
         },
         confirmButton = {
-            Button(
-                onClick = { if (pin == expectedPin) onVerified() else wrong = true },
-                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) {
+            Button(onClick = { if (pin == expectedPin) onVerified() else wrong = true }, colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon)) {
                 Text("Odomknúť", fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
     )
 }
 
 @Composable
-private fun EmptyChildCard(
-    title: String,
-    message: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(NordicSurface, RoundedCornerShape(18.dp))
-            .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+private fun EmptyChildCard(title: String, message: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Column(modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(18.dp)).border(1.dp, NordicBorder, RoundedCornerShape(18.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
         Text(message, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = onAction,
-                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) {
+            Button(onClick = onAction, colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon)) {
                 Text(actionLabel, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -908,13 +955,7 @@ private fun EmptyChildCard(
 
 @Composable
 private fun RewardChip(label: String, icon: ImageVector, color: Color) {
-    Row(
-        modifier = Modifier
-            .background(color.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Row(modifier = Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(999.dp)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold)
     }
@@ -922,11 +963,7 @@ private fun RewardChip(label: String, icon: ImageVector, color: Color) {
 
 @Composable
 private fun StatusPill(text: String, color: Color) {
-    Box(
-        modifier = Modifier
-            .background(color.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
+    Box(modifier = Modifier.background(color.copy(alpha = 0.16f), RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
     }
 }

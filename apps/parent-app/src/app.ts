@@ -27,6 +27,8 @@ import {
   type Routine,
   type WebFilterPolicy,
   type HolidayMatchRule,
+  type HabitGoalItem,
+  type ParentMessageItem,
   SUPPORTED_COUNTRIES,
   WEB_FILTER_PRESETS,
   buildDefaultCategoryLimits,
@@ -116,6 +118,7 @@ function mapOverviewChildren(rawChildren: Record<string, unknown>[]): ChildProfi
         offlineOverdraftMinutes: Number(d.offlineOverdraftMinutes ?? 0),
       };
     });
+    const avatarObj = c.avatar && typeof c.avatar === 'object' ? (c.avatar as Record<string, unknown>) : null;
     return {
       id,
       name,
@@ -123,6 +126,9 @@ function mapOverviewChildren(rawChildren: Record<string, unknown>[]): ChildProfi
       zone: String(c.zone ?? '—'),
       sharedPool: { usedMinutes: sharedUsed, limitMinutes: sharedLimit || 120 },
       devices,
+      childSelfDailyLimitMinutes:
+        typeof c.childSelfDailyLimitMinutes === 'number' ? c.childSelfDailyLimitMinutes : null,
+      avatarClass: avatarObj && typeof avatarObj.baseClass === 'string' ? avatarObj.baseClass : undefined,
     };
   });
 }
@@ -444,6 +450,8 @@ export function mountParentApp(root: HTMLElement): void {
             category: typeof r.category === 'string' ? r.category : undefined,
             blocked: Boolean(r.blocked),
             dailyLimitMinutes: Math.max(0, Number(r.dailyLimitMinutes ?? 60)),
+            childSelfCapMinutes:
+              typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
             updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : undefined,
           })).filter((r) => r.packageName.length > 0)
         : (state.appLimits ?? []);
@@ -497,6 +505,12 @@ export function mountParentApp(root: HTMLElement): void {
     const nextRoutines: Routine[] = Array.isArray(data.routines)
       ? (data.routines as Routine[])
       : (state.routines ?? []);
+    const nextHabits: HabitGoalItem[] = Array.isArray(data.habits)
+      ? (data.habits as HabitGoalItem[])
+      : (state.habits ?? []);
+    const nextMessages: ParentMessageItem[] = Array.isArray(data.parentMessages)
+      ? (data.parentMessages as ParentMessageItem[])
+      : (state.parentMessages ?? []);
 
     const firstDevice = nextChildren.flatMap((c) => c.devices)[0];
     state = {
@@ -511,6 +525,8 @@ export function mountParentApp(root: HTMLElement): void {
       categoryLimits: nextCategoryLimits,
       webFilter: nextWebFilter,
       routines: nextRoutines,
+      habits: nextHabits,
+      parentMessages: nextMessages,
       zones: nextZones,
       selectedDeviceForBreakGlass:
         nextChildren.flatMap((c) => c.devices).some((d) => d.id === state.selectedDeviceForBreakGlass)
@@ -670,7 +686,16 @@ export function mountParentApp(root: HTMLElement): void {
                 <div class="row">
                   <div>
                     <h2 class="card-title">${esc(child.name)} · ${child.age}y</h2>
-                    <div style="font-size:12px;color:var(--text-muted)">${icons.mapPin(13)} ${esc(child.zone)}</div>
+                    <div style="font-size:12px;color:var(--text-muted)">
+                      ${icons.mapPin(13)} ${esc(child.zone)}
+                      ${child.avatarClass ? ` · <span class="status-pill pill-neutral" style="padding:2px 8px;font-size:11px">${esc(child.avatarClass)}</span>` : ''}
+                      ${
+                        typeof child.childSelfDailyLimitMinutes === 'number' &&
+                        child.childSelfDailyLimitMinutes < child.sharedPool.limitMinutes
+                          ? ` <span class="status-pill pill-safe" style="padding:2px 8px;font-size:11px">${esc(gl(L, 'childSelfLimitBadge'))}: ${child.childSelfDailyLimitMinutes}m</span>`
+                          : ''
+                      }
+                    </div>
                   </div>
                   <span class="status-pill ${spTier === 'red' ? 'pill-danger' : spTier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular">
                     ${child.sharedPool.usedMinutes} / ${child.sharedPool.limitMinutes} min
@@ -722,6 +747,17 @@ export function mountParentApp(root: HTMLElement): void {
           })
           .join('')}
       </div>
+
+      <section class="card" aria-label="${esc(gl(L, 'parentMessageCardTitle'))}">
+        <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
+        <div class="row" style="flex-wrap:wrap">
+          <select id="pm-child-select" class="select" style="max-width:180px">
+            ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+          </select>
+          <input id="pm-text-input" class="input" style="flex:1;min-width:220px" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
+          <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
+        </div>
+      </section>
     `;
   };
 
@@ -876,6 +912,49 @@ export function mountParentApp(root: HTMLElement): void {
                 .join('')
         }
       </section>
+
+      <section class="card" aria-label="${esc(gl(L, 'habitsSectionTitle'))}">
+        <h2 class="card-title">${icons.check(18)} ${esc(gl(L, 'habitsSectionTitle'))}</h2>
+        ${
+          state.children.length > 0
+            ? `<div class="row" style="flex-wrap:wrap">
+                 <select id="habit-child-select" class="select" style="max-width:160px">
+                   ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+                 </select>
+                 <input id="habit-title-input" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'habitTitlePlaceholder'))}" />
+                 <input id="habit-note-input" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'habitNotePlaceholder'))}" />
+                 <input id="habit-xp-input" class="input tabular" type="number" min="0" value="25" style="width:78px" title="XP" />
+                 <input id="habit-coins-input" class="input tabular" type="number" min="0" value="15" style="width:78px" title="Coins" />
+                 <button class="btn btn-safe" data-action="create-habit">${esc(gl(L, 'createHabitBtn'))}</button>
+               </div>`
+            : ''
+        }
+        ${
+          (state.habits ?? []).length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noHabitsYet'))}</div>`
+            : `<div class="grid-2">
+                 ${(state.habits ?? [])
+                   .map(
+                     (h) => `
+                       <div class="routine-card">
+                         <div class="row">
+                           <strong>${esc(h.icon)} ${esc(h.title)}</strong>
+                           <div class="row-wrap">
+                             <span class="status-pill pill-pending tabular">🔥 ${h.streakDays}d</span>
+                             <button class="btn btn-danger" data-action="delete-habit" data-id="${esc(h.habitId)}">${esc(gl(L, 'deleteRoutineBtn'))}</button>
+                           </div>
+                         </div>
+                         <div style="font-size:12px;color:var(--text-muted)">
+                           ${h.createdBy === 'PARENT' ? 'Parent' : 'Child'} · +${h.rewardXp} XP · +${h.rewardCoins} coins
+                           ${h.parentNote ? ` · "${esc(h.parentNote)}"` : ''}
+                         </div>
+                       </div>
+                     `,
+                   )
+                   .join('')}
+               </div>`
+        }
+      </section>
     `;
   };
 
@@ -990,6 +1069,13 @@ export function mountParentApp(root: HTMLElement): void {
                                    <div style="font-size:13px;font-weight:600">
                                      ${esc(rule.label)}
                                      ${rule.category ? `<span class="status-pill pill-neutral" style="margin-left:6px">${esc(rule.category)}</span>` : ''}
+                                     ${
+                                       typeof rule.childSelfCapMinutes === 'number' &&
+                                       rule.childSelfCapMinutes > 0 &&
+                                       rule.childSelfCapMinutes < rule.dailyLimitMinutes
+                                         ? `<span class="status-pill pill-safe" style="margin-left:6px">${esc(gl(L, 'childSelfLimitBadge'))}: ${rule.childSelfCapMinutes}m</span>`
+                                         : ''
+                                     }
                                    </div>
                                    <div style="font-size:11px;color:var(--text-muted)">
                                      ${esc(rule.packageName)} · <span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
@@ -1404,11 +1490,11 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     const session = api.getSession();
     const navItems: { id: GuardState['activeTab']; label: string; icon: string; badge?: number }[] = [
-      { id: 'overview', label: t(L, 'parent.overview'), icon: icons.overview(17) },
-      { id: 'rules', label: gl(L, 'appsAndWebNav'), icon: icons.rules(17) },
-      { id: 'location', label: gl(L, 'routinesNav'), icon: icons.mapPin(17) },
-      { id: 'inbox', label: gl(L, 'approvalsNav'), icon: icons.inbox(17), badge: pendingCount() },
-      { id: 'devices', label: t(L, 'parent.devices'), icon: icons.devices(17) },
+      { id: 'overview', label: gl(L, 'navOverview'), icon: icons.overview(17) },
+      { id: 'rules', label: gl(L, 'navAppsWeb'), icon: icons.rules(17) },
+      { id: 'location', label: gl(L, 'navRoutinesPlaces'), icon: icons.mapPin(17) },
+      { id: 'inbox', label: gl(L, 'navQuestsHabits'), icon: icons.inbox(17), badge: pendingCount() },
+      { id: 'devices', label: gl(L, 'navDevicesShield'), icon: icons.devices(17) },
     ];
 
     const body =
@@ -2310,6 +2396,53 @@ export function mountParentApp(root: HTMLElement): void {
               showToast(res.error ?? 'ERROR');
             }
           })();
+        } else if (action === 'send-parent-message') {
+          const childId = root.querySelector<HTMLSelectElement>('#pm-child-select')?.value ?? '';
+          const input = root.querySelector<HTMLInputElement>('#pm-text-input');
+          const text = (input?.value ?? '').trim();
+          if (!childId || !text) return;
+          void (async () => {
+            const res = await api.sendParentMessage(childId, text);
+            if (res.ok) {
+              if (input) input.value = '';
+              showToast('Message sent');
+              await refreshOverview(true);
+            } else {
+              showToast(res.error ?? 'ERROR');
+            }
+          })();
+        } else if (action === 'create-habit') {
+          const childId = root.querySelector<HTMLSelectElement>('#habit-child-select')?.value ?? '';
+          const title = root.querySelector<HTMLInputElement>('#habit-title-input')?.value.trim() ?? '';
+          const parentNote = root.querySelector<HTMLInputElement>('#habit-note-input')?.value.trim() || undefined;
+          const rewardXp = Number(root.querySelector<HTMLInputElement>('#habit-xp-input')?.value ?? 25);
+          const rewardCoins = Number(root.querySelector<HTMLInputElement>('#habit-coins-input')?.value ?? 15);
+          if (!childId || !title) return;
+          void (async () => {
+            const res = await api.createHabit({
+              childId,
+              title,
+              icon: '⭐',
+              kind: 'HABIT',
+              targetPerWeek: 5,
+              parentNote,
+              rewardXp,
+              rewardCoins,
+            });
+            if (res.ok) {
+              showToast('Habit added');
+              await refreshOverview(true);
+            } else {
+              showToast(res.error ?? 'ERROR');
+            }
+          })();
+        } else if (action === 'delete-habit') {
+          const id = btn.dataset.id ?? '';
+          state = { ...state, habits: (state.habits ?? []).filter((h) => h.habitId !== id) };
+          render();
+          if (api.getToken()) {
+            void api.deleteHabit(id);
+          }
         } else if (action === 'add-child') {
           const name = root.querySelector<HTMLInputElement>('#setup-child-name')?.value.trim() ?? '';
           const age = Number(root.querySelector<HTMLInputElement>('#setup-child-age')?.value ?? 10);

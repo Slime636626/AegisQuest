@@ -209,6 +209,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ParentCenter.Quests.Clear();
         foreach (var quest in _workspaceState.Quests) ParentCenter.Quests.Add(quest);
 
+        ParentCenter.Habits.Clear();
+        foreach (var habit in _workspaceState.Habits) ParentCenter.Habits.Add(habit);
+
+        ParentCenter.ParentMessages.Clear();
+        foreach (var msg in _workspaceState.ParentMessages) ParentCenter.ParentMessages.Add(msg);
+
         ParentCenter.Rewards.Clear();
         foreach (var reward in _workspaceState.Rewards) ParentCenter.Rewards.Add(reward);
 
@@ -244,6 +250,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         foreach (var quest in ParentCenter.Quests)
             ChildMode.Quests.Add(quest);
 
+        ChildMode.Habits.Clear();
+        foreach (var habit in ParentCenter.Habits)
+            ChildMode.Habits.Add(habit);
+
+        ChildMode.ParentMessages.Clear();
+        foreach (var msg in ParentCenter.ParentMessages)
+            ChildMode.ParentMessages.Add(msg);
+
         ChildMode.Rewards.Clear();
         foreach (var reward in ParentCenter.Rewards)
             ChildMode.Rewards.Add(reward);
@@ -274,6 +288,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _workspaceState.CountryCode = ParentCenter.SelectedCountryCode;
         _workspaceState.Holidays = [.. ParentCenter.Holidays];
         _workspaceState.Quests = [.. ParentCenter.Quests];
+        _workspaceState.Habits = [.. ParentCenter.Habits];
+        _workspaceState.ParentMessages = [.. ParentCenter.ParentMessages];
         _workspaceState.Rewards = [.. ParentCenter.Rewards];
         _workspaceState.PendingRequests = [.. ParentCenter.PendingRequests];
 

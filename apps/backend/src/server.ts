@@ -1,7 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { signBreakGlassChallenge, signCanonicalJson } from '@aegisquest/shared-core';
+import { applyQuestReward, signBreakGlassChallenge, signCanonicalJson } from '@aegisquest/shared-core';
 import type {
   AuthPrincipal,
   IAuthProvider,
@@ -26,7 +26,9 @@ import {
   type CategoryLimitRecord,
   type DeviceRecord,
   type EnrollTokenRecord,
+  type HabitGoalRecord,
   type InstalledAppRecord,
+  type ParentMessageRecord,
   type RoutineAction,
   type RoutineCondition,
   type RoutineRecord,
@@ -45,6 +47,13 @@ import {
   type HolidayEntry,
   type HolidayFetchResult,
 } from './lib/holiday-calendar.js';
+import {
+  COSMETIC_CATALOG,
+  createDefaultHeroAvatar,
+  findCosmeticItem,
+  validateChildSelfLimit,
+  type HeroBaseClass,
+} from './lib/habitica-and-self-limits.js';
 import type { BindingMode } from './db/schema.js';
 import type { PgStore } from './db/pg-store.js';
 
@@ -1036,6 +1045,10 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         .slice(-50);
       const rules = store.getOrCreateFamilyRules(principal.familyId);
       const routines = [...store.routines.values()].filter((r) => r.familyId === principal.familyId);
+      const habits = [...store.habits.values()].filter((h) => h.familyId === principal.familyId);
+      const parentMessages = [...store.parentMessages.values()].filter(
+        (m) => m.familyId === principal.familyId,
+      );
       const categoryLimits =
         Array.isArray(rules.categoryLimits) && rules.categoryLimits.length > 0
           ? rules.categoryLimits
@@ -1070,6 +1083,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           categoryLimits,
           webFilter,
           routines,
+          habits,
+          parentMessages,
           geofenceZones,
           locationPings,
           tamperEvents,
@@ -1546,6 +1561,365 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         routineId: routineParams.id,
       });
       return { statusCode: 200, headers: cors, body: { ok: true, routineId: routineParams.id } };
+    }
+
+    // Cosmetics catalog
+    if (method === 'GET' && pathname === '/api/cosmetics/catalog') {
+      return { statusCode: 200, headers: cors, body: { items: COSMETIC_CATALOG } };
+    }
+
+    // Buy cosmetic item (atomic coin deduction)
+    const buyCosmeticParams = matchPath('/api/children/:childId/cosmetics/buy', pathname);
+    if (method === 'POST' && buyCosmeticParams) {
+      const child = store.children.get(buyCosmeticParams.childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== child.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const itemId = String(body.itemId ?? '').trim();
+      const item = findCosmeticItem(itemId);
+      if (!item) {
+        return { statusCode: 404, headers: cors, body: { error: 'COSMETIC_NOT_FOUND' } };
+      }
+      if (!child.avatar) child.avatar = createDefaultHeroAvatar();
+      if (child.avatar.ownedCosmeticIds.includes(item.id)) {
+        return {
+          statusCode: 200,
+          headers: cors,
+          body: { ok: true, alreadyOwned: true, coins: child.coins, avatar: child.avatar },
+        };
+      }
+      if (child.coins < item.costCoins) {
+        return {
+          statusCode: 400,
+          headers: cors,
+          body: { error: 'INSUFFICIENT_COINS', coins: child.coins, required: item.costCoins },
+        };
+      }
+      child.coins -= item.costCoins;
+      child.avatar.ownedCosmeticIds.push(item.id);
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'COSMETIC_PURCHASED',
+        childId: child.childId,
+        itemId: item.id,
+        coins: child.coins,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, coins: child.coins, avatar: child.avatar, item },
+      };
+    }
+
+    // Equip cosmetic items / base class (only if owned)
+    const equipCosmeticParams = matchPath('/api/children/:childId/cosmetics/equip', pathname);
+    if (method === 'POST' && equipCosmeticParams) {
+      const child = store.children.get(equipCosmeticParams.childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== child.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      if (!child.avatar) child.avatar = createDefaultHeroAvatar();
+      const validClasses = new Set<HeroBaseClass>(['EXPLORER', 'KNIGHT', 'MAGE', 'ASTRONAUT']);
+      if (typeof body.baseClass === 'string') {
+        const bc = body.baseClass.trim().toUpperCase() as HeroBaseClass;
+        if (!validClasses.has(bc)) {
+          return { statusCode: 400, headers: cors, body: { error: 'INVALID_BASE_CLASS' } };
+        }
+        child.avatar.baseClass = bc;
+      }
+
+      const slotFields: Array<{ key: 'equippedHat' | 'equippedOutfit' | 'equippedPet' | 'equippedAura'; slot: 'HAT' | 'OUTFIT' | 'PET' | 'AURA' }> = [
+        { key: 'equippedHat', slot: 'HAT' },
+        { key: 'equippedOutfit', slot: 'OUTFIT' },
+        { key: 'equippedPet', slot: 'PET' },
+        { key: 'equippedAura', slot: 'AURA' },
+      ];
+      for (const { key, slot } of slotFields) {
+        if (!(key in body)) continue;
+        const val = body[key];
+        if (val === null || val === '') {
+          child.avatar[key] = null;
+          continue;
+        }
+        const itemId = String(val).trim();
+        const item = findCosmeticItem(itemId);
+        if (!item || item.slot !== slot) {
+          return { statusCode: 400, headers: cors, body: { error: 'INVALID_COSMETIC_SLOT', itemId } };
+        }
+        if (!child.avatar.ownedCosmeticIds.includes(itemId)) {
+          return { statusCode: 403, headers: cors, body: { error: 'COSMETIC_NOT_OWNED', itemId } };
+        }
+        child.avatar[key] = itemId;
+      }
+
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'AVATAR_UPDATED',
+        childId: child.childId,
+        avatar: child.avatar,
+      });
+      return { statusCode: 200, headers: cors, body: { ok: true, avatar: child.avatar } };
+    }
+
+    // Strict Child Self-Limits (NEVER looser than parent limit, NEVER unblocks parent-blocked apps)
+    const selfLimitParams = matchPath('/api/children/:childId/self-limits', pathname);
+    if (method === 'POST' && selfLimitParams) {
+      const child = store.children.get(selfLimitParams.childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== child.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const sharedPool = store
+        .listTimePoolsForChild(principal.familyId, child.childId)
+        .find((p) => p.category === 'SHARED');
+      const parentSharedCap = sharedPool ? sharedPool.dailyLimitMinutes : -1;
+
+      if ('dailyLimitMinutes' in body || 'childSelfDailyLimitMinutes' in body) {
+        const raw = 'dailyLimitMinutes' in body ? body.dailyLimitMinutes : body.childSelfDailyLimitMinutes;
+        const requested = raw === null || raw === '' || raw === undefined ? null : Number(raw);
+        const check = validateChildSelfLimit(false, parentSharedCap, requested);
+        if (!check.ok) {
+          return { statusCode: 400, headers: cors, body: { error: check.error, parentLimit: parentSharedCap } };
+        }
+        child.childSelfDailyLimitMinutes = check.value;
+      }
+
+      if (typeof body.packageName === 'string' && body.packageName.trim()) {
+        const pkg = body.packageName.trim();
+        const existing = rules.appLimits.find((r) => r.packageName === pkg);
+        const parentBlocked = existing?.blocked ?? false;
+        const parentCap = existing ? existing.dailyLimitMinutes : -1;
+        const raw = body.childSelfCapMinutes;
+        const requested = raw === null || raw === '' || raw === undefined ? null : Number(raw);
+        const check = validateChildSelfLimit(parentBlocked, parentCap, requested);
+        if (!check.ok) {
+          return {
+            statusCode: 400,
+            headers: cors,
+            body: { error: check.error, packageName: pkg, parentLimit: parentCap },
+          };
+        }
+        const nowIso = new Date().toISOString();
+        if (existing) {
+          existing.childSelfCapMinutes = check.value;
+          existing.updatedAt = nowIso;
+        } else {
+          rules.appLimits.push({
+            packageName: pkg,
+            label: typeof body.label === 'string' && body.label.trim() ? body.label.trim() : pkg,
+            blocked: false,
+            dailyLimitMinutes: -1,
+            childSelfCapMinutes: check.value,
+            updatedAt: nowIso,
+          });
+        }
+        rules.updatedAt = nowIso;
+      }
+
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'CHILD_SELF_LIMITS_UPDATED',
+        childId: child.childId,
+        childSelfDailyLimitMinutes: child.childSelfDailyLimitMinutes ?? null,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          ok: true,
+          childId: child.childId,
+          childSelfDailyLimitMinutes: child.childSelfDailyLimitMinutes ?? null,
+          appLimits: rules.appLimits,
+        },
+      };
+    }
+
+    // Habits / Goals: list
+    if (method === 'GET' && pathname === '/api/habits') {
+      const habits = [...store.habits.values()].filter(
+        (h) =>
+          h.familyId === principal.familyId &&
+          (principal.role !== 'CHILD' || h.childId === principal.childId),
+      );
+      return { statusCode: 200, headers: cors, body: { habits } };
+    }
+
+    // Habits / Goals: create
+    if (method === 'POST' && pathname === '/api/habits') {
+      const title = String(body.title ?? '').trim();
+      if (!title) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_HABIT' } };
+      }
+      const targetChildId =
+        principal.role === 'CHILD' && principal.childId
+          ? principal.childId
+          : String(body.childId ?? '').trim();
+      const child = store.children.get(targetChildId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      const kind = body.kind === 'GOAL' ? 'GOAL' : 'HABIT';
+      const createdBy = principal.role === 'PARENT' ? 'PARENT' : 'CHILD';
+      const habit: HabitGoalRecord = {
+        habitId: crypto.randomUUID(),
+        familyId: principal.familyId,
+        childId: targetChildId,
+        title,
+        icon: typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim() : '⭐',
+        kind,
+        targetPerWeek: Math.min(7, Math.max(1, Math.round(Number(body.targetPerWeek ?? 5) || 5))),
+        completedDates: [],
+        streakDays: 0,
+        createdBy,
+        parentNote:
+          createdBy === 'PARENT' && typeof body.parentNote === 'string'
+            ? body.parentNote.trim()
+            : undefined,
+        rewardXp: Math.max(0, Math.round(Number(body.rewardXp ?? 15) || 15)),
+        rewardCoins: Math.max(0, Math.round(Number(body.rewardCoins ?? 10) || 10)),
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+      store.habits.set(habit.habitId, habit);
+      persist();
+      await broadcast(principal.familyId, { type: 'HABIT_CREATED', habit });
+      return { statusCode: 201, headers: cors, body: { ok: true, habit } };
+    }
+
+    // Habits / Goals: check-in (idempotent per YYYY-MM-DD)
+    const habitCheckInParams = matchPath('/api/habits/:habitId/check-in', pathname);
+    if (method === 'POST' && habitCheckInParams) {
+      const habit = store.habits.get(habitCheckInParams.habitId);
+      if (!habit || habit.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'HABIT_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== habit.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const dateStr =
+        typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date.trim())
+          ? body.date.trim()
+          : new Date().toISOString().slice(0, 10);
+      if (habit.completedDates.includes(dateStr)) {
+        const child = store.children.get(habit.childId);
+        return {
+          statusCode: 200,
+          headers: cors,
+          body: { ok: true, alreadyCheckedIn: true, habit, child },
+        };
+      }
+      habit.completedDates.push(dateStr);
+      habit.streakDays += 1;
+      const child = store.children.get(habit.childId);
+      let leveledUp = false;
+      if (child) {
+        const res = applyQuestReward(child, {
+          xpDelta: habit.rewardXp,
+          coinsDelta: habit.rewardCoins,
+          completedAtIso: `${dateStr}T12:00:00Z`,
+        });
+        child.xp = res.profile.xp;
+        child.level = res.profile.level;
+        child.coins = res.profile.coins;
+        child.streakDays = res.profile.streakDays;
+        child.lastQuestDate = res.profile.lastQuestDate;
+        child.badges = res.profile.badges;
+        leveledUp = res.leveledUp;
+      }
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'HABIT_CHECKED_IN',
+        habitId: habit.habitId,
+        childId: habit.childId,
+        date: dateStr,
+        streakDays: habit.streakDays,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, alreadyCheckedIn: false, habit, child, leveledUp },
+      };
+    }
+
+    // Habits / Goals: delete (child CANNOT delete PARENT-created habit!)
+    const habitParams = matchPath('/api/habits/:habitId', pathname);
+    if (method === 'DELETE' && habitParams) {
+      const habit = store.habits.get(habitParams.habitId);
+      if (!habit || habit.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'HABIT_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== habit.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      if (principal.role === 'CHILD' && habit.createdBy === 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'PARENT_HABIT_LOCKED' } };
+      }
+      store.habits.delete(habit.habitId);
+      persist();
+      await broadcast(principal.familyId, { type: 'HABIT_DELETED', habitId: habit.habitId });
+      return { statusCode: 200, headers: cors, body: { ok: true, habitId: habit.habitId } };
+    }
+
+    // Parent-to-child messages: list
+    if (method === 'GET' && pathname === '/api/parent-messages') {
+      const messages = [...store.parentMessages.values()].filter(
+        (m) =>
+          m.familyId === principal.familyId &&
+          (principal.role !== 'CHILD' || m.childId === principal.childId),
+      );
+      return { statusCode: 200, headers: cors, body: { messages } };
+    }
+
+    // Parent-to-child messages: send (parent only)
+    if (method === 'POST' && pathname === '/api/parent-messages') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const childId = String(body.childId ?? '').trim();
+      const text = String(body.text ?? '').trim();
+      if (!text || text.length > 500) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_MESSAGE' } };
+      }
+      const child = store.children.get(childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      const message: ParentMessageRecord = {
+        messageId: crypto.randomUUID(),
+        familyId: principal.familyId,
+        childId,
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      store.parentMessages.set(message.messageId, message);
+      persist();
+      await broadcast(principal.familyId, { type: 'PARENT_MESSAGE_SENT', message });
+      return { statusCode: 201, headers: cors, body: { ok: true, message } };
+    }
+
+    // Parent-to-child messages: acknowledge
+    const msgAckParams = matchPath('/api/parent-messages/:id/ack', pathname);
+    if (method === 'POST' && msgAckParams) {
+      const message = store.parentMessages.get(msgAckParams.id);
+      if (!message || message.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'MESSAGE_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== message.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      message.acknowledgedAt = message.acknowledgedAt ?? new Date().toISOString();
+      persist();
+      await broadcast(principal.familyId, { type: 'PARENT_MESSAGE_ACKED', message });
+      return { statusCode: 200, headers: cors, body: { ok: true, message } };
     }
 
     // Co-parent invite/creation

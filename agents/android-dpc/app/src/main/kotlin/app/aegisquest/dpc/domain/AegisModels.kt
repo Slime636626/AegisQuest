@@ -31,9 +31,14 @@ data class ChildProfile(
     val dailyLimitMinutes: Int = 120,
     val usedMinutesToday: Int = 0,
     val pairingCode: String = "",
+    val avatar: HeroAvatarConfig = HeroAvatarConfig(),
+    val childSelfDailyLimitMinutes: Int? = null,
 ) {
+    val effectiveDailyLimitMinutes: Int
+        get() = ChildSelfLimitGuard.effectiveChildDailyLimit(this)
+
     val remainingMinutes: Int
-        get() = (dailyLimitMinutes - usedMinutesToday).coerceAtLeast(0)
+        get() = (effectiveDailyLimitMinutes - usedMinutesToday).coerceAtLeast(0)
 }
 
 data class QuestItem(
@@ -72,9 +77,16 @@ data class AppRule(
     val appCategory: AppCategory = AppCategory.OTHER,
     val tags: List<String> = emptyList(),
     val unlimited: Boolean = false,
+    val childSelfCapMinutes: Int? = null,
 ) {
+    val effectiveCapMinutes: Int
+        get() = ChildSelfLimitGuard.effectiveCapMinutes(this)
+
     val remainingMinutes: Int
-        get() = if (unlimited) Int.MAX_VALUE else (dailyCapMinutes - usedMinutesToday).coerceAtLeast(0)
+        get() {
+            val cap = effectiveCapMinutes
+            return if (cap < 0) Int.MAX_VALUE else (cap - usedMinutesToday).coerceAtLeast(0)
+        }
 }
 
 data class CategoryLimit(
@@ -172,6 +184,8 @@ data class FamilyState(
     val schedules: List<ScheduleRule> = emptyList(),
     val geofences: List<GeofenceZone> = emptyList(),
     val alerts: List<FamilyAlert> = emptyList(),
+    val habits: List<HabitGoal> = emptyList(),
+    val parentMessages: List<ParentMessage> = emptyList(),
     val countryCode: String = "SK",
     val holidays: List<HolidayEntry> = emptyList(),
     val preferredLang: String = "sk",

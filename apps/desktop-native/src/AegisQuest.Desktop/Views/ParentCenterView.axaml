@@ -26,17 +26,17 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Top" Spacing="6">
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Časové limity"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Prehľad dňa"
                   Command="{Binding SelectTabCommand}" CommandParameter="TimePools" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Aplikácie a web"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Aplikácie a Web"
                   Command="{Binding SelectTabCommand}" CommandParameter="AppsAndWeb" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Rutiny"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Rutiny a Miesta"
                   Command="{Binding SelectTabCommand}" CommandParameter="Routines" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Úlohy"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Úlohy a Návyky"
                   Command="{Binding SelectTabCommand}" CommandParameter="Quests" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Schvaľovanie"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Schválenia"
                   Command="{Binding SelectTabCommand}" CommandParameter="Approvals" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Obchod odmien"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Odmeny"
                   Command="{Binding SelectTabCommand}" CommandParameter="RewardShop" />
           <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Nastavenia"
                   Command="{Binding SelectTabCommand}" CommandParameter="Settings" />
@@ -60,9 +60,21 @@
           <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource AqGoldBrightBrush}" />
         </Border>
 
-        <!-- Tab 1: Time Pools -->
+        <!-- Tab 1: Prehľad dňa (Time Pools + Parent-to-Child Note) -->
         <StackPanel Spacing="16" IsVisible="{Binding IsTimePoolsTab}">
-          <TextBlock Text="Časové limity" FontSize="24" FontWeight="Bold" />
+          <TextBlock Text="Prehľad dňa" FontSize="24" FontWeight="Bold" />
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Odkaz pre dieťa" FontSize="16" FontWeight="SemiBold"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBox Grid.Column="0" Watermark="Napíš povzbudivý odkaz (napr. Skvelá práca dnes!)"
+                         Text="{Binding NewParentMessageText}" />
+                <Button Grid.Column="2" Classes="gold" Content="Poslať odkaz"
+                        Command="{Binding SendParentMessageCommand}" />
+              </Grid>
+            </StackPanel>
+          </Border>
           <Border Classes="card">
             <StackPanel Spacing="12">
               <Grid ColumnDefinitions="*,12,*,12,*">
@@ -475,9 +487,9 @@
           </ItemsControl>
         </StackPanel>
 
-        <!-- Tab 4: Quests (with mandatory photo proof toggle) -->
+        <!-- Tab 4: Úlohy a Návyky -->
         <StackPanel Spacing="16" IsVisible="{Binding IsQuestsTab}">
-          <TextBlock Text="Úlohy" FontSize="24" FontWeight="Bold" />
+          <TextBlock Text="Úlohy a Návyky" FontSize="24" FontWeight="Bold" />
           <Border Classes="card">
             <StackPanel Spacing="12">
               <TextBox Watermark="Názov úlohy" Text="{Binding NewQuestTitle}" />
@@ -498,6 +510,38 @@
               </Grid>
               <CheckBox Content="Fotka je povinná ako dôkaz" IsChecked="{Binding NewQuestRequiresPhotoProof}" />
               <Button Classes="gold" HorizontalAlignment="Left" Content="Vytvoriť úlohu" Command="{Binding AddQuestCommand}" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Text="Návyky a ciele dieťaťa" FontSize="18" FontWeight="Bold"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+              <Grid ColumnDefinitions="*,10,*,10,Auto">
+                <TextBox Grid.Column="0" Watermark="Názov návyku (napr. Čítanie 15 min)" Text="{Binding NewParentHabitTitle}" />
+                <TextBox Grid.Column="2" Watermark="Poznámka rodiča (voliteľná)" Text="{Binding NewParentHabitNote}" />
+                <Button Grid.Column="4" Classes="gold" Content="Pridať návyk" Command="{Binding AddParentHabitCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Habits}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:HabitGoal">
+                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="12" Margin="0,6,0,0">
+                      <Grid ColumnDefinitions="*,Auto,Auto">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding BadgeText}" FontSize="11" Foreground="{StaticResource AqGoldBrightBrush}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource AqOrangeBrush}"
+                                   Text="{Binding StreakDays, StringFormat='Séria: {0}'}" />
+                        <Button Grid.Column="2" Classes="danger" Content="Odstrániť"
+                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveParentHabitCommand}"
+                                CommandParameter="{Binding .}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
         </StackPanel>

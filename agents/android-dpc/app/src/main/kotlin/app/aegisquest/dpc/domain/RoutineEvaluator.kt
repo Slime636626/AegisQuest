@@ -194,10 +194,18 @@ object RoutineEvaluator {
             perAppUsed[pkg] = rule.usedMinutesToday
 
             val overrideLimit = categoryOverrides[rule.appCategory]
-            val effectiveCap = when {
+            val parentOrOverrideCap = when {
                 overrideLimit != null -> overrideLimit
                 rule.unlimited -> -1
                 else -> rule.dailyCapMinutes
+            }
+            // Enforce STRICTER of parent/routine cap and child's voluntary self-limit
+            val selfCap = rule.childSelfCapMinutes
+            val effectiveCap = when {
+                parentOrOverrideCap == 0 -> 0
+                parentOrOverrideCap < 0 -> if (selfCap != null && selfCap > 0) selfCap else -1
+                selfCap != null && selfCap > 0 -> minOf(parentOrOverrideCap, selfCap)
+                else -> parentOrOverrideCap
             }
             if (effectiveCap >= 0) {
                 perAppLimits[pkg] = effectiveCap

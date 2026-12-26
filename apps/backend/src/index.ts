@@ -6,5 +6,6 @@ export * from './db/store.js';
 export * from './db/pg-store.js';
 export * from './lib/routines-and-categories.js';
 export * from './lib/holiday-calendar.js';
+export * from './lib/habitica-and-self-limits.js';
 export * from './jobs/retention-purge.js';
 export * from './server.js';
