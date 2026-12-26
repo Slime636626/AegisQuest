@@ -11,8 +11,10 @@ import app.aegisquest.dpc.domain.CreatedByRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
+import app.aegisquest.dpc.domain.GoalMilestone
 import app.aegisquest.dpc.domain.HabitGoal
 import app.aegisquest.dpc.domain.HabitKind
+import app.aegisquest.dpc.domain.HabitTrackingMode
 import app.aegisquest.dpc.domain.HeroAvatarConfig
 import app.aegisquest.dpc.domain.HeroClass
 import app.aegisquest.dpc.domain.HolidayEntry
@@ -26,6 +28,7 @@ import app.aegisquest.dpc.domain.Routine
 import app.aegisquest.dpc.domain.RoutineAction
 import app.aegisquest.dpc.domain.RoutineCondition
 import app.aegisquest.dpc.domain.ScheduleRule
+import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.domain.WebFilterPolicy
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +103,11 @@ class AegisLocalStore(context: Context) {
                             put("streakDays", c.streakDays)
                             put("dailyLimitMinutes", c.dailyLimitMinutes)
                             put("usedMinutesToday", c.usedMinutesToday)
+                            put("usedSecondsToday", c.usedSecondsToday)
                             put("pairingCode", c.pairingCode)
+                            put("heroEnergy", c.heroEnergy)
+                            put("miniGamePlaysToday", c.miniGamePlaysToday)
+                            put("lastMiniGameDate", c.lastMiniGameDate)
                             if (c.childSelfDailyLimitMinutes != null) {
                                 put("childSelfDailyLimitMinutes", c.childSelfDailyLimitMinutes)
                             }
@@ -239,10 +246,27 @@ class AegisLocalStore(context: Context) {
                             put("title", h.title)
                             put("icon", h.icon)
                             put("kind", h.kind.name)
+                            put("trackingMode", h.trackingMode.name)
+                            put("targetCount", h.targetCount)
+                            put("progressToday", h.progressToday)
+                            put("unitLabel", h.unitLabel)
                             put("targetPerWeek", h.targetPerWeek)
                             put("completedDates", JSONArray(h.completedDates.toList()))
+                            put("milestones", JSONArray().apply {
+                                h.milestones.forEach { ms ->
+                                    put(JSONObject().apply {
+                                        put("id", ms.id)
+                                        put("title", ms.title)
+                                        put("done", ms.done)
+                                    })
+                                }
+                            })
+                            put("currentValue", h.currentValue)
+                            put("targetValue", h.targetValue)
+                            if (h.deadlineIso != null) put("deadlineIso", h.deadlineIso)
                             put("streakDays", h.streakDays)
                             put("createdBy", h.createdBy.name)
+                            put("valuationStatus", h.valuationStatus.name)
                             if (h.parentNote != null) put("parentNote", h.parentNote)
                             put("rewardXp", h.rewardXp)
                             put("rewardCoins", h.rewardCoins)
@@ -298,9 +322,13 @@ class AegisLocalStore(context: Context) {
                             streakDays = o.optInt("streakDays", 0),
                             dailyLimitMinutes = o.optInt("dailyLimitMinutes", 120),
                             usedMinutesToday = o.optInt("usedMinutesToday", 0),
+                            usedSecondsToday = o.optLong("usedSecondsToday", 0L),
                             pairingCode = o.optString("pairingCode", ""),
                             avatar = avatar,
                             childSelfDailyLimitMinutes = if (o.has("childSelfDailyLimitMinutes")) o.optInt("childSelfDailyLimitMinutes") else null,
+                            heroEnergy = o.optInt("heroEnergy", 2),
+                            miniGamePlaysToday = o.optInt("miniGamePlaysToday", 0),
+                            lastMiniGameDate = o.optString("lastMiniGameDate", ""),
                         ),
                     )
                 }
@@ -487,7 +515,17 @@ class AegisLocalStore(context: Context) {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val kind = runCatching { HabitKind.valueOf(o.optString("kind", "HABIT")) }.getOrDefault(HabitKind.HABIT)
+                    val mode = runCatching { HabitTrackingMode.valueOf(o.optString("trackingMode", "SIMPLE_CHECK")) }.getOrDefault(HabitTrackingMode.SIMPLE_CHECK)
                     val by = runCatching { CreatedByRole.valueOf(o.optString("createdBy", "CHILD")) }.getOrDefault(CreatedByRole.CHILD)
+                    val defaultValStatus = if (by == CreatedByRole.PARENT) ValuationStatus.VALUED_WITH_COINS else ValuationStatus.PENDING_PARENT_VALUATION
+                    val valStatus = runCatching { ValuationStatus.valueOf(o.optString("valuationStatus", defaultValStatus.name)) }.getOrDefault(defaultValStatus)
+                    val milestones = mutableListOf<GoalMilestone>()
+                    o.optJSONArray("milestones")?.let { ma ->
+                        for (j in 0 until ma.length()) {
+                            val mo = ma.optJSONObject(j) ?: continue
+                            milestones.add(GoalMilestone(mo.optString("id"), mo.optString("title"), mo.optBoolean("done", false)))
+                        }
+                    }
                     habits.add(
                         HabitGoal(
                             id = o.optString("id"),
@@ -495,13 +533,22 @@ class AegisLocalStore(context: Context) {
                             title = o.optString("title"),
                             icon = o.optString("icon", "star"),
                             kind = kind,
+                            trackingMode = mode,
+                            targetCount = o.optInt("targetCount", 1),
+                            progressToday = o.optInt("progressToday", 0),
+                            unitLabel = o.optString("unitLabel", ""),
                             targetPerWeek = o.optInt("targetPerWeek", 5),
                             completedDates = readStringList(o.optJSONArray("completedDates")).toSet(),
+                            milestones = milestones,
+                            currentValue = o.optInt("currentValue", 0),
+                            targetValue = o.optInt("targetValue", 0),
+                            deadlineIso = o.optString("deadlineIso", "").takeIf { it.isNotBlank() },
                             streakDays = o.optInt("streakDays", 0),
                             createdBy = by,
+                            valuationStatus = valStatus,
                             parentNote = o.optString("parentNote", "").takeIf { it.isNotBlank() },
                             rewardXp = o.optInt("rewardXp", 15),
-                            rewardCoins = o.optInt("rewardCoins", 10),
+                            rewardCoins = o.optInt("rewardCoins", if (by == CreatedByRole.PARENT) 10 else 0),
                             active = o.optBoolean("active", true),
                         ),
                     )

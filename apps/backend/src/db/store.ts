@@ -36,6 +36,9 @@ export interface ChildRecord extends ChildRpgProfile {
   age: number;
   avatar?: HeroAvatarConfig;
   childSelfDailyLimitMinutes?: number | null;
+  heroEnergy?: number;
+  miniGamePlaysToday?: number;
+  lastMiniGameDate?: string;
   createdAt: string;
 }
 
@@ -71,6 +74,20 @@ export interface AppLimitRuleRecord {
   updatedAt: string;
 }
 
+export type HabitTrackingMode = 'SIMPLE_CHECK' | 'COUNTER' | 'TIMER_MINUTES';
+export type ValuationStatus =
+  | 'PENDING_PARENT_VALUATION'
+  | 'VALUED_WITH_COINS'
+  | 'TRACKING_ONLY'
+  | 'REJECTED';
+export type HabitWeightTier = 'NONE' | 'LIGHT' | 'MEDIUM' | 'HEAVY';
+
+export interface GoalMilestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface HabitGoalRecord {
   habitId: string;
   familyId: string;
@@ -85,6 +102,17 @@ export interface HabitGoalRecord {
   parentNote?: string;
   rewardXp: number;
   rewardCoins: number;
+  trackingMode?: HabitTrackingMode;
+  targetCount?: number;
+  progressToday?: number;
+  unitLabel?: string;
+  scheduleDays?: number[];
+  milestones?: GoalMilestone[];
+  currentValue?: number;
+  targetValue?: number;
+  deadlineIso?: string;
+  valuationStatus?: ValuationStatus;
+  weightTier?: HabitWeightTier;
   active: boolean;
   createdAt: string;
 }

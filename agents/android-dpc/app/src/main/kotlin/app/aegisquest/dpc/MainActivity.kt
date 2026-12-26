@@ -46,6 +46,7 @@ import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
 import app.aegisquest.dpc.domain.RewardItem
 import app.aegisquest.dpc.domain.RoutineEvaluator
+import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
@@ -53,6 +54,7 @@ import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
 import app.aegisquest.dpc.guard.AegisQuestAccessibilityService
 import app.aegisquest.dpc.guard.InstalledAppsScanner
+import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.guard.LockOverlayActivity
 import app.aegisquest.dpc.guard.ProtectionTier
 import app.aegisquest.dpc.guard.UsageStatsTracker
@@ -139,6 +141,24 @@ class MainActivity : ComponentActivity() {
                 val vpnActive by AegisQuestVpnService.vpnActiveFlow.collectAsState()
                 val vpnBlockedCount by AegisQuestVpnService.blockedCountFlow.collectAsState()
                 val lastBlockedDomain by AegisQuestVpnService.lastBlockedDomainFlow.collectAsState()
+                val liveDailyUsedSec by LiveScreenTimeMeter.dailyUsedSecondsFlow.collectAsState()
+                val liveAppUsedSec by LiveScreenTimeMeter.appUsedSecondsFlow.collectAsState()
+
+                // Keep LiveScreenTimeMeter synced with active mode + fallback 1s ticker when Accessibility is off
+                LaunchedEffect(appMode) {
+                    LiveScreenTimeMeter.ensureLoaded(this@MainActivity)
+                    LiveScreenTimeMeter.setActiveAppMode(appMode)
+                }
+                LaunchedEffect(appMode) {
+                    if (appMode == AppMode.CHILD_LAUNCHER) {
+                        while (true) {
+                            kotlinx.coroutines.delay(1_000L)
+                            if (!AegisQuestAccessibilityService.isServiceConnected.get()) {
+                                LiveScreenTimeMeter.tick(this@MainActivity, deltaSeconds = 1L)
+                            }
+                        }
+                    }
+                }
 
                 // Bug #3 Fix: properly handle VPN consent ActivityResult so VPN starts immediately!
                 val vpnPermissionLauncher = rememberLauncherForActivityResult(
@@ -460,7 +480,15 @@ class MainActivity : ComponentActivity() {
                             }
 
                             AppMode.CHILD_LAUNCHER -> {
-                                val currentChild = familyState.selectedChild
+                                val rawChild = familyState.selectedChild
+                                val currentChild = rawChild?.copy(
+                                    usedSecondsToday = liveDailyUsedSec,
+                                    usedMinutesToday = (liveDailyUsedSec / 60L).toInt(),
+                                )
+                                val liveAppRules = familyState.appRules.map { r ->
+                                    val sec = liveAppUsedSec[r.packageName.lowercase()] ?: r.usedSecondsToday
+                                    r.copy(usedSecondsToday = sec, usedMinutesToday = (sec / 60L).toInt())
+                                }
                                 val childQuests = familyState.quests.filter {
                                     it.childId.isBlank() || it.childId == currentChild?.id
                                 }
@@ -468,7 +496,7 @@ class MainActivity : ComponentActivity() {
                                     child = currentChild,
                                     quests = childQuests,
                                     rewards = familyState.rewards,
-                                    appRules = familyState.appRules,
+                                    appRules = liveAppRules,
                                     habits = familyState.habits.filter { it.childId.isBlank() || it.childId == currentChild?.id },
                                     parentMessages = familyState.parentMessages.filter { it.childId.isBlank() || it.childId == currentChild?.id },
                                     activeRoutines = effectivePolicy.activeRoutines,
@@ -555,21 +583,61 @@ class MainActivity : ComponentActivity() {
                                         if (today in target.completedDates) return@ChildLauncherScreen
                                         val updatedHabits = familyState.habits.map { h ->
                                             if (h.id == habitId) {
-                                                h.copy(
-                                                    completedDates = h.completedDates + today,
-                                                    streakDays = h.streakDays + 1,
-                                                )
+                                                h.copy(completedDates = h.completedDates + today, streakDays = h.streakDays + 1)
                                             } else h
                                         }
                                         val cid = target.childId.ifBlank { currentChild?.id.orEmpty() }
                                         val updatedChildren = familyState.children.map { c ->
                                             if (c.id == cid) {
-                                                val newXp = c.xp + target.rewardXp
-                                                c.copy(xp = newXp, coins = c.coins + target.rewardCoins, level = (newXp / 100) + 1)
+                                                val bonuses = CosmeticCatalog.computeBonusMultipliers(c.avatar)
+                                                val xpGain = bonuses.boostXp(target.rewardXp)
+                                                val coinGain = bonuses.boostCoins(target.effectiveRewardCoins)
+                                                val newXp = c.xp + xpGain
+                                                c.copy(
+                                                    xp = newXp,
+                                                    coins = c.coins + coinGain,
+                                                    level = (newXp / 100) + 1,
+                                                    heroEnergy = (c.heroEnergy + 1).coerceAtMost(10),
+                                                )
                                             } else c
                                         }
                                         persistFamily(familyState.copy(habits = updatedHabits, children = updatedChildren))
-                                        Toast.makeText(this@MainActivity, "+${target.rewardXp} XP · +${target.rewardCoins} mincí!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(this@MainActivity, "+${target.rewardXp} XP · +${target.effectiveRewardCoins} mincí · +1 Energia!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onIncrementHabitProgress = { habitId, delta ->
+                                        val updatedHabits = familyState.habits.map { h ->
+                                            if (h.id == habitId) h.copy(progressToday = (h.progressToday + delta).coerceAtLeast(0)) else h
+                                        }
+                                        persistFamily(familyState.copy(habits = updatedHabits))
+                                    },
+                                    onToggleGoalMilestone = { habitId, milestoneId ->
+                                        val updatedHabits = familyState.habits.map { h ->
+                                            if (h.id == habitId) {
+                                                h.copy(milestones = h.milestones.map { ms -> if (ms.id == milestoneId) ms.copy(done = !ms.done) else ms })
+                                            } else h
+                                        }
+                                        persistFamily(familyState.copy(habits = updatedHabits))
+                                    },
+                                    onMiniGameComplete = { baseXp, baseCoins ->
+                                        val child = currentChild ?: return@ChildLauncherScreen
+                                        val today = RoutineEvaluator.todayIsoDate()
+                                        val updatedChildren = familyState.children.map { c ->
+                                            if (c.id == child.id) {
+                                                val plays = if (c.lastMiniGameDate == today) c.miniGamePlaysToday + 1 else 1
+                                                val bonuses = CosmeticCatalog.computeBonusMultipliers(c.avatar)
+                                                val newXp = c.xp + bonuses.boostXp(baseXp)
+                                                val coinGain = bonuses.boostCoins(baseCoins)
+                                                c.copy(
+                                                    xp = newXp,
+                                                    coins = c.coins + coinGain,
+                                                    level = (newXp / 100) + 1,
+                                                    heroEnergy = (c.heroEnergy - 1).coerceAtLeast(0),
+                                                    miniGamePlaysToday = plays,
+                                                    lastMiniGameDate = today,
+                                                )
+                                            } else c
+                                        }
+                                        persistFamily(familyState.copy(children = updatedChildren))
                                     },
                                     onDeleteHabit = { habitId ->
                                         val target = familyState.habits.firstOrNull { it.id == habitId } ?: return@ChildLauncherScreen
@@ -640,8 +708,19 @@ class MainActivity : ComponentActivity() {
                             }
 
                             AppMode.PARENT_DASHBOARD -> {
+                                val liveParentState = familyState.copy(
+                                    children = familyState.children.map { c ->
+                                        if (c.id == familyState.selectedChildId) {
+                                            c.copy(usedSecondsToday = liveDailyUsedSec, usedMinutesToday = (liveDailyUsedSec / 60L).toInt())
+                                        } else c
+                                    },
+                                    appRules = familyState.appRules.map { r ->
+                                        val sec = liveAppUsedSec[r.packageName.lowercase()] ?: r.usedSecondsToday
+                                        r.copy(usedSecondsToday = sec, usedMinutesToday = (sec / 60L).toInt())
+                                    },
+                                )
                                 ParentDashboardScreen(
-                                    state = familyState,
+                                    state = liveParentState,
                                     hasMapsKey = BuildConfig.HAS_MAPS_KEY,
                                     accessibilityGuardConnected = AegisQuestAccessibilityService.isServiceConnected.get(),
                                     vpnActive = vpnActive,
@@ -899,11 +978,24 @@ class MainActivity : ComponentActivity() {
                                             title = title,
                                             kind = kind,
                                             createdBy = CreatedByRole.PARENT,
+                                            valuationStatus = if (coins > 0) ValuationStatus.VALUED_WITH_COINS else ValuationStatus.TRACKING_ONLY,
                                             parentNote = note.ifBlank { null },
                                             rewardXp = xp,
                                             rewardCoins = coins,
                                         )
                                         persistFamily(familyState.copy(habits = listOf(h) + familyState.habits))
+                                    },
+                                    onValuateHabit = { habitId, rewardCoins, trackingOnly ->
+                                        val updated = familyState.habits.map { h ->
+                                            if (h.id == habitId) {
+                                                h.copy(
+                                                    rewardCoins = if (trackingOnly) 0 else rewardCoins,
+                                                    valuationStatus = if (trackingOnly || rewardCoins == 0) ValuationStatus.TRACKING_ONLY else ValuationStatus.VALUED_WITH_COINS,
+                                                )
+                                            } else h
+                                        }
+                                        persistFamily(familyState.copy(habits = updated))
+                                        Toast.makeText(this@MainActivity, "Ohodnotenie bolo uložené.", Toast.LENGTH_SHORT).show()
                                     },
                                     onDeleteParentHabit = { habitId ->
                                         persistFamily(familyState.copy(habits = familyState.habits.filterNot { it.id == habitId }))

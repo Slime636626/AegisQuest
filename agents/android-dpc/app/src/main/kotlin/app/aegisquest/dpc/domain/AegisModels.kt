@@ -30,15 +30,25 @@ data class ChildProfile(
     val streakDays: Int = 0,
     val dailyLimitMinutes: Int = 120,
     val usedMinutesToday: Int = 0,
+    val usedSecondsToday: Long = 0L,
     val pairingCode: String = "",
     val avatar: HeroAvatarConfig = HeroAvatarConfig(),
     val childSelfDailyLimitMinutes: Int? = null,
+    val heroEnergy: Int = 2,
+    val miniGamePlaysToday: Int = 0,
+    val lastMiniGameDate: String = "",
 ) {
     val effectiveDailyLimitMinutes: Int
         get() = ChildSelfLimitGuard.effectiveChildDailyLimit(this)
 
+    val remainingSeconds: Long
+        get() {
+            val used = maxOf(usedSecondsToday, usedMinutesToday * 60L)
+            return (effectiveDailyLimitMinutes * 60L - used).coerceAtLeast(0L)
+        }
+
     val remainingMinutes: Int
-        get() = (effectiveDailyLimitMinutes - usedMinutesToday).coerceAtLeast(0)
+        get() = (remainingSeconds / 60L).toInt().coerceAtLeast(0)
 }
 
 data class QuestItem(
@@ -72,6 +82,7 @@ data class AppRule(
     val blocked: Boolean = false,
     val dailyCapMinutes: Int = 60,
     val usedMinutesToday: Int = 0,
+    val usedSecondsToday: Long = 0L,
     val isSystemApp: Boolean = false,
     val isInstalled: Boolean = true,
     val appCategory: AppCategory = AppCategory.OTHER,
@@ -82,10 +93,18 @@ data class AppRule(
     val effectiveCapMinutes: Int
         get() = ChildSelfLimitGuard.effectiveCapMinutes(this)
 
+    val remainingSeconds: Long
+        get() {
+            val cap = effectiveCapMinutes
+            if (cap < 0) return Long.MAX_VALUE
+            val used = maxOf(usedSecondsToday, usedMinutesToday * 60L)
+            return (cap * 60L - used).coerceAtLeast(0L)
+        }
+
     val remainingMinutes: Int
         get() {
             val cap = effectiveCapMinutes
-            return if (cap < 0) Int.MAX_VALUE else (cap - usedMinutesToday).coerceAtLeast(0)
+            return if (cap < 0) Int.MAX_VALUE else (remainingSeconds / 60L).toInt().coerceAtLeast(0)
         }
 }
 

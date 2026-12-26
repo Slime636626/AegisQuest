@@ -509,6 +509,18 @@ export class ParentApiClient {
     return this.request('DELETE', `/api/habits/${encodeURIComponent(habitId)}`);
   }
 
+  valuateHabit(
+    habitId: string,
+    payload: {
+      rewardCoins: number;
+      trackingOnly?: boolean;
+      weightTier?: 'NONE' | 'LIGHT' | 'MEDIUM' | 'HEAVY';
+      parentNote?: string;
+    },
+  ): Promise<ApiResult<Record<string, unknown>>> {
+    return this.request('POST', `/api/habits/${encodeURIComponent(habitId)}/valuate`, payload);
+  }
+
   getParentMessages(): Promise<ApiResult<{ messages?: Record<string, unknown>[] }>> {
     return this.request('GET', '/api/parent-messages');
   }

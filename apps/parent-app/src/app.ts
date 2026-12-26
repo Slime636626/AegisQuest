@@ -224,6 +224,7 @@ export function mountParentApp(root: HTMLElement): void {
   let editingDraft: RoutineDraft | null = null;
   let routineEditorAdvancedOpen = false;
   let selectedCountry = 'SK';
+  const draftValuationCoins = new Map<string, number>();
 
   const destroyGeofenceMap = (): void => {
     if (geofenceMapHandle) {
@@ -916,6 +917,46 @@ export function mountParentApp(root: HTMLElement): void {
       <section class="card" aria-label="${esc(gl(L, 'habitsSectionTitle'))}">
         <h2 class="card-title">${icons.check(18)} ${esc(gl(L, 'habitsSectionTitle'))}</h2>
         ${
+          (() => {
+            const pending = (state.habits ?? []).filter(
+              (h) => h.valuationStatus === 'PENDING_PARENT_VALUATION',
+            );
+            if (pending.length === 0) return '';
+            return `
+              <div class="card" style="box-shadow:none;background:var(--pending-soft);border-color:var(--gold)">
+                <strong style="font-size:13px">${esc(gl(L, 'valuationQueueTitle'))} (${pending.length})</strong>
+                <div style="display:flex;flex-direction:column;gap:10px">
+                  ${pending
+                    .map((h) => {
+                      const coinsVal = draftValuationCoins.get(h.habitId) ?? h.rewardCoins ?? 10;
+                      return `
+                        <div class="routine-card" style="background:var(--bg-surface)">
+                          <div class="row" style="flex-wrap:wrap">
+                            <strong>
+                              ${esc(h.icon)} ${esc(h.title)}
+                              <span class="status-pill pill-neutral" style="margin-left:6px">
+                                ${h.kind === 'GOAL' ? esc(gl(L, 'kindGoalBadge')) : esc(gl(L, 'kindHabitBadge'))}
+                              </span>
+                            </strong>
+                            <div class="row-wrap">
+                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="0">${esc(gl(L, 'weightNone'))}</button>
+                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="10">${esc(gl(L, 'weightLight'))}</button>
+                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="20">${esc(gl(L, 'weightMedium'))}</button>
+                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="40">${esc(gl(L, 'weightHeavy'))}</button>
+                              <input class="input tabular" type="number" min="0" max="200" style="width:76px" data-val-coins-id="${esc(h.habitId)}" value="${coinsVal}" />
+                              <button class="btn btn-safe" data-action="val-confirm" data-id="${esc(h.habitId)}">${esc(gl(L, 'valuationConfirmBtn'))}</button>
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>
+            `;
+          })()
+        }
+        ${
           state.children.length > 0
             ? `<div class="row" style="flex-wrap:wrap">
                  <select id="habit-child-select" class="select" style="max-width:160px">
@@ -938,7 +979,12 @@ export function mountParentApp(root: HTMLElement): void {
                      (h) => `
                        <div class="routine-card">
                          <div class="row">
-                           <strong>${esc(h.icon)} ${esc(h.title)}</strong>
+                           <strong>
+                             ${esc(h.icon)} ${esc(h.title)}
+                             <span class="status-pill pill-neutral" style="margin-left:6px">
+                               ${h.kind === 'GOAL' ? esc(gl(L, 'kindGoalBadge')) : esc(gl(L, 'kindHabitBadge'))}
+                             </span>
+                           </strong>
                            <div class="row-wrap">
                              <span class="status-pill pill-pending tabular">🔥 ${h.streakDays}d</span>
                              <button class="btn btn-danger" data-action="delete-habit" data-id="${esc(h.habitId)}">${esc(gl(L, 'deleteRoutineBtn'))}</button>
@@ -1156,6 +1202,23 @@ export function mountParentApp(root: HTMLElement): void {
                     (d) => `<span class="chip">${esc(d)} <button class="chip-remove" data-action="remove-block" data-domain="${esc(d)}" aria-label="Remove ${esc(d)}">×</button></span>`,
                   )
                   .join('')}
+              </div>
+            </section>
+
+            <section class="card" aria-label="${esc(gl(L, 'blockedPagePreviewTitle'))}">
+              <h3 class="card-title">${icons.shield(18)} ${esc(gl(L, 'blockedPagePreviewTitle'))}</h3>
+              <div style="background:#141413;color:#FAFAF9;border-radius:16px;padding:28px 24px;text-align:center;border:1px solid #343430;display:flex;flex-direction:column;align-items:center;gap:12px">
+                <div style="width:52px;height:52px;border-radius:14px;background:#20201E;border:2px solid #EAB308;display:grid;place-items:center;color:#EAB308">
+                  ${icons.shield(28)}
+                </div>
+                <div style="font-size:18px;font-weight:700">${esc(gl(L, 'blockedPageHeading'))}</div>
+                <span style="padding:5px 14px;border-radius:999px;border:1px solid #EAB308;color:#FACC15;font-size:12px;font-weight:700">
+                  ${esc(pol.blockedDomains[0] ?? 'tiktok.com')}
+                </span>
+                <p style="margin:0;max-width:420px;font-size:13px;color:#A8A8A2">${esc(gl(L, 'blockedPageBody'))}</p>
+                <span style="margin-top:4px;padding:8px 18px;border-radius:10px;background:#EAB308;color:#141413;font-size:13px;font-weight:700">
+                  ${esc(gl(L, 'blockedPageBackBtn'))}
+                </span>
               </div>
             </section>
           `
@@ -2004,6 +2067,12 @@ export function mountParentApp(root: HTMLElement): void {
       if (editingDraft) editingDraft = { ...editingDraft, minCoins: Math.max(0, Number(edMinCoins.value) || 0) };
     });
 
+    root.querySelectorAll<HTMLInputElement>('[data-val-coins-id]').forEach((input) => {
+      input.addEventListener('input', () => {
+        draftValuationCoins.set(input.dataset.valCoinsId ?? '', Math.max(0, Number(input.value) || 0));
+      });
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
@@ -2436,6 +2505,34 @@ export function mountParentApp(root: HTMLElement): void {
               showToast(res.error ?? 'ERROR');
             }
           })();
+        } else if (action === 'val-preset') {
+          const id = btn.dataset.id ?? '';
+          const coins = Math.max(0, Number(btn.dataset.coins) || 0);
+          draftValuationCoins.set(id, coins);
+          render();
+        } else if (action === 'val-confirm') {
+          const id = btn.dataset.id ?? '';
+          const coins = draftValuationCoins.get(id) ?? 0;
+          const weightTier =
+            coins <= 0 ? 'NONE' : coins <= 10 ? 'LIGHT' : coins <= 20 ? 'MEDIUM' : 'HEAVY';
+          const trackingOnly = coins <= 0;
+          state = {
+            ...state,
+            habits: (state.habits ?? []).map((h) =>
+              h.habitId === id
+                ? {
+                    ...h,
+                    rewardCoins: coins,
+                    weightTier,
+                    valuationStatus: trackingOnly ? 'TRACKING_ONLY' : 'VALUED_WITH_COINS',
+                  }
+                : h,
+            ),
+          };
+          showToast('Valuation saved');
+          if (api.getToken()) {
+            void api.valuateHabit(id, { rewardCoins: coins, trackingOnly, weightTier });
+          }
         } else if (action === 'delete-habit') {
           const id = btn.dataset.id ?? '';
           state = { ...state, habits: (state.habits ?? []).filter((h) => h.habitId !== id) };

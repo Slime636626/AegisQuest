@@ -8,10 +8,16 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import app.aegisquest.dpc.data.AegisLocalStore
 import app.aegisquest.dpc.domain.RoutineEvaluator
+import app.aegisquest.dpc.guard.LiveScreenTimeMeter
+import app.aegisquest.dpc.guard.LockOverlayActivity
+import app.aegisquest.dpc.guard.ScreenTimeMeterEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -175,6 +181,10 @@ class AegisQuestVpnService : VpnService() {
                             val queriedDomain = DnsSniPacketInspector.parseDnsQueryDomain(buffer, ihl + 8, length - (ihl + 8))
                             if (!queriedDomain.isNullOrBlank()) {
                                 lastBlockedDomainFlow.value = queriedDomain
+                                // Launch branded WEB_BLOCKED overlay if actively browsing (skipping DoH noise)
+                                if (result.matchedService != "doh") {
+                                    maybeLaunchWebBlockedOverlay(queriedDomain, result.matchedService)
+                                }
                             }
                             val nxdomain = DnsSniPacketInspector.buildDnsNxdomainResponse(buffer, length)
                             if (nxdomain != null) {
@@ -264,6 +274,33 @@ class AegisQuestVpnService : VpnService() {
         }
     }
 
+    private fun maybeLaunchWebBlockedOverlay(domain: String, matchedService: String?) {
+        val fgPkg = LiveScreenTimeMeter.currentForegroundPackageFlow.value
+        if (fgPkg.isEmpty() || !ScreenTimeMeterEngine.isBrowserPackage(fgPkg)) return
+        val now = SystemClock.elapsedRealtime()
+        val last = lastOverlayByDomain[domain] ?: 0L
+        if (now - last < 3_500L) return
+        lastOverlayByDomain[domain] = now
+
+        val intent = Intent(this, LockOverlayActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+            )
+            putExtra(LockOverlayActivity.EXTRA_CATEGORY, "WEB_BLOCKED")
+            putExtra(LockOverlayActivity.EXTRA_TARGET_DOMAIN, domain)
+            putExtra(LockOverlayActivity.EXTRA_MATCHED_SERVICE, matchedService.orEmpty())
+            putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, fgPkg)
+            putExtra(LockOverlayActivity.EXTRA_REASON, "Táto stránka je chránená rodičom.")
+        }
+        Handler(Looper.getMainLooper()).post {
+            runCatching { startActivity(intent) }
+                .onFailure { Log.w(TAG, "Failed to launch WEB_BLOCKED overlay", it) }
+        }
+    }
+
     private fun stopVpn() {
         running.set(false)
         isVpnActive.set(false)
@@ -307,6 +344,7 @@ class AegisQuestVpnService : VpnService() {
         val vpnActiveFlow = MutableStateFlow(false)
         val blockedCountFlow = MutableStateFlow(0L)
         val lastBlockedDomainFlow = MutableStateFlow<String?>(null)
+        private val lastOverlayByDomain = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
         @Volatile
         var currentPolicy: DomainFilterPolicy = DomainFilterPolicy(

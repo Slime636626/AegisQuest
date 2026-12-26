@@ -132,7 +132,27 @@ public enum CreatedByRole
 }
 
 /// <summary>
-/// A cosmetic item purchasable with earned coins (never real money).
+/// Tracking mode for a habit (simple check, counter, or timer minutes).
+/// </summary>
+public enum HabitTrackingMode
+{
+    SimpleCheck,
+    Counter,
+    TimerMinutes
+}
+
+/// <summary>
+/// Parent valuation status for child-proposed habits and goals.
+/// </summary>
+public enum ValuationStatus
+{
+    PendingParentValuation,
+    ValuedWithCoins,
+    TrackingOnly
+}
+
+/// <summary>
+/// A cosmetic item purchasable with earned coins (never real money), with optional RPG perks.
 /// </summary>
 public sealed record CosmeticItem(
     string Id,
@@ -141,7 +161,10 @@ public sealed record CosmeticItem(
     string NameEn,
     int CostCoins,
     string Icon,
-    string ColorHex);
+    string ColorHex,
+    string PerkLabelSk = "",
+    int CoinBonusPct = 0,
+    int XpBonusPct = 0);
 
 /// <summary>
 /// Equipped cosmetics and ownership list for a child's hero avatar.
@@ -183,6 +206,24 @@ public sealed partial class HabitGoal : ObservableObject
     public partial HabitKind Kind { get; set; } = HabitKind.Habit;
 
     [ObservableProperty]
+    public partial HabitTrackingMode TrackingMode { get; set; } = HabitTrackingMode.SimpleCheck;
+
+    [ObservableProperty]
+    public partial ValuationStatus ValuationStatus { get; set; } = ValuationStatus.ValuedWithCoins;
+
+    [ObservableProperty]
+    public partial int TargetCount { get; set; } = 1;
+
+    [ObservableProperty]
+    public partial int ProgressToday { get; set; }
+
+    [ObservableProperty]
+    public partial string UnitLabel { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string DeadlineIso { get; set; } = string.Empty;
+
+    [ObservableProperty]
     public partial int TargetPerWeek { get; set; } = 5;
 
     public List<string> CompletedDates { get; set; } = [];
@@ -204,7 +245,13 @@ public sealed partial class HabitGoal : ObservableObject
 
     public bool IsFromParent => CreatedBy == CreatedByRole.Parent;
     public bool CanChildDelete => CreatedBy == CreatedByRole.Child;
-    public string BadgeText => IsFromParent ? "Od rodiča" : "Môj návyk";
+    public bool IsPendingValuation => ValuationStatus == ValuationStatus.PendingParentValuation;
+    public string KindLabelSk => Kind == HabitKind.Goal ? "Cieľ" : "Návyk";
+    public string BadgeText => IsPendingValuation
+        ? "Čaká na ohodnotenie rodiča"
+        : (ValuationStatus == ValuationStatus.TrackingOnly
+            ? $"{KindLabelSk} · Len sledovanie"
+            : (IsFromParent ? $"{KindLabelSk} · Od rodiča" : $"{KindLabelSk} · Môj"));
 }
 
 /// <summary>
@@ -253,6 +300,22 @@ public sealed partial class ChildProfile : ObservableObject
     [ObservableProperty]
     public partial int RemainingMinutesToday { get; set; } = 90;
 
+    /// <summary>Exact elapsed seconds used today in Child Mode.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RemainingClockDisplay))]
+    public partial int UsedSecondsToday { get; set; }
+
+    /// <summary>Formatted live remaining countdown (<c>XXm YYs</c>).</summary>
+    public string RemainingClockDisplay
+    {
+        get
+        {
+            var limitSeconds = Math.Max(0, DailyLimitMinutes * 60);
+            var remaining = Math.Max(0, limitSeconds - UsedSecondsToday);
+            return $"{remaining / 60}m {remaining % 60:00}s";
+        }
+    }
+
     /// <summary>Current RPG level earned by completing quests.</summary>
     [ObservableProperty]
     public partial int Level { get; set; } = 1;
@@ -264,6 +327,10 @@ public sealed partial class ChildProfile : ObservableObject
     /// <summary>Current spendable coins for the reward shop.</summary>
     [ObservableProperty]
     public partial int Coins { get; set; }
+
+    /// <summary>Hero energy spent on interactive mini-games (default 2, max 10).</summary>
+    [ObservableProperty]
+    public partial int HeroEnergy { get; set; } = 2;
 
     /// <summary>Current daily streak in days.</summary>
     [ObservableProperty]

@@ -97,8 +97,10 @@ import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.RemainingTimeTier
 import app.aegisquest.dpc.domain.RewardItem
 import app.aegisquest.dpc.domain.Routine
+import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.domain.WebFilterPolicy
 import app.aegisquest.dpc.domain.computeRemainingTimeTier
+import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.ui.components.rememberDecodedBitmap
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
@@ -170,6 +172,7 @@ fun ParentDashboardScreen(
     onCreateReward: (title: String, costCoins: Int, bonusMinutes: Int) -> Unit,
     onSendParentMessage: (childId: String, text: String) -> Unit = { _, _ -> },
     onCreateParentHabit: (childId: String, title: String, note: String, kind: HabitKind, rewardXp: Int, rewardCoins: Int) -> Unit = { _, _, _, _, _, _ -> },
+    onValuateHabit: (habitId: String, rewardCoins: Int, trackingOnly: Boolean) -> Unit = { _, _, _ -> },
     onDeleteParentHabit: (habitId: String) -> Unit = {},
     onUpdatePin: (newPin: String) -> Unit,
     onSwitchToChildMode: () -> Unit,
@@ -191,17 +194,19 @@ fun ParentDashboardScreen(
 
     val selectedChild = state.selectedChild
     val pendingQuests = state.quests.filter { it.status == QuestStatus.PENDING_APPROVAL }
+    val pendingValuations = state.habits.filter { it.valuationStatus == ValuationStatus.PENDING_PARENT_VALUATION }
+    val totalPending = pendingQuests.size + pendingValuations.size
 
     Scaffold(
         containerColor = NordicCarbon,
         bottomBar = {
             NavigationBar(containerColor = NordicSurface) {
-                ParentNavItem(selectedTab == 0, "Prehľad\ndňa", Icons.Rounded.Dashboard) { selectedTab = 0 }
-                ParentNavItem(selectedTab == 1, "Limity\na Web", Icons.Rounded.Apps) { selectedTab = 1 }
-                ParentNavItem(selectedTab == 2, "Rutiny\na Miesta", Icons.Rounded.Schedule) { selectedTab = 2 }
+                ParentNavItem(selectedTab == 0, "Prehľad", Icons.Rounded.Dashboard) { selectedTab = 0 }
+                ParentNavItem(selectedTab == 1, "Limity", Icons.Rounded.Apps) { selectedTab = 1 }
+                ParentNavItem(selectedTab == 2, "Rutiny", Icons.Rounded.Schedule) { selectedTab = 2 }
                 ParentNavItem(
                     selected = selectedTab == 3,
-                    label = if (pendingQuests.isNotEmpty()) "Úlohy a\nNávyky (${pendingQuests.size})" else "Úlohy a\nNávyky",
+                    label = if (totalPending > 0) "Úlohy ($totalPending)" else "Úlohy",
                     icon = Icons.Rounded.EmojiEvents,
                 ) { selectedTab = 3 }
             }
@@ -373,7 +378,14 @@ fun ParentDashboardScreen(
                                     onAddClick = { showAddHabitDialog = true },
                                     onDelete = onDeleteParentHabit,
                                 )
-                                2 -> ApprovalsSubTab(pendingQuests, state.alerts, onApproveQuest, onRejectQuest) { zoomedPhotoUri = it }
+                                2 -> ApprovalsSubTab(
+                                    pendingQuests = pendingQuests,
+                                    pendingValuations = pendingValuations,
+                                    alerts = state.alerts,
+                                    onApprove = onApproveQuest,
+                                    onReject = onRejectQuest,
+                                    onValuateHabit = onValuateHabit,
+                                ) { zoomedPhotoUri = it }
                                 3 -> RewardsListSubTab(state.rewards) { showAddRewardDialog = true }
                             }
                         }
@@ -562,8 +574,7 @@ private fun androidx.compose.foundation.layout.RowScope.ParentNavItem(
             Text(
                 text = label,
                 fontSize = 11.sp,
-                lineHeight = 12.sp,
-                maxLines = 2,
+                maxLines = 1,
                 textAlign = TextAlign.Center,
             )
         },
@@ -629,7 +640,12 @@ private fun ParentOverviewTab(
                 }
             }
         }
-        Text("${child.remainingMinutes} min zostáva z ${child.dailyLimitMinutes} min", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = gaugeColor)
+        Text(
+            text = "${LiveScreenTimeMeter.formatSecondsMmSs(child.remainingSeconds)} zostáva z ${child.effectiveDailyLimitMinutes} min",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = gaugeColor,
+        )
         LinearProgressIndicator(
             progress = { ratio },
             color = gaugeColor,
@@ -1095,12 +1111,43 @@ private fun RewardsListSubTab(rewards: List<RewardItem>, onAddRewardClick: () ->
 @Composable
 private fun ApprovalsSubTab(
     pendingQuests: List<QuestItem>,
+    pendingValuations: List<HabitGoal>,
     alerts: List<FamilyAlert>,
     onApprove: (String) -> Unit,
     onReject: (String) -> Unit,
+    onValuateHabit: (habitId: String, rewardCoins: Int, trackingOnly: Boolean) -> Unit,
     onPreviewPhoto: (String) -> Unit,
 ) {
-    if (pendingQuests.isEmpty()) {
+    if (pendingValuations.isNotEmpty()) {
+        Text("Návyky a ciele na ohodnotenie", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicGoldBright)
+        pendingValuations.forEach { habit ->
+            var sliderCoins by remember(habit.id) { mutableStateOf(20f) }
+            ParentCard {
+                Text("${habit.kind.labelSk}: ${habit.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "Bez mincí (0)", 10 to "Ľahký (10)", 20 to "Stredný (20)", 40 to "Ťažký (40)").forEach { (coins, label) ->
+                        FilterChip(
+                            selected = sliderCoins.toInt() == coins,
+                            onClick = { sliderCoins = coins.toFloat() },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NordicGold, selectedLabelColor = NordicCarbon),
+                        )
+                    }
+                }
+                Slider(value = sliderCoins, onValueChange = { sliderCoins = it }, valueRange = 0f..100f)
+                Button(
+                    onClick = {
+                        val c = sliderCoins.toInt()
+                        onValuateHabit(habit.id, c, c == 0)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Potvrdiť ohodnotenie (${sliderCoins.toInt()} mincí)", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+
+    if (pendingQuests.isEmpty() && pendingValuations.isEmpty()) {
         ParentCard {
             Text("Žiadne úlohy nečakajú na schválenie.", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
         }

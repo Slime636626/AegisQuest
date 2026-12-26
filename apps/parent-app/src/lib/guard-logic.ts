@@ -329,12 +329,27 @@ export interface InstalledAppInfo {
   lastDetectedAt?: string;
 }
 
+export type HabitTrackingMode = 'SIMPLE_CHECK' | 'COUNTER' | 'TIMER_MINUTES';
+export type ValuationStatus =
+  | 'PENDING_PARENT_VALUATION'
+  | 'VALUED_WITH_COINS'
+  | 'TRACKING_ONLY'
+  | 'REJECTED';
+export type HabitWeightTier = 'NONE' | 'LIGHT' | 'MEDIUM' | 'HEAVY';
+
+export interface GoalMilestone {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface HabitGoalItem {
   habitId: string;
   childId: string;
   title: string;
   icon: string;
   kind: 'HABIT' | 'GOAL';
+  trackingMode?: HabitTrackingMode;
   targetPerWeek: number;
   completedDates: string[];
   streakDays: number;
@@ -342,6 +357,9 @@ export interface HabitGoalItem {
   parentNote?: string;
   rewardXp: number;
   rewardCoins: number;
+  valuationStatus?: ValuationStatus;
+  weightTier?: HabitWeightTier;
+  milestones?: GoalMilestone[];
   active: boolean;
 }
 

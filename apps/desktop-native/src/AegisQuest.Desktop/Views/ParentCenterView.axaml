@@ -26,13 +26,13 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Top" Spacing="6">
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Prehľad dňa"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Prehľad"
                   Command="{Binding SelectTabCommand}" CommandParameter="TimePools" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Aplikácie a Web"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Limity"
                   Command="{Binding SelectTabCommand}" CommandParameter="AppsAndWeb" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Rutiny a Miesta"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Rutiny"
                   Command="{Binding SelectTabCommand}" CommandParameter="Routines" />
-          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Úlohy a Návyky"
+          <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Úlohy"
                   Command="{Binding SelectTabCommand}" CommandParameter="Quests" />
           <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Schválenia"
                   Command="{Binding SelectTabCommand}" CommandParameter="Approvals" />
@@ -546,12 +546,38 @@
           </Border>
         </StackPanel>
 
-        <!-- Tab 5: Approvals -->
+        <!-- Tab 5: Schválenia -->
         <StackPanel Spacing="16" IsVisible="{Binding IsApprovalsTab}">
-          <TextBlock Text="Schvaľovanie" FontSize="24" FontWeight="Bold" />
+          <TextBlock Text="Schválenia" FontSize="24" FontWeight="Bold" />
           <Border Classes="card" IsVisible="{Binding HasNoPendingApprovals}">
             <TextBlock Text="Momentálne nič nečaká na schválenie." Foreground="{StaticResource AqInkMutedBrush}" />
           </Border>
+          <ItemsControl ItemsSource="{Binding PendingValuationHabits}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:HabitGoal">
+                <Border Classes="card" Margin="0,0,0,10" BorderBrush="{StaticResource AqGoldBrush}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="Bold" />
+                    <TextBlock Text="{Binding BadgeText}" FontSize="12" Foreground="{StaticResource AqGoldBrightBrush}" />
+                    <WrapPanel Orientation="Horizontal">
+                      <Button Classes="secondary" Margin="0,0,8,6" Content="Bez mincí (0)"
+                              Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ValuateHabit0Command}"
+                              CommandParameter="{Binding .}" />
+                      <Button Classes="secondary" Margin="0,0,8,6" Content="Ľahký (10)"
+                              Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ValuateHabit10Command}"
+                              CommandParameter="{Binding .}" />
+                      <Button Classes="secondary" Margin="0,0,8,6" Content="Stredný (20)"
+                              Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ValuateHabit20Command}"
+                              CommandParameter="{Binding .}" />
+                      <Button Classes="gold" Margin="0,0,8,6" Content="Ťažký (40)"
+                              Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ValuateHabit40Command}"
+                              CommandParameter="{Binding .}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <ItemsControl ItemsSource="{Binding PendingQuests}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="models:QuestItem">

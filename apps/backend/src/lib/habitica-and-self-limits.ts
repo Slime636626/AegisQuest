@@ -9,6 +9,9 @@ export interface CosmeticItem {
   costCoins: number;
   iconKey: string;
   colorHex: string;
+  perkLabelSk: string;
+  coinBonusPct: number;
+  xpBonusPct: number;
 }
 
 export interface HeroAvatarConfig {
@@ -22,24 +25,24 @@ export interface HeroAvatarConfig {
 
 export const COSMETIC_CATALOG: CosmeticItem[] = [
   // Free starters
-  { id: 'outfit_explorer', slot: 'OUTFIT', nameSk: 'Plášť bádateľa', nameEn: 'Explorer Cloak', costCoins: 0, iconKey: 'cloak', colorHex: '#2563EB' },
-  { id: 'pet_fox', slot: 'PET', nameSk: 'Líška', nameEn: 'Fox Cub', costCoins: 0, iconKey: 'fox', colorHex: '#F97316' },
+  { id: 'outfit_explorer', slot: 'OUTFIT', nameSk: 'Plášť bádateľa', nameEn: 'Explorer Cloak', costCoins: 0, iconKey: 'cloak', colorHex: '#2563EB', perkLabelSk: '+5% XP', coinBonusPct: 0, xpBonusPct: 5 },
+  { id: 'pet_fox', slot: 'PET', nameSk: 'Líška', nameEn: 'Fox Cub', costCoins: 0, iconKey: 'fox', colorHex: '#F97316', perkLabelSk: '+5% mince', coinBonusPct: 5, xpBonusPct: 0 },
   // Hats
-  { id: 'hat_crown', slot: 'HAT', nameSk: 'Zlatá koruna', nameEn: 'Golden Crown', costCoins: 120, iconKey: 'crown', colorHex: '#EAB308' },
-  { id: 'hat_wizard', slot: 'HAT', nameSk: 'Čarodejnícky klobúk', nameEn: 'Wizard Hat', costCoins: 90, iconKey: 'wizard_hat', colorHex: '#7C3AED' },
-  { id: 'hat_knight', slot: 'HAT', nameSk: 'Rytierska prilba', nameEn: 'Knight Helm', costCoins: 100, iconKey: 'helm', colorHex: '#94A3B8' },
-  { id: 'hat_headphones', slot: 'HAT', nameSk: 'Slúchadlá PRO', nameEn: 'Pro Headphones', costCoins: 75, iconKey: 'headphones', colorHex: '#0EA5E9' },
+  { id: 'hat_crown', slot: 'HAT', nameSk: 'Zlatá koruna', nameEn: 'Golden Crown', costCoins: 120, iconKey: 'crown', colorHex: '#EAB308', perkLabelSk: '+15% mince', coinBonusPct: 15, xpBonusPct: 0 },
+  { id: 'hat_wizard', slot: 'HAT', nameSk: 'Čarodejnícky klobúk', nameEn: 'Wizard Hat', costCoins: 90, iconKey: 'wizard_hat', colorHex: '#7C3AED', perkLabelSk: '+15% XP', coinBonusPct: 0, xpBonusPct: 15 },
+  { id: 'hat_knight', slot: 'HAT', nameSk: 'Rytierska prilba', nameEn: 'Knight Helm', costCoins: 100, iconKey: 'helm', colorHex: '#94A3B8', perkLabelSk: '+10% XP, +5% mince', coinBonusPct: 5, xpBonusPct: 10 },
+  { id: 'hat_headphones', slot: 'HAT', nameSk: 'Slúchadlá PRO', nameEn: 'Pro Headphones', costCoins: 75, iconKey: 'headphones', colorHex: '#0EA5E9', perkLabelSk: '+10% XP', coinBonusPct: 0, xpBonusPct: 10 },
   // Outfits
-  { id: 'outfit_royal', slot: 'OUTFIT', nameSk: 'Kráľovské brnenie', nameEn: 'Royal Armor', costCoins: 150, iconKey: 'armor', colorHex: '#F59E0B' },
-  { id: 'outfit_star', slot: 'OUTFIT', nameSk: 'Hviezdny skafander', nameEn: 'Star Suit', costCoins: 140, iconKey: 'suit', colorHex: '#6366F1' },
+  { id: 'outfit_royal', slot: 'OUTFIT', nameSk: 'Kráľovské brnenie', nameEn: 'Royal Armor', costCoins: 150, iconKey: 'armor', colorHex: '#F59E0B', perkLabelSk: '+15% mince, +10% XP', coinBonusPct: 15, xpBonusPct: 10 },
+  { id: 'outfit_star', slot: 'OUTFIT', nameSk: 'Hviezdny skafander', nameEn: 'Star Suit', costCoins: 140, iconKey: 'suit', colorHex: '#6366F1', perkLabelSk: '+20% XP', coinBonusPct: 0, xpBonusPct: 20 },
   // Pets
-  { id: 'pet_dragon', slot: 'PET', nameSk: 'Ohnivý dráčik', nameEn: 'Baby Dragon', costCoins: 180, iconKey: 'dragon', colorHex: '#EF4444' },
-  { id: 'pet_owl', slot: 'PET', nameSk: 'Múdra sova', nameEn: 'Wise Owl', costCoins: 110, iconKey: 'owl', colorHex: '#A16207' },
-  { id: 'pet_robopup', slot: 'PET', nameSk: 'Robo-psík', nameEn: 'Robo-Pup', costCoins: 130, iconKey: 'robot_dog', colorHex: '#14B8A6' },
-  { id: 'pet_kitten', slot: 'PET', nameSk: 'Hviezdne mačiatko', nameEn: 'Star Kitten', costCoins: 95, iconKey: 'kitten', colorHex: '#EC4899' },
+  { id: 'pet_dragon', slot: 'PET', nameSk: 'Ohnivý dráčik', nameEn: 'Baby Dragon', costCoins: 180, iconKey: 'dragon', colorHex: '#EF4444', perkLabelSk: '+20% mince, +10% XP', coinBonusPct: 20, xpBonusPct: 10 },
+  { id: 'pet_owl', slot: 'PET', nameSk: 'Múdra sova', nameEn: 'Wise Owl', costCoins: 110, iconKey: 'owl', colorHex: '#A16207', perkLabelSk: '+15% XP', coinBonusPct: 0, xpBonusPct: 15 },
+  { id: 'pet_robopup', slot: 'PET', nameSk: 'Robo-psík', nameEn: 'Robo-Pup', costCoins: 130, iconKey: 'robot_dog', colorHex: '#14B8A6', perkLabelSk: '+10% mince, +10% XP', coinBonusPct: 10, xpBonusPct: 10 },
+  { id: 'pet_kitten', slot: 'PET', nameSk: 'Hviezdne mačiatko', nameEn: 'Star Kitten', costCoins: 95, iconKey: 'kitten', colorHex: '#EC4899', perkLabelSk: '+12% mince', coinBonusPct: 12, xpBonusPct: 0 },
   // Auras
-  { id: 'aura_gold', slot: 'AURA', nameSk: 'Zlatá aura', nameEn: 'Golden Aura', costCoins: 160, iconKey: 'aura_gold', colorHex: '#FACC15' },
-  { id: 'aura_galaxy', slot: 'AURA', nameSk: 'Galaktická aura', nameEn: 'Galaxy Aura', costCoins: 200, iconKey: 'aura_galaxy', colorHex: '#8B5CF6' },
+  { id: 'aura_gold', slot: 'AURA', nameSk: 'Zlatá aura', nameEn: 'Golden Aura', costCoins: 160, iconKey: 'aura_gold', colorHex: '#FACC15', perkLabelSk: '+20% mince', coinBonusPct: 20, xpBonusPct: 0 },
+  { id: 'aura_galaxy', slot: 'AURA', nameSk: 'Galaktická aura', nameEn: 'Galaxy Aura', costCoins: 200, iconKey: 'aura_galaxy', colorHex: '#8B5CF6', perkLabelSk: '+15% mince, +20% XP', coinBonusPct: 15, xpBonusPct: 20 },
 ];
 
 export const DEFAULT_FREE_COSMETIC_IDS = COSMETIC_CATALOG.filter((i) => i.costCoins === 0).map(
@@ -59,6 +62,36 @@ export function createDefaultHeroAvatar(): HeroAvatarConfig {
 
 export function findCosmeticItem(itemId: string): CosmeticItem | undefined {
   return COSMETIC_CATALOG.find((item) => item.id === itemId);
+}
+
+/**
+ * Computes combined RPG coin and XP multipliers from all equipped cosmetics.
+ */
+export function computeAvatarBonusMultipliers(avatar?: HeroAvatarConfig): {
+  coinMultiplier: number;
+  xpMultiplier: number;
+} {
+  if (!avatar) return { coinMultiplier: 1, xpMultiplier: 1 };
+  const equippedIds = [
+    avatar.equippedHat,
+    avatar.equippedOutfit,
+    avatar.equippedPet,
+    avatar.equippedAura,
+  ].filter((id): id is string => Boolean(id));
+
+  let coinBonusPct = 0;
+  let xpBonusPct = 0;
+  for (const id of equippedIds) {
+    const item = findCosmeticItem(id);
+    if (!item) continue;
+    coinBonusPct += item.coinBonusPct;
+    xpBonusPct += item.xpBonusPct;
+  }
+
+  return {
+    coinMultiplier: Number((1 + coinBonusPct / 100).toFixed(2)),
+    xpMultiplier: Number((1 + xpBonusPct / 100).toFixed(2)),
+  };
 }
 
 /**

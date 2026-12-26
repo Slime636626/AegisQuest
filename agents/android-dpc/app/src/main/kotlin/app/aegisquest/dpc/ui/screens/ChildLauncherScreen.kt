@@ -81,8 +81,10 @@ import app.aegisquest.dpc.domain.CosmeticCatalog
 import app.aegisquest.dpc.domain.CosmeticItem
 import app.aegisquest.dpc.domain.CosmeticSlot
 import app.aegisquest.dpc.domain.CreatedByRole
+import app.aegisquest.dpc.domain.GoalMilestone
 import app.aegisquest.dpc.domain.HabitGoal
 import app.aegisquest.dpc.domain.HabitKind
+import app.aegisquest.dpc.domain.HabitTrackingMode
 import app.aegisquest.dpc.domain.HeroAvatarConfig
 import app.aegisquest.dpc.domain.HeroClass
 import app.aegisquest.dpc.domain.ParentMessage
@@ -94,7 +96,10 @@ import app.aegisquest.dpc.domain.RewardItem
 import app.aegisquest.dpc.domain.Routine
 import app.aegisquest.dpc.domain.RoutineAction
 import app.aegisquest.dpc.domain.RoutineEvaluator
+import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.domain.computeRemainingTimeTier
+import app.aegisquest.dpc.guard.LiveScreenTimeMeter
+import app.aegisquest.dpc.ui.components.AegisMiniGameDialog
 import app.aegisquest.dpc.ui.components.HeroAvatarCard
 import app.aegisquest.dpc.ui.components.PhotoProofPicker
 import app.aegisquest.dpc.ui.theme.NordicBorder
@@ -139,6 +144,9 @@ fun ChildLauncherScreen(
     onSetSelfAppLimit: (packageName: String, capMinutes: Int?) -> Unit = { _, _ -> },
     onCreateChildHabit: (title: String, kind: HabitKind) -> Unit = { _, _ -> },
     onCheckInHabit: (habitId: String) -> Unit = {},
+    onIncrementHabitProgress: (habitId: String, delta: Int) -> Unit = { _, _ -> },
+    onToggleGoalMilestone: (habitId: String, milestoneId: String) -> Unit = { _, _ -> },
+    onMiniGameComplete: (baseXp: Int, baseCoins: Int) -> Unit = { _, _ -> },
     onDeleteHabit: (habitId: String) -> Unit = {},
     onAckMessage: (messageId: String) -> Unit = {},
     onAskParent: (message: String) -> Unit,
@@ -150,6 +158,7 @@ fun ChildLauncherScreen(
     var activeQuestForProof by remember { mutableStateOf<QuestItem?>(null) }
     var selectedAppDetail by remember { mutableStateOf<AppRule?>(null) }
     var showCreateHabit by remember { mutableStateOf(false) }
+    var showMiniGame by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
 
     val displayName = child?.name?.takeIf { it.isNotBlank() } ?: "Hrdina"
@@ -205,7 +214,27 @@ fun ChildLauncherScreen(
 
             when (selectedTab) {
                 0 -> {
-                    HeroAvatarCard(heroName = displayName, level = level, streakDays = streak, avatar = avatar)
+                    HeroAvatarCard(
+                        heroName = displayName,
+                        level = level,
+                        xp = xp,
+                        heroEnergy = child?.heroEnergy ?: 2,
+                        streakDays = streak,
+                        avatar = avatar,
+                    )
+
+                    // Aegis Aréna Mini-Game Button + Daily Challenge Banner
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { showMiniGame = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = NordicPurple, contentColor = NordicCarbon),
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) { Text("Aegis Aréna (${child?.heroEnergy ?: 2})", fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = { selectedTab = 2; questsSegment = 0 },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) { Text("Denná výzva", color = NordicGold, fontWeight = FontWeight.SemiBold) }
+                    }
 
                     // Warm Parent-to-Child Message Banner
                     unreadMessages.firstOrNull()?.let { msg ->
@@ -251,7 +280,12 @@ fun ChildLauncherScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Text("Tvoj čas dnes", style = MaterialTheme.typography.labelMedium, color = NordicMuted)
-                                Text(formatMinutesFriendly(remaining), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = heroColor)
+                                Text(
+                                    text = LiveScreenTimeMeter.formatSecondsMmSs(child?.remainingSeconds ?: 0L),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = heroColor,
+                                )
                             }
                             if (webSafetyActive) {
                                 StatusPill("Bezpečný web", NordicSuccess)
@@ -299,6 +333,8 @@ fun ChildLauncherScreen(
                             habits = habits,
                             onAddClick = { showCreateHabit = true },
                             onCheckIn = onCheckInHabit,
+                            onIncrementProgress = onIncrementHabitProgress,
+                            onToggleMilestone = onToggleGoalMilestone,
                             onDelete = onDeleteHabit,
                         )
                     } else {
@@ -362,6 +398,15 @@ fun ChildLauncherScreen(
                 onClose = { selectedAppDetail = null },
             )
         }
+    }
+
+    if (showMiniGame) {
+        AegisMiniGameDialog(
+            heroEnergy = child?.heroEnergy ?: 2,
+            playsToday = child?.miniGamePlaysToday ?: 0,
+            onDismiss = { showMiniGame = false },
+            onGameComplete = onMiniGameComplete,
+        )
     }
 
     if (showCreateHabit) {
@@ -619,6 +664,8 @@ private fun ChildHabitsTab(
     habits: List<HabitGoal>,
     onAddClick: () -> Unit,
     onCheckIn: (String) -> Unit,
+    onIncrementProgress: (String, Int) -> Unit,
+    onToggleMilestone: (String, String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     val today = RoutineEvaluator.todayIsoDate()
@@ -646,16 +693,22 @@ private fun ChildHabitsTab(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(habit.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                            StatusPill(habit.kind.labelSk, if (habit.kind == HabitKind.GOAL) NordicPurple else NordicGold)
                             if (habit.createdBy == CreatedByRole.PARENT) {
-                                StatusPill("Od rodiča", NordicPurple)
+                                StatusPill("Od rodiča", NordicSuccess)
                             }
+                        }
+                        if (habit.valuationStatus == ValuationStatus.PENDING_PARENT_VALUATION) {
+                            Text("Čaká na ohodnotenie rodiča", style = MaterialTheme.typography.labelSmall, color = NordicOrange)
+                        } else if (habit.valuationStatus == ValuationStatus.TRACKING_ONLY) {
+                            Text("Len sledovanie", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
                         }
                         if (!habit.parentNote.isNullOrBlank()) {
                             Text(habit.parentNote, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Whatshot, contentDescription = null, tint = NordicOrange, modifier = Modifier.size(14.dp))
-                            Text("${habit.streakDays} dní · +${habit.rewardXp} XP · +${habit.rewardCoins} mincí", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+                            Text("${habit.streakDays} dní · +${habit.rewardXp} XP · +${habit.effectiveRewardCoins} mincí", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                         }
                     }
                     if (habit.createdBy == CreatedByRole.CHILD) {
@@ -664,7 +717,42 @@ private fun ChildHabitsTab(
                         }
                     }
                 }
-                // 7-day progress dots
+
+                // Deep tracking for COUNTER / TIMER_MINUTES
+                if (habit.trackingMode == HabitTrackingMode.COUNTER || habit.trackingMode == HabitTrackingMode.TIMER_MINUTES) {
+                    val target = habit.targetCount.coerceAtLeast(1)
+                    val ratio = (habit.progressToday.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+                    val unit = habit.unitLabel.ifBlank { if (habit.trackingMode == HabitTrackingMode.TIMER_MINUTES) "min" else "×" }
+                    val step = if (habit.trackingMode == HabitTrackingMode.TIMER_MINUTES) 5 else 1
+                    LinearProgressIndicator(progress = { ratio }, color = NordicGold, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${habit.progressToday} / $target $unit", style = MaterialTheme.typography.labelMedium, color = NordicCream)
+                        OutlinedButton(onClick = { onIncrementProgress(habit.id, step) }) {
+                            Text("+$step $unit", color = NordicGold, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Goal milestones checklist
+                if (habit.milestones.isNotEmpty()) {
+                    habit.milestones.forEach { ms ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (ms.done) NordicSuccess.copy(alpha = 0.14f) else NordicSurfaceElevated)
+                                .clickable { onToggleMilestone(habit.id, ms.id) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(ms.title, style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                            if (ms.done) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = NordicSuccess, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                // 7-day progress dots + 1-tap check-in
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf("P", "U", "S", "Š", "P", "S", "N").forEachIndexed { idx, letter ->
                         val filled = idx < (habit.completedDates.size.coerceAtMost(7))
@@ -680,9 +768,7 @@ private fun ChildHabitsTab(
                         onClick = { onCheckIn(habit.id) },
                         enabled = !doneToday,
                         colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
-                    ) {
-                        Text(if (doneToday) "Splnené" else "Hotovo!", fontWeight = FontWeight.Bold)
-                    }
+                    ) { Text(if (doneToday) "Splnené" else "Hotovo!", fontWeight = FontWeight.Bold) }
                 }
             }
         }

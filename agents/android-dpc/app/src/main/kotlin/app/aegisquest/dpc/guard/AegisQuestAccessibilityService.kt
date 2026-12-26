@@ -26,15 +26,68 @@ class AegisQuestAccessibilityService : AccessibilityService() {
 
     private var lastTriggerKey: String = ""
     private var lastTriggerAtMs: Long = 0L
+    private val meterHandler = Handler(Looper.getMainLooper())
+    private val meterTickRunnable = object : Runnable {
+        override fun run() {
+            if (!isServiceConnected.get()) return
+            runCatching {
+                val bypassActive = SystemClock.elapsedRealtime() < parentBypassUntilMs.get()
+                LiveScreenTimeMeter.setParentBypassActive(bypassActive)
+                LiveScreenTimeMeter.tick(applicationContext, deltaSeconds = 1L)
+
+                val state = AegisLocalStore(applicationContext).loadFamilyState()
+                val child = state.selectedChild
+                val liveDailySec = LiveScreenTimeMeter.dailyUsedSecondsFlow.value
+                val liveAppSec = LiveScreenTimeMeter.appUsedSecondsFlow.value
+
+                val dailyExhausted = child != null && liveDailySec >= child.effectiveDailyLimitMinutes * 60L
+                val usedMinMap = HashMap(currentPolicy.perAppUsedMinutes)
+                liveAppSec.forEach { (pkg, sec) -> usedMinMap[pkg] = (sec / 60L).toInt() }
+                currentPolicy = currentPolicy.copy(
+                    poolExhausted = dailyExhausted,
+                    perAppUsedMinutes = usedMinMap,
+                )
+
+                val fg = LiveScreenTimeMeter.currentForegroundPackageFlow.value
+                if (!bypassActive && fg.isNotEmpty() && fg != packageName) {
+                    val fgCap = currentPolicy.perAppLimitsMinutes[fg]
+                    val fgUsedSec = liveAppSec[fg] ?: 0L
+                    if (dailyExhausted && fg !in SettingsAndAppGuardEvaluator.SETTINGS_PACKAGES &&
+                        fg !in ScreenTimeMeterEngine.DEFAULT_EXEMPT_FOR_APP_TIMER
+                    ) {
+                        if (!shouldDebounce("DAILY_LIMIT:$fg")) {
+                            enforceBlock(
+                                category = "DAILY_LIMIT_REACHED",
+                                reason = "Dnešný čas vypršal.",
+                                targetPackage = fg,
+                            )
+                        }
+                    } else if (fgCap != null && fgCap > 0 && fgUsedSec >= fgCap * 60L) {
+                        if (!shouldDebounce("APP_CAP:$fg")) {
+                            enforceBlock(
+                                category = "APP_BLOCKED",
+                                reason = "Denný limit pre aplikáciu vypršal.",
+                                targetPackage = fg,
+                            )
+                        }
+                    }
+                }
+            }
+            meterHandler.postDelayed(this, 1_000L)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         isServiceConnected.set(true)
         runCatching {
+            LiveScreenTimeMeter.ensureLoaded(applicationContext)
             val state = AegisLocalStore(applicationContext).loadFamilyState()
             syncPolicyFromFamilyState(applicationContext, state)
         }
-        Log.i(TAG, "AegisQuestAccessibilityService connected (STANDARD_GUARD active)")
+        meterHandler.removeCallbacks(meterTickRunnable)
+        meterHandler.postDelayed(meterTickRunnable, 1_000L)
+        Log.i(TAG, "AegisQuestAccessibilityService connected (STANDARD_GUARD + live 1s meter active)")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -47,7 +100,14 @@ class AegisQuestAccessibilityService : AccessibilityService() {
         }
 
         val pkg = event.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || pkg == packageName) return
+        if (pkg.isEmpty()) return
+
+        // Always update foreground tracker on window state changes (including self & launchers so leaving stops counting)
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            LiveScreenTimeMeter.onForegroundPackageChanged(pkg)
+        }
+
+        if (pkg == packageName) return
 
         val cls = event.className?.toString().orEmpty()
         refreshPerAppUsageIfDue(applicationContext)
@@ -94,6 +154,7 @@ class AegisQuestAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         isServiceConnected.set(false)
+        meterHandler.removeCallbacks(meterTickRunnable)
         super.onDestroy()
     }
 

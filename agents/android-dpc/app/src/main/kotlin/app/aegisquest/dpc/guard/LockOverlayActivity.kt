@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,35 +38,47 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.aegisquest.dpc.MainActivity
+import app.aegisquest.dpc.data.AegisLocalStore
+import app.aegisquest.dpc.domain.AlertSeverity
+import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
+import app.aegisquest.dpc.ui.components.AegisBrandCrest
 import app.aegisquest.dpc.ui.theme.AegisQuestTheme
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
 import app.aegisquest.dpc.ui.theme.NordicCream
 import app.aegisquest.dpc.ui.theme.NordicDanger
 import app.aegisquest.dpc.ui.theme.NordicGold
+import app.aegisquest.dpc.ui.theme.NordicGoldBright
 import app.aegisquest.dpc.ui.theme.NordicMuted
 import app.aegisquest.dpc.ui.theme.NordicSuccess
 import app.aegisquest.dpc.ui.theme.NordicSurface
+import java.util.UUID
 
 /**
- * Fullscreen Nordic Carbon & Gold lock overlay displayed when AegisQuest Guard
- * intercepts a blocked app, expired pool, or Settings tamper attempt.
+ * Branded Nordic Carbon & Gold lock screen for:
+ * - `WEB_BLOCKED` (with `AegisBrandCrest`, domain badge, friendly Slovak copy, Ask Parent alert)
+ * - `APP_BLOCKED`
+ * - `DAILY_LIMIT_REACHED` ("Dnešný čas vypršal")
+ * - Anti-tamper guard events
  */
 class LockOverlayActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "TAMPER_BLOCKED"
-        val reason = intent.getStringExtra(EXTRA_REASON) ?: "This screen is protected by AegisQuest Guard."
+        val reason = intent.getStringExtra(EXTRA_REASON) ?: "Táto obrazovka je chránená."
         val targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE).orEmpty()
+        val targetDomain = intent.getStringExtra(EXTRA_TARGET_DOMAIN).orEmpty()
+        val matchedService = intent.getStringExtra(EXTRA_MATCHED_SERVICE).orEmpty()
 
         val leaseStore = MonotonicLeaseStore(
             clock = AndroidSystemClockSource(),
             persistence = SharedPrefsLedgerPersistence(this),
         )
+        val localStore = AegisLocalStore(this)
         val deviceId = leaseStore.currentState().deviceId.ifBlank { "unregistered" }
         val prefs = getSharedPreferences(PREFS_GUARD, Context.MODE_PRIVATE)
         val configuredPin = prefs.getString(KEY_PARENT_PIN, DEFAULT_PARENT_PIN) ?: DEFAULT_PARENT_PIN
@@ -81,12 +94,11 @@ class LockOverlayActivity : ComponentActivity() {
                     category = category,
                     reason = reason,
                     targetPackage = targetPackage,
+                    targetDomain = targetDomain,
+                    matchedService = matchedService,
                     deviceId = deviceId,
                     pinInput = pinInput,
-                    onPinChange = {
-                        pinInput = it
-                        errorMessage = null
-                    },
+                    onPinChange = { pinInput = it; errorMessage = null },
                     errorMessage = errorMessage,
                     askParentSent = askParentSent,
                     breakGlassNonce = breakGlassNonce,
@@ -106,12 +118,21 @@ class LockOverlayActivity : ComponentActivity() {
                         finish()
                     },
                     onAskParent = {
-                        leaseStore.recordTamperEvent("ASK_PARENT_REQUEST:$category:$targetPackage")
+                        val subject = targetDomain.ifBlank { targetPackage.ifBlank { category } }
+                        leaseStore.recordTamperEvent("ASK_PARENT_REQUEST:$category:$subject")
+                        // Persist real FamilyAlert so parent sees the request inside Prehľad / Úlohy
+                        val current = localStore.loadFamilyState()
+                        val alert = FamilyAlert(
+                            id = UUID.randomUUID().toString(),
+                            title = if (category == "WEB_BLOCKED") "Žiadosť o povolenie stránky" else "Žiadosť dieťaťa",
+                            message = if (category == "WEB_BLOCKED") "Dieťa žiada povoliť stránku: $subject" else "Dieťa žiada prístup: $subject",
+                            timestampMs = System.currentTimeMillis(),
+                            severity = AlertSeverity.INFO,
+                        )
+                        localStore.saveFamilyState(current.copy(alerts = listOf(alert) + current.alerts))
                         askParentSent = true
                     },
-                    onGenerateBreakGlass = {
-                        breakGlassNonce = leaseStore.issueBreakGlassNonce()
-                    },
+                    onGenerateBreakGlass = { breakGlassNonce = leaseStore.issueBreakGlassNonce() },
                 )
             }
         }
@@ -121,6 +142,8 @@ class LockOverlayActivity : ComponentActivity() {
         const val EXTRA_CATEGORY = "extra_category"
         const val EXTRA_REASON = "extra_reason"
         const val EXTRA_TARGET_PACKAGE = "extra_target_package"
+        const val EXTRA_TARGET_DOMAIN = "extra_target_domain"
+        const val EXTRA_MATCHED_SERVICE = "extra_matched_service"
         const val PREFS_GUARD = "aegisquest_guard_prefs"
         const val KEY_PARENT_PIN = "parent_pin"
         const val DEFAULT_PARENT_PIN = "2580"
@@ -132,6 +155,8 @@ private fun LockOverlayScreen(
     category: String,
     reason: String,
     targetPackage: String,
+    targetDomain: String,
+    matchedService: String,
     deviceId: String,
     pinInput: String,
     onPinChange: (String) -> Unit,
@@ -143,95 +168,97 @@ private fun LockOverlayScreen(
     onAskParent: () -> Unit,
     onGenerateBreakGlass: () -> Unit,
 ) {
+    val isWebBlocked = category == "WEB_BLOCKED"
     val isAppBlocked = category == "APP_BLOCKED"
-    var showParentSection by remember { mutableStateOf(!isAppBlocked) }
+    val isDailyLimit = category == "DAILY_LIMIT_REACHED"
+    val isFriendly = isWebBlocked || isAppBlocked || isDailyLimit
+    var showParentSection by remember { mutableStateOf(!isFriendly) }
 
-    val displayTitle = if (isAppBlocked) "Aplikácia je zamknutá" else "AEGISQUEST SHIELD"
-    val displayReason = if (isAppBlocked) {
-        "Rodič nastavil limit pre túto aplikáciu. Splň úlohu a získaj čas navyše alebo požiadaj rodiča."
-    } else {
-        reason
+    val displayTitle = when {
+        isWebBlocked -> "Táto stránka je zamknutá"
+        isDailyLimit -> "Dnešný čas vypršal"
+        isAppBlocked -> "Aplikácia je zamknutá"
+        else -> "AEGISQUEST"
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = NordicCarbon,
-    ) {
+    val displayReason = when {
+        isWebBlocked -> "Rodič nastavil ochranu internetu, takže túto stránku teraz nemožno otvoriť."
+        isDailyLimit -> "Na dnes si už minul svoj čas. Splň úlohu pre bonus alebo sa opýtaj rodiča."
+        isAppBlocked -> "Rodič nastavil limit pre túto aplikáciu. Splň úlohu alebo požiadaj rodiča."
+        else -> reason
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = NordicCarbon) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NordicSurface, RoundedCornerShape(16.dp))
-                    .border(1.dp, NordicGold, RoundedCornerShape(16.dp))
+                    .background(NordicSurface, RoundedCornerShape(24.dp))
+                    .border(1.5.dp, NordicGold, RoundedCornerShape(24.dp))
                     .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                AegisBrandCrest(size = 72.dp)
+
                 Text(
                     text = displayTitle,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = NordicGold,
+                    color = NordicGoldBright,
                     textAlign = TextAlign.Center,
                 )
-                if (!isAppBlocked) {
-                    Text(
-                        text = category,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = FontFamily.Monospace,
-                        color = NordicDanger,
-                    )
+
+                if (isWebBlocked && targetDomain.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .background(NordicCarbon, RoundedCornerShape(999.dp))
+                            .border(1.dp, NordicGold.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = targetDomain + if (matchedService.isNotBlank()) " · $matchedService" else "",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = NordicCream,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                } else if (!isFriendly) {
+                    Text(category, style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace, color = NordicDanger)
                 }
+
                 Text(
                     text = displayReason,
                     style = MaterialTheme.typography.bodyMedium,
                     color = NordicCream,
                     textAlign = TextAlign.Center,
                 )
-                if (!isAppBlocked && targetPackage.isNotBlank()) {
-                    Text(
-                        text = targetPackage,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = NordicMuted,
-                    )
-                }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
 
                 Button(
                     onClick = onBackToAegisQuest,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NordicGold,
-                        contentColor = NordicCarbon,
-                    ),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
                 ) {
                     Text("Späť do AegisQuest", fontWeight = FontWeight.Bold)
                 }
 
-                OutlinedButton(
-                    onClick = onAskParent,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                OutlinedButton(onClick = onAskParent, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     Text(
-                        text = if (askParentSent) "Žiadosť odoslaná rodičovi" else "Opýtať sa rodiča",
+                        text = if (askParentSent) "Žiadosť odoslaná rodičovi" else if (isWebBlocked) "Požiadať rodiča o povolenie" else "Opýtať sa rodiča",
                         color = if (askParentSent) NordicSuccess else NordicGold,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
 
-                if (isAppBlocked) {
+                if (isFriendly) {
                     TextButton(onClick = { showParentSection = !showParentSection }) {
-                        Text(
-                            text = if (showParentSection) "Skryť rodičovský PIN" else "Rodičovský PIN",
-                            color = NordicMuted,
-                        )
+                        Text(if (showParentSection) "Skryť rodičovský PIN" else "Rodičovský PIN", color = NordicMuted)
                     }
                 }
 
@@ -250,36 +277,28 @@ private fun LockOverlayScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (errorMessage != null) {
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NordicDanger,
-                            )
+                            Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = NordicDanger)
                         }
                         Button(
                             onClick = onUnlockWithPin,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NordicGold,
-                                contentColor = NordicCarbon,
-                            ),
+                            colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
                         ) {
                             Text("Odomknúť na 2 min", fontWeight = FontWeight.SemiBold)
                         }
-                        OutlinedButton(
-                            onClick = onGenerateBreakGlass,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Break-Glass Challenge Nonce", color = NordicCream)
-                        }
-                        if (breakGlassNonce != null) {
-                            Text(
-                                text = "$deviceId||$breakGlassNonce||UNENROLL",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = NordicGold,
-                                textAlign = TextAlign.Center,
-                            )
+                        if (!isFriendly) {
+                            OutlinedButton(onClick = onGenerateBreakGlass, modifier = Modifier.fillMaxWidth()) {
+                                Text("Break-Glass Challenge Nonce", color = NordicCream)
+                            }
+                            if (breakGlassNonce != null) {
+                                Text(
+                                    text = "$deviceId||$breakGlassNonce||UNENROLL",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = NordicGold,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }

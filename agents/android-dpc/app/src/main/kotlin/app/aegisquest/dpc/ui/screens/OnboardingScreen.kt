@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.aegisquest.dpc.ui.components.AegisBrandCrest
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
 import app.aegisquest.dpc.ui.theme.NordicCream
@@ -135,21 +136,7 @@ fun OnboardingScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .background(NordicGold.copy(alpha = 0.14f))
-                                .border(2.dp, NordicGold, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = "AegisQuest",
-                                tint = NordicGoldBright,
-                                modifier = Modifier.size(38.dp),
-                            )
-                        }
+                        AegisBrandCrest(size = 80.dp)
                         Text(
                             text = "AegisQuest",
                             style = MaterialTheme.typography.headlineLarge,

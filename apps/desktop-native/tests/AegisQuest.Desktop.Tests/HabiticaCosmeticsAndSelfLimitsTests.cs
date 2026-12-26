@@ -64,7 +64,7 @@ public sealed class HabiticaCosmeticsAndSelfLimitsTests
         vm.CheckInHabitCommand.Execute(habit); // duplicate same day ignored
 
         Assert.Equal(1, habit.StreakDays);
-        Assert.Equal(20, vm.ActiveChild!.Xp);
+        Assert.Equal(21, vm.ActiveChild!.Xp); // 20 base XP * 1.05 (+5% Explorer Cape starter perk)
         Assert.Equal(10, vm.ActiveChild.Coins);
     }
 

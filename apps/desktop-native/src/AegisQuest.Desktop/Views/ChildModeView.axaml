@@ -88,8 +88,15 @@
               <TextBlock Text="{Binding HeroMoodCaption}"
                          FontSize="16" FontWeight="Bold"
                          Foreground="{StaticResource AqInkBrush}" />
-              <TextBlock Text="{Binding HeroAuraIcon}" FontSize="14"
-                         Foreground="{StaticResource AqGoldBrightBrush}" />
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding HeroAuraIcon}" FontSize="14"
+                           Foreground="{StaticResource AqGoldBrightBrush}" />
+                <TextBlock Text="{Binding HeroEnergyDisplay}" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{StaticResource AqOrangeBrush}" />
+              </StackPanel>
+              <Button Classes="gold" HorizontalAlignment="Left" Margin="0,4,0,0"
+                      Content="{Binding PlayMiniGameButtonText}"
+                      Command="{Binding PlayMiniGameCommand}" />
             </StackPanel>
             <Border Grid.Column="2" Background="{StaticResource AqElevatedBrush}"
                     CornerRadius="14" Padding="12,8" VerticalAlignment="Center">

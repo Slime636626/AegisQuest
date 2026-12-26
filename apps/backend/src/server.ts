@@ -26,13 +26,17 @@ import {
   type CategoryLimitRecord,
   type DeviceRecord,
   type EnrollTokenRecord,
+  type GoalMilestone,
   type HabitGoalRecord,
+  type HabitTrackingMode,
+  type HabitWeightTier,
   type InstalledAppRecord,
   type ParentMessageRecord,
   type RoutineAction,
   type RoutineCondition,
   type RoutineRecord,
   type TimePoolRecord,
+  type ValuationStatus,
   type WebFilterPolicyRecord,
 } from './db/store.js';
 import {
@@ -48,6 +52,7 @@ import {
   type HolidayFetchResult,
 } from './lib/holiday-calendar.js';
 import {
+  computeAvatarBonusMultipliers,
   COSMETIC_CATALOG,
   createDefaultHeroAvatar,
   findCosmeticItem,
@@ -1769,6 +1774,33 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       }
       const kind = body.kind === 'GOAL' ? 'GOAL' : 'HABIT';
       const createdBy = principal.role === 'PARENT' ? 'PARENT' : 'CHILD';
+      const rawCoins = Math.max(0, Math.round(Number(body.rewardCoins ?? (createdBy === 'PARENT' ? 10 : 0)) || 0));
+      const rewardCoins = createdBy === 'CHILD' ? 0 : rawCoins;
+      const valuationStatus: ValuationStatus =
+        createdBy === 'CHILD'
+          ? 'PENDING_PARENT_VALUATION'
+          : rewardCoins > 0
+            ? 'VALUED_WITH_COINS'
+            : 'TRACKING_ONLY';
+      const trackingModeRaw = String(body.trackingMode ?? 'SIMPLE_CHECK').toUpperCase();
+      const trackingMode: HabitTrackingMode =
+        trackingModeRaw === 'COUNTER' || trackingModeRaw === 'TIMER_MINUTES'
+          ? trackingModeRaw
+          : 'SIMPLE_CHECK';
+      const milestones: GoalMilestone[] | undefined = Array.isArray(body.milestones)
+        ? body.milestones
+            .map((m, idx) => {
+              const rec = asRecord(m);
+              const mt = String(rec.title ?? '').trim();
+              if (!mt) return null;
+              return {
+                id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `m-${idx + 1}`,
+                title: mt,
+                done: Boolean(rec.done),
+              };
+            })
+            .filter((x): x is GoalMilestone => x !== null)
+        : undefined;
       const habit: HabitGoalRecord = {
         habitId: crypto.randomUUID(),
         familyId: principal.familyId,
@@ -1785,7 +1817,45 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
             ? body.parentNote.trim()
             : undefined,
         rewardXp: Math.max(0, Math.round(Number(body.rewardXp ?? 15) || 15)),
-        rewardCoins: Math.max(0, Math.round(Number(body.rewardCoins ?? 10) || 10)),
+        rewardCoins,
+        trackingMode,
+        targetCount:
+          typeof body.targetCount === 'number' && Number.isFinite(body.targetCount) && body.targetCount > 0
+            ? Math.round(body.targetCount)
+            : undefined,
+        progressToday: 0,
+        unitLabel:
+          typeof body.unitLabel === 'string' && body.unitLabel.trim()
+            ? body.unitLabel.trim()
+            : undefined,
+        scheduleDays: Array.isArray(body.scheduleDays)
+          ? body.scheduleDays.map((d) => Number(d)).filter((d) => d >= 1 && d <= 7)
+          : undefined,
+        milestones,
+        currentValue:
+          typeof body.currentValue === 'number' && Number.isFinite(body.currentValue)
+            ? body.currentValue
+            : undefined,
+        targetValue:
+          typeof body.targetValue === 'number' && Number.isFinite(body.targetValue)
+            ? body.targetValue
+            : undefined,
+        deadlineIso:
+          typeof body.deadlineIso === 'string' && body.deadlineIso.trim()
+            ? body.deadlineIso.trim()
+            : undefined,
+        valuationStatus,
+        weightTier: (['NONE', 'LIGHT', 'MEDIUM', 'HEAVY'].includes(String(body.weightTier ?? '').toUpperCase())
+          ? String(body.weightTier).toUpperCase()
+          : createdBy === 'CHILD'
+            ? 'NONE'
+            : rewardCoins >= 40
+              ? 'HEAVY'
+              : rewardCoins >= 20
+                ? 'MEDIUM'
+                : rewardCoins > 0
+                  ? 'LIGHT'
+                  : 'NONE') as HabitWeightTier,
         active: true,
         createdAt: new Date().toISOString(),
       };
@@ -1793,6 +1863,197 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       persist();
       await broadcast(principal.familyId, { type: 'HABIT_CREATED', habit });
       return { statusCode: 201, headers: cors, body: { ok: true, habit } };
+    }
+
+    // Habits / Goals: parent valuation (assign coins / tracking-only / weight tier)
+    const habitValuateParams = matchPath('/api/habits/:habitId/valuate', pathname);
+    if (method === 'POST' && habitValuateParams) {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const habit = store.habits.get(habitValuateParams.habitId);
+      if (!habit || habit.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'HABIT_NOT_FOUND' } };
+      }
+      const trackingOnly = body.trackingOnly === true;
+      const requestedCoins = Math.max(0, Math.round(Number(body.rewardCoins ?? 0) || 0));
+      const finalCoins = trackingOnly ? 0 : requestedCoins;
+      habit.rewardCoins = finalCoins;
+      habit.valuationStatus =
+        trackingOnly || finalCoins === 0 ? 'TRACKING_ONLY' : 'VALUED_WITH_COINS';
+      const tierRaw = String(body.weightTier ?? '').toUpperCase();
+      if (['NONE', 'LIGHT', 'MEDIUM', 'HEAVY'].includes(tierRaw)) {
+        habit.weightTier = tierRaw as HabitWeightTier;
+      } else {
+        habit.weightTier =
+          finalCoins >= 40 ? 'HEAVY' : finalCoins >= 20 ? 'MEDIUM' : finalCoins > 0 ? 'LIGHT' : 'NONE';
+      }
+      if (typeof body.parentNote === 'string') {
+        habit.parentNote = body.parentNote.trim();
+      }
+      persist();
+      await broadcast(principal.familyId, { type: 'HABIT_VALUATED', habit });
+      return { statusCode: 200, headers: cors, body: { ok: true, habit } };
+    }
+
+    // Habits / Goals: deep progress tracking (delta / milestoneId / currentValue)
+    const habitProgressParams = matchPath('/api/habits/:habitId/progress', pathname);
+    if (method === 'POST' && habitProgressParams) {
+      const habit = store.habits.get(habitProgressParams.habitId);
+      if (!habit || habit.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'HABIT_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== habit.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const dateStr =
+        typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date.trim())
+          ? body.date.trim()
+          : new Date().toISOString().slice(0, 10);
+
+      if (typeof body.delta === 'number' && Number.isFinite(body.delta)) {
+        habit.progressToday = Math.max(0, (habit.progressToday ?? 0) + Math.round(body.delta));
+      }
+      if (typeof body.milestoneId === 'string' && Array.isArray(habit.milestones)) {
+        const ms = habit.milestones.find((m) => m.id === body.milestoneId);
+        if (ms) ms.done = !ms.done;
+      }
+      if (typeof body.currentValue === 'number' && Number.isFinite(body.currentValue)) {
+        habit.currentValue = body.currentValue;
+      }
+
+      const counterMet =
+        typeof habit.targetCount === 'number' &&
+        habit.targetCount > 0 &&
+        (habit.progressToday ?? 0) >= habit.targetCount;
+      const milestonesMet =
+        Array.isArray(habit.milestones) &&
+        habit.milestones.length > 0 &&
+        habit.milestones.every((m) => m.done);
+      const valueMet =
+        typeof habit.targetValue === 'number' &&
+        habit.targetValue > 0 &&
+        (habit.currentValue ?? 0) >= habit.targetValue;
+      const targetMet = counterMet || milestonesMet || valueMet;
+
+      const child = store.children.get(habit.childId);
+      let completedNow = false;
+      let leveledUp = false;
+      let coinsAwarded = 0;
+      let xpAwarded = 0;
+
+      if (targetMet && !habit.completedDates.includes(dateStr)) {
+        completedNow = true;
+        habit.completedDates.push(dateStr);
+        habit.streakDays += 1;
+        if (child) {
+          const mult = computeAvatarBonusMultipliers(child.avatar);
+          const baseCoins =
+            habit.valuationStatus === 'PENDING_PARENT_VALUATION' ||
+            habit.valuationStatus === 'TRACKING_ONLY' ||
+            habit.valuationStatus === 'REJECTED'
+              ? 0
+              : habit.rewardCoins;
+          coinsAwarded = Math.round(baseCoins * mult.coinMultiplier);
+          xpAwarded = Math.round(habit.rewardXp * mult.xpMultiplier);
+          const res = applyQuestReward(child, {
+            xpDelta: xpAwarded,
+            coinsDelta: coinsAwarded,
+            completedAtIso: `${dateStr}T12:00:00Z`,
+          });
+          child.xp = res.profile.xp;
+          child.level = res.profile.level;
+          child.coins = res.profile.coins;
+          child.streakDays = res.profile.streakDays;
+          child.lastQuestDate = res.profile.lastQuestDate;
+          child.badges = res.profile.badges;
+          child.heroEnergy = Math.min(10, (child.heroEnergy ?? 2) + 1);
+          leveledUp = res.leveledUp;
+        }
+      }
+
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'HABIT_PROGRESS_UPDATED',
+        habitId: habit.habitId,
+        completedNow,
+        progressToday: habit.progressToday ?? 0,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, targetMet, completedNow, coinsAwarded, xpAwarded, habit, child, leveledUp },
+      };
+    }
+
+    // Mini-game completion (consumes 1 heroEnergy, max 5 plays/day, RPG cosmetic bonus multipliers)
+    const miniGameParams = matchPath('/api/children/:childId/minigame/complete', pathname);
+    if (method === 'POST' && miniGameParams) {
+      const child = store.children.get(miniGameParams.childId);
+      if (!child || child.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'CHILD_NOT_FOUND' } };
+      }
+      if (principal.role === 'CHILD' && principal.childId !== child.childId) {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const gameMode = String(body.gameMode ?? 'QUIZ').toUpperCase();
+      if (gameMode !== 'QUIZ' && gameMode !== 'STAR_CATCH') {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_GAME_MODE' } };
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const playsToday = child.lastMiniGameDate === today ? (child.miniGamePlaysToday ?? 0) : 0;
+      if (playsToday >= 5) {
+        return { statusCode: 400, headers: cors, body: { error: 'DAILY_MINIGAME_CAP_REACHED' } };
+      }
+      const currentEnergy = child.heroEnergy ?? 2;
+      if (currentEnergy < 1) {
+        return { statusCode: 400, headers: cors, body: { error: 'INSUFFICIENT_ENERGY', heroEnergy: currentEnergy } };
+      }
+      const score = Math.max(0, Math.min(100, Math.round(Number(body.score ?? 0) || 0)));
+      const baseXp = gameMode === 'QUIZ' ? 10 + Math.round(score * 0.3) : 8 + Math.round(score * 0.25);
+      const baseCoins = gameMode === 'QUIZ' ? 5 + Math.round(score * 0.15) : 4 + Math.round(score * 0.12);
+      const mult = computeAvatarBonusMultipliers(child.avatar);
+      const xpAwarded = Math.round(baseXp * mult.xpMultiplier);
+      const coinsAwarded = Math.round(baseCoins * mult.coinMultiplier);
+
+      child.heroEnergy = currentEnergy - 1;
+      child.lastMiniGameDate = today;
+      child.miniGamePlaysToday = playsToday + 1;
+      const res = applyQuestReward(child, {
+        xpDelta: xpAwarded,
+        coinsDelta: coinsAwarded,
+        completedAtIso: new Date().toISOString(),
+      });
+      child.xp = res.profile.xp;
+      child.level = res.profile.level;
+      child.coins = res.profile.coins;
+      child.badges = res.profile.badges;
+
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'MINIGAME_COMPLETED',
+        childId: child.childId,
+        gameMode,
+        xpAwarded,
+        coinsAwarded,
+        heroEnergy: child.heroEnergy,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          ok: true,
+          gameMode,
+          score,
+          xpAwarded,
+          coinsAwarded,
+          multipliers: mult,
+          heroEnergy: child.heroEnergy,
+          miniGamePlaysToday: child.miniGamePlaysToday,
+          leveledUp: res.leveledUp,
+          child,
+        },
+      };
     }
 
     // Habits / Goals: check-in (idempotent per YYYY-MM-DD)
@@ -1822,9 +2083,16 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       const child = store.children.get(habit.childId);
       let leveledUp = false;
       if (child) {
+        const mult = computeAvatarBonusMultipliers(child.avatar);
+        const baseCoins =
+          habit.valuationStatus === 'PENDING_PARENT_VALUATION' ||
+          habit.valuationStatus === 'TRACKING_ONLY' ||
+          habit.valuationStatus === 'REJECTED'
+            ? 0
+            : habit.rewardCoins;
         const res = applyQuestReward(child, {
-          xpDelta: habit.rewardXp,
-          coinsDelta: habit.rewardCoins,
+          xpDelta: Math.round(habit.rewardXp * mult.xpMultiplier),
+          coinsDelta: Math.round(baseCoins * mult.coinMultiplier),
           completedAtIso: `${dateStr}T12:00:00Z`,
         });
         child.xp = res.profile.xp;
@@ -1833,6 +2101,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         child.streakDays = res.profile.streakDays;
         child.lastQuestDate = res.profile.lastQuestDate;
         child.badges = res.profile.badges;
+        child.heroEnergy = Math.min(10, (child.heroEnergy ?? 2) + 1);
         leveledUp = res.leveledUp;
       }
       persist();

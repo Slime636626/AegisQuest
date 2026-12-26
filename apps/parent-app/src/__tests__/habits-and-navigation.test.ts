@@ -30,16 +30,16 @@ function mockJsonResponse(body: unknown, status = 200) {
 
 describe('Habits, Parent Messages & Descriptive Navigation', () => {
   it('uses descriptive SK/EN navigation labels and clean empty state', () => {
-    expect(gl('sk', 'navOverview')).toBe('Prehľad dňa');
-    expect(gl('en', 'navOverview')).toBe('Daily Overview');
-    expect(gl('sk', 'navAppsWeb')).toBe('Aplikácie a Web');
-    expect(gl('en', 'navAppsWeb')).toBe('Apps & Web');
-    expect(gl('sk', 'navRoutinesPlaces')).toBe('Rutiny a Miesta');
-    expect(gl('en', 'navRoutinesPlaces')).toBe('Routines & Places');
-    expect(gl('sk', 'navQuestsHabits')).toBe('Úlohy a Návyky');
-    expect(gl('en', 'navQuestsHabits')).toBe('Quests & Habits');
-    expect(gl('sk', 'navDevicesShield')).toBe('Zariadenia a Ochrana');
-    expect(gl('en', 'navDevicesShield')).toBe('Devices & Shield');
+    expect(gl('sk', 'navOverview')).toBe('Prehľad');
+    expect(gl('en', 'navOverview')).toBe('Overview');
+    expect(gl('sk', 'navAppsWeb')).toBe('Limity');
+    expect(gl('en', 'navAppsWeb')).toBe('Limits');
+    expect(gl('sk', 'navRoutinesPlaces')).toBe('Rutiny');
+    expect(gl('en', 'navRoutinesPlaces')).toBe('Routines');
+    expect(gl('sk', 'navQuestsHabits')).toBe('Úlohy');
+    expect(gl('en', 'navQuestsHabits')).toBe('Quests');
+    expect(gl('sk', 'navDevicesShield')).toBe('Zariadenia');
+    expect(gl('en', 'navDevicesShield')).toBe('Devices');
 
     const empty = createEmptyGuardState();
     expect(empty.habits).toEqual([]);

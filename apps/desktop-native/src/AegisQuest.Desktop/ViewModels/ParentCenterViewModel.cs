@@ -304,6 +304,7 @@ public sealed partial class ParentCenterViewModel(
     public ObservableCollection<RoutineRule> RoutineTemplates { get; } = [.. RoutineEvaluator.BuildTemplates()];
     public ObservableCollection<QuestItem> Quests { get; } = [];
     public ObservableCollection<HabitGoal> Habits { get; } = [];
+    public ObservableCollection<HabitGoal> PendingValuationHabits { get; } = [];
     public ObservableCollection<ParentMessage> ParentMessages { get; } = [];
     public ObservableCollection<QuestItem> PendingQuests { get; } = [];
     public ObservableCollection<RewardShopItem> Rewards { get; } = [];
@@ -317,7 +318,7 @@ public sealed partial class ParentCenterViewModel(
     public bool IsRewardShopTab => SelectedTab == ParentTab.RewardShop;
     public bool IsSettingsTab => SelectedTab == ParentTab.Settings;
 
-    public int PendingApprovalsCount => PendingQuests.Count + PendingRequests.Count(r => !r.IsResolved);
+    public int PendingApprovalsCount => PendingQuests.Count + PendingValuationHabits.Count + PendingRequests.Count(r => !r.IsResolved);
     public bool HasNoPendingApprovals => PendingApprovalsCount == 0;
     public bool HasNoRoutines => Routines.Count == 0;
 
@@ -347,6 +348,12 @@ public sealed partial class ParentCenterViewModel(
         foreach (var q in Quests.Where(q => q.Status == QuestStatus.PendingApproval))
         {
             PendingQuests.Add(q);
+        }
+
+        PendingValuationHabits.Clear();
+        foreach (var h in Habits.Where(h => h.IsPendingValuation))
+        {
+            PendingValuationHabits.Add(h);
         }
 
         OnPropertyChanged(nameof(PendingApprovalsCount));
@@ -955,7 +962,50 @@ public sealed partial class ParentCenterViewModel(
             return;
 
         Habits.Remove(habit);
+        SyncPendingQuests();
         _onStateChanged();
+    }
+
+    /// <summary>
+    /// Valuates a child-proposed habit or goal with coins (0 = tracking only).
+    /// </summary>
+    public void ValuateHabit(HabitGoal habit, int coins)
+    {
+        ArgumentNullException.ThrowIfNull(habit);
+        var clamped = Math.Clamp(coins, 0, 100);
+        habit.RewardCoins = clamped;
+        habit.ValuationStatus = clamped == 0
+            ? ValuationStatus.TrackingOnly
+            : ValuationStatus.ValuedWithCoins;
+        SyncPendingQuests();
+        StatusMessage = clamped == 0
+            ? $"„{habit.Title}“ nastavené na sledovanie bez mincí."
+            : $"„{habit.Title}“ ohodnotené na {clamped} mincí.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void ValuateHabit0(HabitGoal? habit)
+    {
+        if (habit is not null) ValuateHabit(habit, 0);
+    }
+
+    [RelayCommand]
+    private void ValuateHabit10(HabitGoal? habit)
+    {
+        if (habit is not null) ValuateHabit(habit, 10);
+    }
+
+    [RelayCommand]
+    private void ValuateHabit20(HabitGoal? habit)
+    {
+        if (habit is not null) ValuateHabit(habit, 20);
+    }
+
+    [RelayCommand]
+    private void ValuateHabit40(HabitGoal? habit)
+    {
+        if (habit is not null) ValuateHabit(habit, 40);
     }
 
     [RelayCommand]

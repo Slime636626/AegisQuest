@@ -132,8 +132,12 @@ public sealed partial class ChildModeViewModel(
             : $"Active modes: {string.Join(" · ", ActiveRoutines.Select(r => r.Name))}");
     public string CloseDetailButtonText => Language == AppLanguage.Sk ? "Zavrieť" : "Close";
     public string RemainingTimeDisplay => ActiveChild is not null
-        ? $"{ActiveChild.RemainingMinutesToday} min"
-        : "0 min";
+        ? ActiveChild.RemainingClockDisplay
+        : "0m 00s";
+    public string HeroEnergyDisplay => ActiveChild is not null
+        ? (Language == AppLanguage.Sk ? $"Energia: {ActiveChild.HeroEnergy}" : $"Energy: {ActiveChild.HeroEnergy}")
+        : (Language == AppLanguage.Sk ? "Energia: 0" : "Energy: 0");
+    public string PlayMiniGameButtonText => Language == AppLanguage.Sk ? "Blesková výzva (1 energia)" : "Flash challenge (1 energy)";
     public string LevelDisplay => ActiveChild is not null
         ? (Language == AppLanguage.Sk ? $"Úroveň {ActiveChild.Level}" : $"Level {ActiveChild.Level}")
         : (Language == AppLanguage.Sk ? "Úroveň 1" : "Level 1");
@@ -183,6 +187,7 @@ public sealed partial class ChildModeViewModel(
     {
         OnPropertyChanged(nameof(GreetingTitle));
         OnPropertyChanged(nameof(RemainingTimeDisplay));
+        OnPropertyChanged(nameof(HeroEnergyDisplay));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(XpDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
@@ -209,6 +214,7 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(SelectedAppRoutinesText));
         OnPropertyChanged(nameof(GreetingTitle));
         OnPropertyChanged(nameof(RemainingTimeDisplay));
+        OnPropertyChanged(nameof(HeroEnergyDisplay));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(XpDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
@@ -242,6 +248,8 @@ public sealed partial class ChildModeViewModel(
         ParentMessageHeading,
         AckMessageButtonText,
         MyOwnLimitLabel,
+        HeroEnergyDisplay,
+        PlayMiniGameButtonText,
         RemainingTimeDisplay,
         LevelDisplay,
         XpDisplay,
@@ -376,14 +384,49 @@ public sealed partial class ChildModeViewModel(
             Title = NewHabitTitle.Trim(),
             Icon = "⭐",
             Kind = HabitKind.Habit,
+            TrackingMode = HabitTrackingMode.SimpleCheck,
+            ValuationStatus = ValuationStatus.PendingParentValuation,
             CreatedBy = CreatedByRole.Child,
             RewardXp = 20,
-            RewardCoins = 10
+            RewardCoins = 0
         });
 
         NewHabitTitle = string.Empty;
         IsFeedbackError = false;
-        FeedbackMessage = Language == AppLanguage.Sk ? "Nový návyk pridaný!" : "New habit added!";
+        FeedbackMessage = Language == AppLanguage.Sk
+            ? "Nový návyk pridaný! Čaká na ohodnotenie rodiča."
+            : "New habit added! Waiting for parent review.";
+        RefreshDerivedState();
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void PlayMiniGame()
+    {
+        if (ActiveChild is null)
+            return;
+
+        if (ActiveChild.HeroEnergy < 1)
+        {
+            IsFeedbackError = true;
+            FeedbackMessage = Language == AppLanguage.Sk
+                ? "Potrebuješ aspoň 1 energiu. Splň návyk alebo úlohu!"
+                : "You need at least 1 energy. Finish a habit or quest!";
+            return;
+        }
+
+        ActiveChild.HeroEnergy--;
+        var (coinMult, xpMult) = CosmeticCatalog.ComputeBonusMultipliers(ActiveChild.Avatar);
+        var earnedCoins = (int)Math.Round(12 * coinMult);
+        var earnedXp = (int)Math.Round(25 * xpMult);
+        ActiveChild.Coins += earnedCoins;
+        ActiveChild.Xp += earnedXp;
+        ActiveChild.Level = Math.Max(1, 1 + (ActiveChild.Xp / 100));
+
+        IsFeedbackError = false;
+        FeedbackMessage = Language == AppLanguage.Sk
+            ? $"Blesková výzva splnená! +{earnedXp} XP a +{earnedCoins} mincí!"
+            : $"Quick challenge complete! +{earnedXp} XP and +{earnedCoins} coins!";
         RefreshDerivedState();
         _onStateChanged();
     }
@@ -404,14 +447,25 @@ public sealed partial class ChildModeViewModel(
 
         habit.CompletedDates.Add(today);
         habit.StreakDays++;
-        ActiveChild.Xp += habit.RewardXp;
-        ActiveChild.Coins += habit.RewardCoins;
+        var (coinMult, xpMult) = CosmeticCatalog.ComputeBonusMultipliers(ActiveChild.Avatar);
+        var coinsToAward = habit.ValuationStatus == ValuationStatus.ValuedWithCoins
+            ? (int)Math.Round(habit.RewardCoins * coinMult)
+            : 0;
+        var xpToAward = (int)Math.Round(habit.RewardXp * xpMult);
+
+        ActiveChild.Xp += xpToAward;
+        ActiveChild.Coins += coinsToAward;
+        ActiveChild.HeroEnergy = Math.Min(10, ActiveChild.HeroEnergy + 1);
         ActiveChild.Level = Math.Max(1, 1 + (ActiveChild.Xp / 100));
 
         IsFeedbackError = false;
-        FeedbackMessage = Language == AppLanguage.Sk
-            ? $"Paráda! +{habit.RewardXp} XP a +{habit.RewardCoins} mincí!"
-            : $"Awesome! +{habit.RewardXp} XP and +{habit.RewardCoins} coins!";
+        FeedbackMessage = coinsToAward > 0
+            ? (Language == AppLanguage.Sk
+                ? $"Paráda! +{xpToAward} XP, +{coinsToAward} mincí a +1 energia!"
+                : $"Awesome! +{xpToAward} XP, +{coinsToAward} coins and +1 energy!")
+            : (Language == AppLanguage.Sk
+                ? $"Paráda! +{xpToAward} XP a +1 energia!"
+                : $"Awesome! +{xpToAward} XP and +1 energy!");
         RefreshDerivedState();
         _onStateChanged();
     }
