@@ -20,9 +20,11 @@ import { loadFirebaseRuntimeConfig } from './adapters/firebase/index.js';
 import {
   AegisStore,
   LocalFileStore,
+  type AppLimitRuleRecord,
   type BrowserMode,
   type DeviceRecord,
   type EnrollTokenRecord,
+  type InstalledAppRecord,
   type TimePoolRecord,
 } from './db/store.js';
 import type { BindingMode } from './db/schema.js';
@@ -49,6 +51,9 @@ export interface BuildServerOptions {
   rateLimitMax?: number;
   rateLimitWindowMs?: number;
   corsOrigins?: string[];
+  verifyGoogleIdToken?: (
+    idToken: string,
+  ) => Promise<{ email: string; emailVerified?: boolean; name?: string } | null>;
 }
 
 export interface InjectRequest {
@@ -146,6 +151,112 @@ function buildCorsHeaders(origin?: string, allowedOrigins?: string[]): Record<st
   };
 }
 
+function normalizeInstalledApps(rawApps: unknown, nowIso: string): InstalledAppRecord[] {
+  if (!Array.isArray(rawApps)) return [];
+  const byPkg = new Map<string, InstalledAppRecord>();
+  for (const raw of rawApps) {
+    const rec = asRecord(raw);
+    const packageName = String(rec.packageName ?? '').trim();
+    if (!packageName) continue;
+    const label = String(rec.label ?? packageName).trim() || packageName;
+    const category = String(rec.category ?? 'Aplikácia').trim() || 'Aplikácia';
+    const isSystemApp = typeof rec.isSystemApp === 'boolean' ? rec.isSystemApp : false;
+    const usedRaw = Number(rec.usedMinutesToday ?? 0);
+    const usedMinutesToday = Number.isFinite(usedRaw) ? Math.max(0, Math.round(usedRaw)) : 0;
+    const lastDetectedAt =
+      typeof rec.lastDetectedAt === 'string' && rec.lastDetectedAt.trim()
+        ? rec.lastDetectedAt.trim()
+        : nowIso;
+    byPkg.set(packageName, {
+      packageName,
+      label,
+      category,
+      isSystemApp,
+      usedMinutesToday,
+      lastDetectedAt,
+    });
+  }
+  return [...byPkg.values()];
+}
+
+function normalizeAppLimit(raw: unknown, nowIso: string): AppLimitRuleRecord | null {
+  const rec = asRecord(raw);
+  const packageName = String(rec.packageName ?? '').trim();
+  if (!packageName) return null;
+  const label = String(rec.label ?? packageName).trim() || packageName;
+  const category =
+    typeof rec.category === 'string' && rec.category.trim() ? rec.category.trim() : undefined;
+  const blocked = Boolean(rec.blocked);
+  const limitRaw = Number(rec.dailyLimitMinutes ?? (blocked ? 0 : 60));
+  const dailyLimitMinutes = Number.isFinite(limitRaw) ? Math.max(0, Math.round(limitRaw)) : 60;
+  return {
+    packageName,
+    label,
+    category,
+    blocked,
+    dailyLimitMinutes,
+    updatedAt: nowIso,
+  };
+}
+
+function computeBlockedPackages(appLimits: AppLimitRuleRecord[]): string[] {
+  return appLimits
+    .filter((rule) => rule.blocked === true || rule.dailyLimitMinutes <= 0)
+    .map((rule) => rule.packageName);
+}
+
+async function defaultVerifyGoogleIdToken(
+  idToken: string,
+): Promise<{ email: string; emailVerified?: boolean; name?: string } | null> {
+  const apiKey = (process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim();
+  if (apiKey) {
+    try {
+      const res = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        },
+      );
+      if (!res.ok) return null;
+      const data = asRecord(await res.json());
+      const users = Array.isArray(data.users) ? data.users : [];
+      const first = asRecord(users[0]);
+      const email = String(first.email ?? '').trim().toLowerCase();
+      if (!email) return null;
+      return {
+        email,
+        emailVerified: Boolean(first.emailVerified),
+        name: typeof first.displayName === 'string' ? first.displayName : undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    >;
+    const email = String(payload.email ?? '').trim().toLowerCase();
+    const emailVerified = payload.email_verified === true;
+    const exp = typeof payload.exp === 'number' ? payload.exp : undefined;
+    if (!email || !email.includes('@') || !emailVerified) return null;
+    if (exp !== undefined && exp < Math.floor(Date.now() / 1000)) return null;
+    return {
+      email,
+      emailVerified,
+      name: typeof payload.name === 'string' ? payload.name : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function remainingMinutesForPool(pool: TimePoolRecord, now: Date = new Date()): number {
   const day = now.getDay();
   const isWeekend = day === 0 || day === 6;
@@ -211,6 +322,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
     const family = store.families.get(device.familyId);
     if (!family) return null;
     const rules = store.getOrCreateFamilyRules(device.familyId);
+    const appLimits = rules.appLimits ?? [];
+    const blockedPackages = computeBlockedPackages(appLimits);
     const timePools = store.listTimePoolsForChild(device.familyId, device.childId);
     const sharedPool = timePools.find((p) => p.category === 'SHARED');
     const remainingSharedMinutes = sharedPool ? remainingMinutesForPool(sharedPool) : 120;
@@ -229,6 +342,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         allowlist: rules.allowlist,
         allowedApps: rules.allowedApps,
         lockedApps: rules.lockedApps,
+        appLimits,
+        blockedPackages,
       },
       remainingSharedMinutes,
       locked: remainingSharedMinutes <= 0,
@@ -425,6 +540,69 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           userId: user.userId,
           familyId: family.familyId,
           signingPublicKeyPem: family.signingPublicKeyPem,
+        },
+      };
+    }
+
+    // Auth: Google Sign-In
+    if (method === 'POST' && pathname === '/api/auth/google') {
+      const idToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+      if (!idToken) {
+        return { statusCode: 400, headers: cors, body: { error: 'INVALID_GOOGLE_TOKEN' } };
+      }
+      const verifier = opts.verifyGoogleIdToken ?? defaultVerifyGoogleIdToken;
+      const verified = await verifier(idToken);
+      if (!verified || !verified.email) {
+        return { statusCode: 401, headers: cors, body: { error: 'INVALID_GOOGLE_TOKEN' } };
+      }
+      const email = verified.email.trim().toLowerCase();
+      let user = store.findUserByEmail(email);
+      let isNewUser = false;
+
+      if (!user) {
+        isNewUser = true;
+        const requestedFamilyName =
+          typeof body.familyName === 'string' ? body.familyName.trim() : '';
+        const displayName =
+          (typeof body.displayName === 'string' ? body.displayName.trim() : '') ||
+          verified.name?.trim() ||
+          email.split('@')[0];
+        const familyName = requestedFamilyName || `Rodina ${displayName}`;
+        const family = store.createFamily(familyName);
+        store.getOrCreateFamilyRules(family.familyId);
+        const randomPassword = crypto.randomBytes(24).toString('base64url');
+        const passwordHash = localAuth.hashPassword
+          ? await localAuth.hashPassword(randomPassword)
+          : randomPassword;
+        user = store.createUser({
+          familyId: family.familyId,
+          email,
+          passwordHash,
+          role: 'PARENT',
+        });
+        if (pgStore) await pgStore.upsertFamily(family);
+        persist();
+      }
+
+      const family = store.families.get(user.familyId);
+      const token = await issueTokenFor({
+        userId: user.userId,
+        familyId: user.familyId,
+        role: 'PARENT',
+        email: user.email,
+      });
+
+      return {
+        statusCode: isNewUser ? 201 : 200,
+        headers: cors,
+        body: {
+          token,
+          userId: user.userId,
+          familyId: user.familyId,
+          role: 'PARENT',
+          email: user.email,
+          signingPublicKeyPem: family?.signingPublicKeyPem,
+          isNewUser,
         },
       };
     }
@@ -934,6 +1112,103 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         timePools,
       });
       return { statusCode: 200, headers: cors, body: { rules, timePools } };
+    }
+
+    // Per-app rules (single upsert OR bulk replace/merge)
+    if (method === 'POST' && pathname === '/api/rules/apps') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      const nowIso = new Date().toISOString();
+
+      if (Array.isArray(body.appLimits)) {
+        const merged = new Map<string, AppLimitRuleRecord>(
+          rules.appLimits.map((r) => [r.packageName, r]),
+        );
+        const replace = body.replace === true;
+        if (replace) merged.clear();
+        for (const item of body.appLimits) {
+          const normalized = normalizeAppLimit(item, nowIso);
+          if (normalized) merged.set(normalized.packageName, normalized);
+        }
+        rules.appLimits = [...merged.values()];
+      } else {
+        const single = normalizeAppLimit(body, nowIso);
+        if (!single) {
+          return { statusCode: 400, headers: cors, body: { error: 'INVALID_APP_RULE' } };
+        }
+        const idx = rules.appLimits.findIndex((r) => r.packageName === single.packageName);
+        if (idx >= 0) rules.appLimits[idx] = single;
+        else rules.appLimits.push(single);
+      }
+
+      // Sync lockedApps & allowedApps labels cleanly
+      const lockedLabels = new Set(
+        rules.appLimits
+          .filter((r) => r.blocked || r.dailyLimitMinutes <= 0)
+          .map((r) => r.label),
+      );
+      const allowedLabels = new Set(
+        rules.appLimits
+          .filter((r) => !r.blocked && r.dailyLimitMinutes > 0)
+          .map((r) => r.label),
+      );
+      rules.lockedApps = [...lockedLabels];
+      rules.allowedApps = [...allowedLabels];
+      rules.updatedAt = nowIso;
+
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'APP_RULES_UPDATED',
+        appLimits: rules.appLimits,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, appLimits: rules.appLimits, rules },
+      };
+    }
+
+    // Installed apps inventory: upload
+    const installedAppsParams = matchPath('/api/devices/:id/installed-apps', pathname);
+    if (method === 'POST' && installedAppsParams) {
+      const device = store.devices.get(installedAppsParams.id);
+      if (!device || device.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'DEVICE_NOT_FOUND' } };
+      }
+      const nowIso = new Date().toISOString();
+      const installedApps = normalizeInstalledApps(body.apps, nowIso);
+      device.installedApps = installedApps;
+      persist();
+      await broadcast(principal.familyId, {
+        type: 'INSTALLED_APPS_UPDATED',
+        deviceId: device.deviceId,
+        count: installedApps.length,
+      });
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { ok: true, deviceId: device.deviceId, installedApps },
+      };
+    }
+
+    // Installed apps inventory: read
+    if (method === 'GET' && installedAppsParams) {
+      const device = store.devices.get(installedAppsParams.id);
+      if (!device || device.familyId !== principal.familyId) {
+        return { statusCode: 404, headers: cors, body: { error: 'DEVICE_NOT_FOUND' } };
+      }
+      const rules = store.getOrCreateFamilyRules(principal.familyId);
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: {
+          deviceId: device.deviceId,
+          installedApps: device.installedApps ?? [],
+          appLimits: rules.appLimits ?? [],
+        },
+      };
     }
 
     // Co-parent invite/creation
@@ -1667,6 +1942,16 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           if (pgStore) await pgStore.insertLocationPing(ping);
           await broadcast(device.familyId, { type: 'LOCATION_PING', ping });
         }
+      }
+
+      // Optional installed apps inventory snapshot
+      if (Array.isArray(body.installedApps)) {
+        device.installedApps = normalizeInstalledApps(body.installedApps, nowIso);
+        await broadcast(device.familyId, {
+          type: 'INSTALLED_APPS_UPDATED',
+          deviceId: device.deviceId,
+          count: device.installedApps.length,
+        });
       }
 
       device.lastSyncAt = nowIso;

@@ -87,6 +87,24 @@ export interface GeofenceZone {
   activeChildren: string[];
 }
 
+export interface InstalledAppInfo {
+  packageName: string;
+  label: string;
+  category: string;
+  isSystemApp?: boolean;
+  usedMinutesToday?: number;
+  lastDetectedAt?: string;
+}
+
+export interface AppLimitRule {
+  packageName: string;
+  label: string;
+  category?: string;
+  blocked: boolean;
+  dailyLimitMinutes: number;
+  updatedAt?: string;
+}
+
 export interface GuardState {
   locale: Locale;
   activeTab: 'overview' | 'inbox' | 'rules' | 'location' | 'devices';
@@ -95,6 +113,8 @@ export interface GuardState {
   askRequests: AskParentItem[];
   rules: RuleGate[];
   networkPolicy: NetworkFilterPolicy;
+  installedApps?: InstalledAppInfo[];
+  appLimits?: AppLimitRule[];
   domainTestInput: string;
   domainTestResult: DomainMatchResult | null;
   zones: GeofenceZone[];
@@ -148,6 +168,79 @@ export function reviewAskRequest(
 
 export function testDomainPolicy(domain: string, policy: NetworkFilterPolicy): DomainMatchResult {
   return matchDomainOrSni(domain, policy);
+}
+
+export function mergeInstalledAppsWithLimits(
+  installedApps: InstalledAppInfo[],
+  existingLimits: AppLimitRule[],
+): AppLimitRule[] {
+  const byPkg = new Map<string, AppLimitRule>();
+  for (const rule of existingLimits) {
+    byPkg.set(rule.packageName, { ...rule });
+  }
+  for (const app of installedApps) {
+    const existing = byPkg.get(app.packageName);
+    if (existing) {
+      byPkg.set(app.packageName, {
+        ...existing,
+        label: existing.label || app.label,
+        category: existing.category || app.category,
+      });
+    } else {
+      byPkg.set(app.packageName, {
+        packageName: app.packageName,
+        label: app.label,
+        category: app.category,
+        blocked: false,
+        dailyLimitMinutes: 60,
+      });
+    }
+  }
+  return [...byPkg.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export function upsertAppLimitRule(
+  limits: AppLimitRule[],
+  patch: Pick<AppLimitRule, 'packageName' | 'label'> &
+    Partial<Pick<AppLimitRule, 'category' | 'blocked' | 'dailyLimitMinutes'>>,
+): AppLimitRule[] {
+  const idx = limits.findIndex((r) => r.packageName === patch.packageName);
+  const nextDaily =
+    typeof patch.dailyLimitMinutes === 'number' && Number.isFinite(patch.dailyLimitMinutes)
+      ? Math.max(0, Math.round(patch.dailyLimitMinutes))
+      : undefined;
+
+  if (idx >= 0) {
+    const prev = limits[idx];
+    const dailyLimitMinutes = nextDaily ?? prev.dailyLimitMinutes;
+    const blocked =
+      typeof patch.blocked === 'boolean'
+        ? patch.blocked
+        : dailyLimitMinutes === 0
+          ? true
+          : prev.blocked;
+    const next = [...limits];
+    next[idx] = {
+      ...prev,
+      label: patch.label || prev.label,
+      category: patch.category ?? prev.category,
+      dailyLimitMinutes,
+      blocked,
+    };
+    return next;
+  }
+
+  const dailyLimitMinutes = nextDaily ?? 60;
+  return [
+    ...limits,
+    {
+      packageName: patch.packageName,
+      label: patch.label,
+      category: patch.category,
+      dailyLimitMinutes,
+      blocked: typeof patch.blocked === 'boolean' ? patch.blocked : dailyLimitMinutes === 0,
+    },
+  ];
 }
 
 export function buildGdprExportPayload(state: GuardState): string {

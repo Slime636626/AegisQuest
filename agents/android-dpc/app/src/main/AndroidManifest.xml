@@ -33,6 +33,13 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <!-- Custom signature-level permission for companion launcher IPC -->
     <permission
         android:name="app.aegisquest.dpc.permission.LAUNCHER_IPC"

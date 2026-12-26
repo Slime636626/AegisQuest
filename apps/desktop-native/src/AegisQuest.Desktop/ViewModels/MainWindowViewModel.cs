@@ -46,12 +46,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IFirebaseAuthClient authClient,
         QuestProofValidator proofValidator,
         ILocalAgentBridgeClient agentBridge,
+        IInstalledAppsScanner installedAppsScanner,
         IFilePickerService filePicker,
         ILocalStateStore stateStore)
     {
         ArgumentNullException.ThrowIfNull(authClient);
         ArgumentNullException.ThrowIfNull(proofValidator);
         ArgumentNullException.ThrowIfNull(agentBridge);
+        ArgumentNullException.ThrowIfNull(installedAppsScanner);
         ArgumentNullException.ThrowIfNull(filePicker);
         _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
 
@@ -66,6 +68,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             PersistState);
         ParentCenter = new ParentCenterViewModel(
             agentBridge,
+            installedAppsScanner,
             SwitchToChildMode,
             SignOutAndReset,
             PersistState);

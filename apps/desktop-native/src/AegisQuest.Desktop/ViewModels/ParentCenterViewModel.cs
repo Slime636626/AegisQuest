@@ -25,11 +25,13 @@ public enum ParentTab
 /// </summary>
 public sealed partial class ParentCenterViewModel(
     ILocalAgentBridgeClient agentBridge,
+    IInstalledAppsScanner installedAppsScanner,
     Action onSwitchToChildMode,
     Action onSignOut,
     Action onStateChanged) : ObservableObject
 {
     private readonly ILocalAgentBridgeClient _agentBridge = agentBridge ?? throw new ArgumentNullException(nameof(agentBridge));
+    private readonly IInstalledAppsScanner _installedAppsScanner = installedAppsScanner ?? throw new ArgumentNullException(nameof(installedAppsScanner));
     private readonly Action _onSwitchToChildMode = onSwitchToChildMode ?? throw new ArgumentNullException(nameof(onSwitchToChildMode));
     private readonly Action _onSignOut = onSignOut ?? throw new ArgumentNullException(nameof(onSignOut));
     private readonly Action _onStateChanged = onStateChanged ?? throw new ArgumentNullException(nameof(onStateChanged));
@@ -219,15 +221,51 @@ public sealed partial class ParentCenterViewModel(
     }
 
     [RelayCommand]
+    private void ScanInstalledApps()
+    {
+        var detected = _installedAppsScanner.ScanInstalledApps();
+        var existingCount = AppRules.Count;
+        var merged = DesktopInstalledAppsScanner.MergeDetectedApps(detected, AppRules);
+
+        AppRules.Clear();
+        foreach (var rule in merged)
+            AppRules.Add(rule);
+
+        var addedCount = Math.Max(0, AppRules.Count - existingCount);
+        StatusMessage = detected.Count == 0
+            ? "Na tomto zariadení sa nenašli žiadne ďalšie aplikácie."
+            : $"Naskenovaných aplikácií: {detected.Count} (novo pridaných: {addedCount}).";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
     private void ToggleAppRule(AppAccessRule? rule)
     {
         if (rule is null)
             return;
 
         rule.IsAllowed = !rule.IsAllowed;
+        if (!rule.IsAllowed)
+            rule.DailyMinutes = 0;
+        else if (rule.DailyMinutes == 0)
+            rule.DailyMinutes = 60;
+
         StatusMessage = rule.IsAllowed
             ? $"„{rule.Name}“ je teraz povolené."
             : $"„{rule.Name}“ je teraz blokované.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void UpdateAppDailyMinutes(AppAccessRule? rule)
+    {
+        if (rule is null)
+            return;
+
+        rule.IsAllowed = rule.DailyMinutes > 0;
+        StatusMessage = rule.IsAllowed
+            ? $"Limit pre „{rule.Name}“: {rule.DailyMinutes} min denne."
+            : $"„{rule.Name}“ je teraz blokované (0 min).";
         _onStateChanged();
     }
 

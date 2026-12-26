@@ -109,7 +109,11 @@
 
         <!-- Tab 2: Apps & Web Blocking -->
         <StackPanel Spacing="16" IsVisible="{Binding IsAppsAndWebTab}">
-          <TextBlock Text="Aplikácie a web" FontSize="24" FontWeight="Bold" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="Aplikácie a web" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="gold" Content="Skenovať nainštalované appky"
+                    Command="{Binding ScanInstalledAppsCommand}" />
+          </Grid>
           <Border Classes="card">
             <StackPanel Spacing="12">
               <Grid ColumnDefinitions="*,10,*,10,140,10,Auto">
@@ -123,15 +127,17 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="models:AppAccessRule">
                     <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="12" Margin="0,6,0,0">
-                      <Grid ColumnDefinitions="*,Auto,Auto">
+                      <Grid ColumnDefinitions="*,120,Auto,Auto">
                         <StackPanel Grid.Column="0">
                           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                           <TextBlock Text="{Binding TargetPattern}" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
                         </StackPanel>
-                        <Button Grid.Column="1" Classes="secondary" Margin="0,0,8,0" Content="Prepnúť"
+                        <NumericUpDown Grid.Column="1" Margin="0,0,8,0" Minimum="0" Maximum="600" Increment="15"
+                                       Value="{Binding DailyMinutes}" />
+                        <Button Grid.Column="2" Classes="secondary" Margin="0,0,8,0" Content="Blokovať / Povoliť"
                                 Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ToggleAppRuleCommand}"
                                 CommandParameter="{Binding .}" />
-                        <Button Grid.Column="2" Classes="danger" Content="Odstrániť"
+                        <Button Grid.Column="3" Classes="danger" Content="Odstrániť"
                                 Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveAppRuleCommand}"
                                 CommandParameter="{Binding .}" />
                       </Grid>

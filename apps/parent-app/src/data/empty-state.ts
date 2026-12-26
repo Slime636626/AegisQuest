@@ -21,6 +21,8 @@ export function createEmptyGuardState(): GuardState {
       blockDoh: true,
       blockQuic: true,
     },
+    installedApps: [],
+    appLimits: [],
     domainTestInput: '',
     domainTestResult: null,
     zones: [],

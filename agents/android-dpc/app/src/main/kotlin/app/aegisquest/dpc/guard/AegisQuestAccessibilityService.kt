@@ -1,11 +1,16 @@
 package app.aegisquest.dpc.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import app.aegisquest.dpc.data.AegisLocalStore
+import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
@@ -25,6 +30,10 @@ class AegisQuestAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isServiceConnected.set(true)
+        runCatching {
+            val state = AegisLocalStore(applicationContext).loadFamilyState()
+            syncPolicyFromFamilyState(applicationContext, state)
+        }
         Log.i(TAG, "AegisQuestAccessibilityService connected (STANDARD_GUARD active)")
     }
 
@@ -41,6 +50,7 @@ class AegisQuestAccessibilityService : AccessibilityService() {
         if (pkg.isEmpty() || pkg == packageName) return
 
         val cls = event.className?.toString().orEmpty()
+        refreshPerAppUsageIfDue(applicationContext)
         val bypassActive = SystemClock.elapsedRealtime() < parentBypassUntilMs.get()
         val texts = if (pkg in SettingsAndAppGuardEvaluator.SETTINGS_PACKAGES) {
             val collected = ArrayList<String>(24)
@@ -100,12 +110,23 @@ class AegisQuestAccessibilityService : AccessibilityService() {
     private fun enforceBlock(category: String, reason: String, targetPackage: String) {
         performGlobalAction(GLOBAL_ACTION_HOME)
         val overlayIntent = Intent(this, LockOverlayActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+            )
             putExtra(LockOverlayActivity.EXTRA_CATEGORY, category)
             putExtra(LockOverlayActivity.EXTRA_REASON, reason)
             putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, targetPackage)
         }
-        runCatching { startActivity(overlayIntent) }
+        Handler(Looper.getMainLooper()).postDelayed(
+            {
+                runCatching { startActivity(overlayIntent) }
+                    .onFailure { Log.w(TAG, "Failed to start LockOverlayActivity", it) }
+            },
+            250L,
+        )
     }
 
     private fun recordTamper(category: String, targetPackage: String) {
@@ -153,16 +174,84 @@ class AegisQuestAccessibilityService : AccessibilityService() {
     companion object {
         const val TAG = "AegisQuestGuard"
         private const val DEBOUNCE_MS = 800L
+        private const val USAGE_REFRESH_INTERVAL_MS = 10_000L
 
         val isServiceConnected = AtomicBoolean(false)
         private val parentBypassUntilMs = AtomicLong(0L)
+        private val lastUsageRefreshMs = AtomicLong(0L)
 
         @Volatile
         var currentPolicy: GuardPolicy = GuardPolicy()
 
+        @Volatile
+        private var externalBlockedPackages: Set<String> = emptySet()
+
         fun grantParentBypass(durationMs: Long = 120_000L) {
             parentBypassUntilMs.set(SystemClock.elapsedRealtime() + durationMs)
             Log.i(TAG, "Parent bypass granted for ${durationMs / 1000L}s")
+        }
+
+        fun mergeExternalBlockedPackages(packages: Set<String>) {
+            val normalized = packages.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+            externalBlockedPackages = externalBlockedPackages + normalized
+            currentPolicy = currentPolicy.copy(
+                blockedPackages = currentPolicy.blockedPackages + normalized,
+            )
+        }
+
+        fun syncPolicyFromFamilyState(context: Context, state: FamilyState) {
+            val usageMap = runCatching {
+                UsageStatsTracker.queryTodayUsage(context).associate {
+                    it.packageName.lowercase() to (it.totalForegroundSec / 60L).toInt().coerceAtLeast(0)
+                }
+            }.getOrDefault(emptyMap())
+
+            val perAppLimits = HashMap<String, Int>(state.appRules.size)
+            val perAppUsed = HashMap<String, Int>(state.appRules.size + usageMap.size)
+            val blockedFromRules = HashSet<String>()
+
+            for ((pkgLower, used) in usageMap) {
+                perAppUsed[pkgLower] = used
+            }
+
+            for (rule in state.appRules) {
+                val pkgLower = rule.packageName.trim().lowercase()
+                if (pkgLower.isEmpty()) continue
+                val used = usageMap[pkgLower] ?: rule.usedMinutesToday
+                perAppLimits[pkgLower] = rule.dailyCapMinutes
+                perAppUsed[pkgLower] = used
+                if (rule.blocked || rule.dailyCapMinutes <= 0 || used >= rule.dailyCapMinutes) {
+                    blockedFromRules.add(pkgLower)
+                }
+            }
+
+            currentPolicy = currentPolicy.copy(
+                blockedPackages = blockedFromRules + externalBlockedPackages,
+                perAppLimitsMinutes = perAppLimits,
+                perAppUsedMinutes = perAppUsed,
+            )
+            Log.i(
+                TAG,
+                "Synced guard policy: blocked=${currentPolicy.blockedPackages.size} limits=${perAppLimits.size}",
+            )
+        }
+
+        private fun refreshPerAppUsageIfDue(context: Context) {
+            val now = SystemClock.elapsedRealtime()
+            val last = lastUsageRefreshMs.get()
+            if (now - last < USAGE_REFRESH_INTERVAL_MS) return
+            if (!lastUsageRefreshMs.compareAndSet(last, now)) return
+
+            runCatching {
+                val usageMap = UsageStatsTracker.queryTodayUsage(context).associate {
+                    it.packageName.lowercase() to (it.totalForegroundSec / 60L).toInt().coerceAtLeast(0)
+                }
+                if (usageMap.isNotEmpty()) {
+                    val mergedUsed = HashMap(currentPolicy.perAppUsedMinutes)
+                    mergedUsed.putAll(usageMap)
+                    currentPolicy = currentPolicy.copy(perAppUsedMinutes = mergedUsed)
+                }
+            }
         }
     }
 }

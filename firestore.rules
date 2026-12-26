@@ -29,6 +29,7 @@ rules_version = '2';
 //   - familyName: string (required, 1..100 chars)
 //   - ownerUid: string (required, immutable, == creator auth.uid)
 //   - signingPublicKeyPem: string (required, <= 4096 chars)
+//   - appLimits: list<map> (optional, <= 500 items)
 //   - createdAt: timestamp (required, immutable)
 //
 // Subcollection: families/{familyId}/children
@@ -57,6 +58,7 @@ rules_version = '2';
 //   - osSubjectId: string (optional, <= 128 chars)
 //   - displayName: string (required, 1..120 chars)
 //   - publicKeyPem: string (optional, <= 4096 chars)
+//   - installedApps: list<map> (optional, <= 500 items)
 //   - lastSyncAt: timestamp (optional)
 //   - createdAt: timestamp (required, immutable)
 //
@@ -280,11 +282,12 @@ service cloud.firestore {
 
     function isValidFamily(data, familyId) {
       return hasRequiredFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'createdAt']) &&
-             hasOnlyAllowedFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'createdAt']) &&
+             hasOnlyAllowedFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'appLimits', 'createdAt']) &&
              data.familyId == familyId &&
              isNonEmptyString(data.familyName, 100) &&
              isNonEmptyString(data.ownerUid, 128) &&
              isNonEmptyString(data.signingPublicKeyPem, 4096) &&
+             (!('appLimits' in data) || (data.appLimits is list && data.appLimits.size() <= 500)) &&
              data.createdAt is timestamp;
     }
 
@@ -306,7 +309,7 @@ service cloud.firestore {
 
     function isValidDevice(data, familyId) {
       return hasRequiredFields(['deviceId', 'familyId', 'childId', 'platform', 'bindingMode', 'displayName', 'createdAt']) &&
-             hasOnlyAllowedFields(['deviceId', 'familyId', 'childId', 'platform', 'bindingMode', 'osSubjectId', 'displayName', 'publicKeyPem', 'lastSyncAt', 'createdAt']) &&
+             hasOnlyAllowedFields(['deviceId', 'familyId', 'childId', 'platform', 'bindingMode', 'osSubjectId', 'displayName', 'publicKeyPem', 'installedApps', 'lastSyncAt', 'createdAt']) &&
              isNonEmptyString(data.deviceId, 128) &&
              data.familyId == familyId &&
              isNonEmptyString(data.childId, 128) &&
@@ -315,6 +318,7 @@ service cloud.firestore {
              isOptionalString('osSubjectId', 1, 128) &&
              isNonEmptyString(data.displayName, 120) &&
              isOptionalString('publicKeyPem', 1, 4096) &&
+             (!('installedApps' in data) || (data.installedApps is list && data.installedApps.size() <= 500)) &&
              (!( 'lastSyncAt' in data ) || data.lastSyncAt is timestamp) &&
              data.createdAt is timestamp;
     }

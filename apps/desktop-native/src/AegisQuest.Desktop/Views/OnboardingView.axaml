@@ -38,6 +38,18 @@
                      FontWeight="SemiBold"
                      Foreground="{StaticResource AqGoldBrightBrush}" />
 
+          <Button Classes="gold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Pokračovať cez Google"
+                  Command="{Binding SignInWithGoogleCommand}"
+                  IsEnabled="{Binding !IsBusy}" />
+
+          <TextBlock Text="alebo e-mailom"
+                     FontSize="12"
+                     HorizontalAlignment="Center"
+                     Foreground="{StaticResource AqInkMutedBrush}" />
+
           <TextBox Watermark="E-mail rodiča"
                    Text="{Binding Email}" />
           <TextBox Watermark="Heslo (min. 6 znakov)"

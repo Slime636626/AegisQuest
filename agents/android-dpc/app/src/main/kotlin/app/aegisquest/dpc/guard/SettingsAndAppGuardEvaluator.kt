@@ -11,6 +11,8 @@ data class GuardPolicy(
     val blockSettingsTamper: Boolean = true,
     val blockedPackages: Set<String> = emptySet(),
     val blockedServices: Set<String> = emptySet(),
+    val perAppLimitsMinutes: Map<String, Int> = emptyMap(),
+    val perAppUsedMinutes: Map<String, Int> = emptyMap(),
     val poolExhausted: Boolean = false,
     val protectedPackage: String = "app.aegisquest.dpc",
     val companionLauncherPackage: String = "app.aegisquest.launcher",
@@ -263,6 +265,20 @@ object SettingsAndAppGuardEvaluator {
         // 3. Explicit blocked packages
         if (policy.blockedPackages.any { it.equals(pkg, ignoreCase = true) }) {
             return GuardAction.BlockApp(reason = "App is blocked by parent policy")
+        }
+
+        // 3b. Per-app daily time limits
+        val matchingLimitEntry = policy.perAppLimitsMinutes.entries
+            .firstOrNull { it.key.equals(pkg, ignoreCase = true) }
+        if (matchingLimitEntry != null) {
+            val cap = matchingLimitEntry.value
+            val used = policy.perAppUsedMinutes.entries
+                .firstOrNull { it.key.equals(pkg, ignoreCase = true) }?.value ?: 0
+            if (cap <= 0 || used >= cap) {
+                return GuardAction.BlockApp(
+                    reason = "Denný limit pre aplikáciu vypršal ($used/$cap min)",
+                )
+            }
         }
 
         // 4. Shared pool exhausted (block non-settings, non-system apps)

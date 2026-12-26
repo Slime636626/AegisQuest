@@ -35,6 +35,24 @@ export interface ChildRecord extends ChildRpgProfile {
   createdAt: string;
 }
 
+export interface InstalledAppRecord {
+  packageName: string;
+  label: string;
+  category: string;
+  isSystemApp?: boolean;
+  usedMinutesToday?: number;
+  lastDetectedAt: string;
+}
+
+export interface AppLimitRuleRecord {
+  packageName: string;
+  label: string;
+  category?: string;
+  blocked: boolean;
+  dailyLimitMinutes: number;
+  updatedAt: string;
+}
+
 export interface DeviceRecord {
   deviceId: string;
   familyId: string;
@@ -44,6 +62,7 @@ export interface DeviceRecord {
   osSubjectId?: string;
   displayName: string;
   publicKeyPem?: string;
+  installedApps?: InstalledAppRecord[];
   lastSyncAt?: string;
   createdAt: string;
 }
@@ -153,6 +172,7 @@ export interface FamilyRulesRecord {
   allowlist: string[];
   allowedApps: string[];
   lockedApps: string[];
+  appLimits: AppLimitRuleRecord[];
   updatedAt: string;
 }
 
@@ -255,9 +275,12 @@ export class AegisStore {
         allowlist: [],
         allowedApps: ['Khan Academy', 'Duolingo', 'Scratch', 'Wikipedia'],
         lockedApps: ['TikTok', 'Roblox', 'YouTube Shorts'],
+        appLimits: [],
         updatedAt: new Date().toISOString(),
       };
       this.familyRules.set(familyId, rules);
+    } else if (!Array.isArray(rules.appLimits)) {
+      rules.appLimits = [];
     }
     return rules;
   }
@@ -638,7 +661,12 @@ export class AegisStore {
     for (const t of snap.tamperEvents ?? []) this.tamperEvents.push(t);
     for (const b of snap.proofBlobs ?? []) this.proofBlobs.set(b.storageKey, b);
     for (const e of snap.exceptionRequests ?? []) this.exceptionRequests.set(e.exceptionId, e);
-    for (const r of snap.familyRules ?? []) this.familyRules.set(r.familyId, r);
+    for (const r of snap.familyRules ?? []) {
+      this.familyRules.set(r.familyId, {
+        ...r,
+        appLimits: Array.isArray(r.appLimits) ? r.appLimits : [],
+      });
+    }
     for (const tp of snap.timePools ?? []) this.timePools.set(tp.poolId, tp);
     for (const z of snap.geofenceZones ?? []) this.geofenceZones.set(z.zoneId, z);
     for (const et of snap.enrollTokens ?? []) this.enrollTokens.set(et.code, et);

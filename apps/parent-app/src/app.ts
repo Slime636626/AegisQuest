@@ -11,6 +11,7 @@ import { ParentApiClient, type EnrollmentTokenResponse } from './lib/api-client'
 import {
   isFirebaseConfigured,
   firebaseAuthRequest,
+  signInWithGooglePopup,
   readFirebaseConfig,
   readGoogleMapsApiKey,
 } from './lib/firebase-config';
@@ -20,12 +21,16 @@ import {
   type QuestProofItem,
   type AskParentItem,
   type TamperEvent,
+  type InstalledAppInfo,
+  type AppLimitRule,
   poolPercent,
   totalOverdraftMinutes,
   formatOverdraftAlert,
   reviewQuestProof,
   reviewAskRequest,
   testDomainPolicy,
+  mergeInstalledAppsWithLimits,
+  upsertAppLimitRule,
   buildGdprExportPayload,
   buildBreakGlassSignature,
   getEnrollmentCommand,
@@ -322,8 +327,34 @@ export function mountParentApp(root: HTMLElement): void {
 
     isLive = true;
     const data = res.data;
-    const nextChildren = mapOverviewChildren(asArray(data.children));
+    const rawChildren = asArray(data.children);
+    const nextChildren = mapOverviewChildren(rawChildren);
     const childrenById = new Map<string, string>(nextChildren.map((c) => [c.id, c.name]));
+
+    const detectedByPkg = new Map<string, InstalledAppInfo>();
+    for (const c of rawChildren) {
+      for (const d of asArray(c.devices)) {
+        for (const app of asArray(d.installedApps)) {
+          const packageName = String(app.packageName ?? '').trim();
+          if (!packageName) continue;
+          const prev = detectedByPkg.get(packageName);
+          const usedMinutesToday = Number(app.usedMinutesToday ?? 0);
+          if (!prev || usedMinutesToday >= (prev.usedMinutesToday ?? 0)) {
+            detectedByPkg.set(packageName, {
+              packageName,
+              label: String(app.label ?? packageName),
+              category: String(app.category ?? 'App'),
+              isSystemApp: Boolean(app.isSystemApp ?? false),
+              usedMinutesToday,
+              lastDetectedAt: typeof app.lastDetectedAt === 'string' ? app.lastDetectedAt : undefined,
+            });
+          }
+        }
+      }
+    }
+    const nextInstalledApps = [...detectedByPkg.values()].sort((a, b) =>
+      a.label.localeCompare(b.label),
+    );
 
     const nextProofs = mapOverviewProofs(
       asArray(data.pendingSubmissions ?? data.submissions ?? data.questSubmissions),
@@ -385,6 +416,19 @@ export function mountParentApp(root: HTMLElement): void {
       activeChildren: Array.isArray(z.activeChildren) ? z.activeChildren.map(String) : [],
     }));
 
+    const rawAppLimits: AppLimitRule[] =
+      rulesObj && Array.isArray(rulesObj.appLimits)
+        ? asArray(rulesObj.appLimits).map((r) => ({
+            packageName: String(r.packageName ?? ''),
+            label: String(r.label ?? r.packageName ?? ''),
+            category: typeof r.category === 'string' ? r.category : undefined,
+            blocked: Boolean(r.blocked),
+            dailyLimitMinutes: Math.max(0, Number(r.dailyLimitMinutes ?? 60)),
+            updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : undefined,
+          })).filter((r) => r.packageName.length > 0)
+        : (state.appLimits ?? []);
+    const nextAppLimits = mergeInstalledAppsWithLimits(nextInstalledApps, rawAppLimits);
+
     const firstDevice = nextChildren.flatMap((c) => c.devices)[0];
     state = {
       ...state,
@@ -393,6 +437,8 @@ export function mountParentApp(root: HTMLElement): void {
       askRequests: nextExceptions,
       tamperLog: nextTamper,
       networkPolicy: nextNetworkPolicy,
+      installedApps: nextInstalledApps,
+      appLimits: nextAppLimits,
       zones: nextZones,
       selectedDeviceForBreakGlass:
         nextChildren.flatMap((c) => c.devices).some((d) => d.id === state.selectedDeviceForBreakGlass)
@@ -741,8 +787,74 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     const pol = state.networkPolicy;
     const blockedSet = new Set(pol.blockedServices);
+    const appUsageByPkg = new Map<string, number>();
+    for (const app of state.installedApps ?? []) {
+      appUsageByPkg.set(app.packageName, app.usedMinutesToday ?? 0);
+    }
+    const appLimits = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
 
     return `
+      <section class="card" aria-label="${esc(gl(L, 'installedAppsTitle'))}">
+        <div class="row" style="flex-wrap:wrap">
+          <div>
+            <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'installedAppsTitle'))}</h2>
+            <div style="font-size:12px;color:var(--text-muted)">${esc(gl(L, 'installedAppsSubtitle'))}</div>
+          </div>
+          ${
+            appLimits.length > 0
+              ? `<button class="btn btn-primary" data-action="save-app-limits">${esc(gl(L, 'saveAppLimitsBtn'))}</button>`
+              : ''
+          }
+        </div>
+        ${
+          appLimits.length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noInstalledAppsYet'))}</div>`
+            : `<div style="display:flex;flex-direction:column;gap:8px">
+                 ${appLimits
+                   .map((rule) => {
+                     const usedToday = appUsageByPkg.get(rule.packageName) ?? 0;
+                     const isBlocked = rule.blocked || rule.dailyLimitMinutes <= 0;
+                     return `
+                       <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap;gap:12px">
+                         <div style="min-width:180px;flex:1">
+                           <div style="font-size:13px;font-weight:600">
+                             ${esc(rule.label)}
+                             ${rule.category ? `<span class="status-pill pill-neutral" style="margin-left:6px">${esc(rule.category)}</span>` : ''}
+                           </div>
+                           <div style="font-size:11px;color:var(--text-muted)">
+                             ${esc(rule.packageName)} · <span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
+                           </div>
+                         </div>
+                         <div class="row-wrap">
+                           <input
+                             class="input tabular"
+                             type="number"
+                             min="0"
+                             max="1440"
+                             style="width:88px"
+                             data-app-limit-pkg="${esc(rule.packageName)}"
+                             data-app-limit-label="${esc(rule.label)}"
+                             aria-label="${esc(rule.label)} daily limit"
+                             title="${esc(gl(L, 'appLimitZeroHint'))}"
+                             value="${rule.dailyLimitMinutes}"
+                           />
+                           <button
+                             class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                             data-action="toggle-app-block"
+                             data-pkg="${esc(rule.packageName)}"
+                             data-label="${esc(rule.label)}"
+                           >
+                             ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
+                           </button>
+                         </div>
+                       </div>
+                     `;
+                   })
+                   .join('')}
+               </div>`
+        }
+      </section>
+
       <section class="card">
         <div class="row" style="flex-wrap:wrap">
           <h2 class="card-title">${icons.globe(18)} ${esc(gl(L, 'serviceSignatures'))}</h2>
@@ -1138,6 +1250,10 @@ export function mountParentApp(root: HTMLElement): void {
                    <h2 class="card-title">${authMode === 'login' ? esc(gl(L, 'signIn')) : esc(gl(L, 'register'))}</h2>
                    <button class="btn" data-action="toggle-auth-mode">${authMode === 'login' ? esc(gl(L, 'register')) : esc(gl(L, 'signIn'))}</button>
                  </div>
+                 <button class="btn" data-action="google-auth" style="width:100%;justify-content:center">
+                   ${icons.globe(16)} ${esc(gl(L, 'continueWithGoogle'))}
+                 </button>
+                 <div style="text-align:center;font-size:12px;color:var(--text-muted)">${esc(gl(L, 'orWithEmail'))}</div>
                  ${
                    authMode === 'register'
                      ? `<input id="auth-family" class="input" placeholder="${esc(gl(L, 'familyNamePlaceholder'))}" />`
@@ -1199,6 +1315,25 @@ export function mountParentApp(root: HTMLElement): void {
       questRequiresPhoto = reqPhotoCheckbox.checked;
     });
 
+    root.querySelectorAll<HTMLInputElement>('[data-app-limit-pkg]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const pkg = input.dataset.appLimitPkg ?? '';
+        const label = input.dataset.appLimitLabel ?? pkg;
+        const minutes = Number(input.value);
+        if (!pkg || !Number.isFinite(minutes)) return;
+        state = {
+          ...state,
+          appLimits: upsertAppLimitRule(state.appLimits ?? [], {
+            packageName: pkg,
+            label,
+            dailyLimitMinutes: Math.max(0, Math.round(minutes)),
+            blocked: Math.max(0, Math.round(minutes)) === 0,
+          }),
+        };
+        render();
+      });
+    });
+
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
@@ -1225,6 +1360,73 @@ export function mountParentApp(root: HTMLElement): void {
           authMode = authMode === 'login' ? 'register' : 'login';
           authError = null;
           render();
+        } else if (action === 'google-auth') {
+          void (async () => {
+            authError = null;
+            const fbRes = await signInWithGooglePopup(firebaseConfig);
+            if (fbRes.redirecting) {
+              showToast('Redirecting to Google Sign-In...');
+              return;
+            }
+            if (!fbRes.ok || !fbRes.idToken) {
+              authError = fbRes.error ?? 'GOOGLE_AUTH_FAILED';
+              render();
+              return;
+            }
+            const res = await api.loginWithGoogle(fbRes.idToken);
+            if (!res.ok) {
+              authError = res.offline ? gl(state.locale, 'offlineMode') : (res.error ?? 'GOOGLE_AUTH_FAILED');
+              render();
+              return;
+            }
+            authModalOpen = false;
+            connectRealtime();
+            await refreshOverview(true);
+            showToast(gl(state.locale, 'liveMode'));
+          })();
+        } else if (action === 'toggle-app-block') {
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          if (!pkg) return;
+          const current = (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const nextBlocked = !(current?.blocked || current?.dailyLimitMinutes === 0);
+          state = {
+            ...state,
+            appLimits: upsertAppLimitRule(state.appLimits ?? [], {
+              packageName: pkg,
+              label,
+              blocked: nextBlocked,
+              dailyLimitMinutes:
+                !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
+                  ? 60
+                  : current?.dailyLimitMinutes,
+            }),
+          };
+          render();
+        } else if (action === 'save-app-limits') {
+          const payload = mergeInstalledAppsWithLimits(
+            state.installedApps ?? [],
+            state.appLimits ?? [],
+          ).map((r) => ({
+            packageName: r.packageName,
+            label: r.label,
+            category: r.category,
+            blocked: r.blocked,
+            dailyLimitMinutes: r.dailyLimitMinutes,
+          }));
+          void (async () => {
+            if (!api.getToken()) {
+              showToast(gl(state.locale, 'offlineMode'));
+              return;
+            }
+            const res = await api.updateAppLimits(payload);
+            if (res.ok) {
+              showToast('App limits saved');
+              await refreshOverview(true);
+            } else {
+              showToast(res.offline ? gl(state.locale, 'offlineMode') : (res.error ?? 'ERROR'));
+            }
+          })();
         } else if (action === 'submit-auth') {
           const email = root.querySelector<HTMLInputElement>('#auth-email')?.value.trim() ?? '';
           const password = root.querySelector<HTMLInputElement>('#auth-password')?.value ?? '';

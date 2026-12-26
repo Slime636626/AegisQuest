@@ -5,6 +5,7 @@ import android.os.Build
 import app.aegisquest.dpc.crypto.Es256Verifier
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.PolicyBudgetSnapshot
+import app.aegisquest.dpc.guard.InstalledAppInfo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -50,6 +51,8 @@ data class PolicyFetchResponse(
     val activeQuestCount: Int = 0,
     val remainingPoolSec: Long = 0L,
     val blockedServices: Set<String> = emptySet(),
+    val blockedPackages: Set<String> = emptySet(),
+    val appLimits: List<AppLimitSyncItem> = emptyList(),
     val blockedDomains: Set<String> = emptySet(),
     val allowlistDomains: Set<String> = emptySet(),
     val browserMode: String = "BLOCKLIST_PLUS_SERVICES",
@@ -64,8 +67,18 @@ data class SyncLedgerResponse(
     val signatureVerified: Boolean = false,
     val remainingPoolSec: Long = 0L,
     val policyVersion: Long = 0L,
+    val blockedPackages: Set<String> = emptySet(),
+    val appLimits: List<AppLimitSyncItem> = emptyList(),
     val alerts: List<String> = emptyList(),
     val error: String? = null,
+)
+
+data class AppLimitSyncItem(
+    val packageName: String,
+    val label: String,
+    val category: String = "Aplikácia",
+    val blocked: Boolean = false,
+    val dailyLimitMinutes: Int = 60,
 )
 
 /**
@@ -203,6 +216,38 @@ class BackendSyncClient(
         }
     }
 
+    fun uploadInstalledApps(
+        apps: List<InstalledAppInfo>,
+        targetDeviceId: String = deviceId,
+    ): Boolean {
+        val id = targetDeviceId.ifBlank { return false }
+        val payload = JSONObject().apply {
+            put(
+                "apps",
+                JSONArray().apply {
+                    apps.forEach { app ->
+                        put(
+                            JSONObject().apply {
+                                put("packageName", app.packageName)
+                                put("label", app.label)
+                                put("category", app.category)
+                                put("isSystemApp", app.isSystemApp)
+                                put("usedMinutesToday", app.usedMinutesToday)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        val http = executeRequest(
+            method = "POST",
+            path = "/api/devices/$id/installed-apps",
+            bodyJson = payload.toString(),
+            bearerToken = deviceToken.ifBlank { null },
+        )
+        return http.ok
+    }
+
     fun fetchSignedPolicy(
         targetDeviceId: String = deviceId,
         leaseStore: MonotonicLeaseStore? = null,
@@ -265,6 +310,9 @@ class BackendSyncClient(
             }
 
             val budgetObj = snapshotEnvelope.optJSONObject("payload") ?: snapshotEnvelope
+            val rulesObj = budgetObj.optJSONObject("rules") ?: budgetObj
+            val blockedPkgs = readStringSet(rulesObj.optJSONArray("blockedPackages"))
+            val appLimits = readAppLimits(rulesObj.optJSONArray("appLimits"))
             val poolSec = budgetObj.optLong("globalSharedPoolSec", 0L)
             val poolUsed = budgetObj.optLong("globalSharedUsedSec", 0L)
             val remaining = (poolSec - poolUsed).coerceAtLeast(0L)
@@ -276,6 +324,8 @@ class BackendSyncClient(
                 signatureVerified = verified,
                 remainingPoolSec = remaining,
                 policyVersion = version,
+                blockedPackages = blockedPkgs,
+                appLimits = appLimits,
                 alerts = alerts,
             )
         }.getOrElse { ex ->
@@ -305,6 +355,9 @@ class BackendSyncClient(
         }
 
         val blockedServices = readStringSet(payloadObj.optJSONArray("blockedServices"))
+        val rulesObj = payloadObj.optJSONObject("rules") ?: payloadObj
+        val blockedPackages = readStringSet(rulesObj.optJSONArray("blockedPackages"))
+        val appLimits = readAppLimits(rulesObj.optJSONArray("appLimits"))
         val blockedDomains = readStringSet(payloadObj.optJSONArray("blockedDomains"))
         val allowlistDomains = readStringSet(payloadObj.optJSONArray("allowlistDomains"))
         val poolSec = payloadObj.optLong("globalSharedPoolSec", 0L)
@@ -320,6 +373,8 @@ class BackendSyncClient(
             activeQuestCount = questsCount,
             remainingPoolSec = remaining,
             blockedServices = blockedServices,
+            blockedPackages = blockedPackages,
+            appLimits = appLimits,
             blockedDomains = blockedDomains,
             allowlistDomains = allowlistDomains,
             browserMode = payloadObj.optString("browserMode", "BLOCKLIST_PLUS_SERVICES"),
@@ -373,6 +428,26 @@ class BackendSyncClient(
         for (i in 0 until arr.length()) {
             val v = arr.optString(i, "").trim()
             if (v.isNotEmpty()) out.add(v)
+        }
+        return out
+    }
+
+    private fun readAppLimits(arr: JSONArray?): List<AppLimitSyncItem> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<AppLimitSyncItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val pkg = obj.optString("packageName", "").trim()
+            if (pkg.isEmpty()) continue
+            out.add(
+                AppLimitSyncItem(
+                    packageName = pkg,
+                    label = obj.optString("label", pkg).ifBlank { pkg },
+                    category = obj.optString("category", "Aplikácia").ifBlank { "Aplikácia" },
+                    blocked = obj.optBoolean("blocked", false),
+                    dailyLimitMinutes = obj.optInt("dailyLimitMinutes", 60),
+                ),
+            )
         }
         return out
     }

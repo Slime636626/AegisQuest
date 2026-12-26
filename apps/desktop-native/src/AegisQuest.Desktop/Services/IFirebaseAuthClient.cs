@@ -21,4 +21,14 @@ public interface IFirebaseAuthClient
     /// Registers a new parent account using email and password.
     /// </summary>
     Task<AuthResult> SignUpWithEmailAsync(string email, string password, CancellationToken ct = default);
+
+    /// <summary>
+    /// Signs in via Google OAuth 2.0 loopback flow in the system browser and exchanges the ID token with Firebase Auth.
+    /// </summary>
+    Task<AuthResult> SignInWithGoogleAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Exchanges a Google ID token directly with Firebase Auth REST <c>accounts:signInWithIdp</c>.
+    /// </summary>
+    Task<AuthResult> SignInWithGoogleIdTokenAsync(string googleIdToken, CancellationToken ct = default);
 }

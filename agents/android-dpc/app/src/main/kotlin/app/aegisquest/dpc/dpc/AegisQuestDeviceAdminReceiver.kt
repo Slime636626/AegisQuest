@@ -10,9 +10,12 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.util.Log
 import app.aegisquest.dpc.crypto.Es256Verifier
+import app.aegisquest.dpc.data.AegisLocalStore
+import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.engine.AndroidSystemClockSource
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
+import app.aegisquest.dpc.guard.AegisQuestAccessibilityService
 import app.aegisquest.dpc.sync.BackendSyncClient
 import app.aegisquest.dpc.sync.SyncConfig
 import app.aegisquest.dpc.sync.SyncStateStore
@@ -70,6 +73,37 @@ object DpcCommandDispatcher {
         }
 
         Log.i(AegisQuestDeviceAdminReceiver.TAG, "Received ACTION_APPLY_TEST_POLICY (keepAdbForTest=$keepAdbForTest)")
+        if (suspendedPackages.isNotEmpty()) {
+            AegisQuestAccessibilityService.mergeExternalBlockedPackages(suspendedPackages)
+            runCatching {
+                val localStore = AegisLocalStore(context)
+                val current = localStore.loadFamilyState()
+                val existingByPkg = current.appRules.associateBy { it.packageName.lowercase() }
+                val updatedRules = current.appRules.map { rule ->
+                    if (suspendedPackages.any { it.equals(rule.packageName, ignoreCase = true) }) {
+                        rule.copy(blocked = true)
+                    } else {
+                        rule
+                    }
+                }.toMutableList()
+                for (pkg in suspendedPackages) {
+                    if (!existingByPkg.containsKey(pkg.lowercase())) {
+                        updatedRules.add(
+                            AppRule(
+                                packageName = pkg,
+                                label = pkg,
+                                category = "Aplikácia",
+                                blocked = true,
+                                dailyCapMinutes = 0,
+                            ),
+                        )
+                    }
+                }
+                val updatedState = current.copy(appRules = updatedRules)
+                localStore.saveFamilyState(updatedState)
+                AegisQuestAccessibilityService.syncPolicyFromFamilyState(context, updatedState)
+            }
+        }
         val report = DpcPolicyEnforcer(context).applyFullHardening(spec)
         Log.i(
             AegisQuestDeviceAdminReceiver.TAG,

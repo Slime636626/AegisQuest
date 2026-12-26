@@ -117,6 +117,9 @@ class AegisLocalStore(context: Context) {
                             put("category", a.category)
                             put("blocked", a.blocked)
                             put("dailyCapMinutes", a.dailyCapMinutes)
+                            put("usedMinutesToday", a.usedMinutesToday)
+                            put("isSystemApp", a.isSystemApp)
+                            put("isInstalled", a.isInstalled)
                         })
                     }
                 })
@@ -239,6 +242,9 @@ class AegisLocalStore(context: Context) {
                             category = o.optString("category", "App"),
                             blocked = o.optBoolean("blocked", false),
                             dailyCapMinutes = o.optInt("dailyCapMinutes", 60),
+                            usedMinutesToday = o.optInt("usedMinutesToday", 0),
+                            isSystemApp = o.optBoolean("isSystemApp", false),
+                            isInstalled = o.optBoolean("isInstalled", true),
                         ),
                     )
                 }

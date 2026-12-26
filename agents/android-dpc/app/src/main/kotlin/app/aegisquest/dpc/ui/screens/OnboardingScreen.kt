@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,7 @@ fun OnboardingScreen(
     firebaseAvailable: Boolean,
     isLoading: Boolean,
     errorMessage: String?,
+    onParentGoogleSignIn: (onSuccess: () -> Unit) -> Unit,
     onParentSignIn: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
     onParentRegister: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
     onCreateFamily: (familyName: String, childName: String, childAge: Int, pin: String) -> Unit,
@@ -221,6 +223,35 @@ fun OnboardingScreen(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                onClearError()
+                                onParentGoogleSignIn { step = OnboardingStep.CREATE_FAMILY }
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                        ) {
+                            Text(
+                                text = "Pokračovať cez Google",
+                                fontWeight = FontWeight.Bold,
+                                color = NordicCream,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
+                            Text(
+                                text = "alebo e-mailom",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicMuted,
+                            )
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
+                        }
+
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it; onClearError() },
@@ -317,6 +348,35 @@ fun OnboardingScreen(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                onClearError()
+                                onParentGoogleSignIn { step = OnboardingStep.CREATE_FAMILY }
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                        ) {
+                            Text(
+                                text = "Pokračovať cez Google",
+                                fontWeight = FontWeight.Bold,
+                                color = NordicCream,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
+                            Text(
+                                text = "alebo e-mailom",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicMuted,
+                            )
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
+                        }
+
                         OutlinedTextField(
                             value = familyName,
                             onValueChange = { familyName = it },
@@ -395,6 +455,35 @@ fun OnboardingScreen(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                onClearError()
+                                onParentGoogleSignIn { step = OnboardingStep.CREATE_FAMILY }
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                        ) {
+                            Text(
+                                text = "Pokračovať cez Google",
+                                fontWeight = FontWeight.Bold,
+                                color = NordicCream,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
+                            Text(
+                                text = "alebo e-mailom",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicMuted,
+                            )
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
+                        }
+
                         OutlinedTextField(
                             value = pairCode,
                             onValueChange = { pairCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },

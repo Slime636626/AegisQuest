@@ -8,5 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
   }
 }

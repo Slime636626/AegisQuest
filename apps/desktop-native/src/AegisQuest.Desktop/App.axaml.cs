@@ -30,6 +30,7 @@ public sealed partial class App : Application
                 new FirebaseAuthRestClient(sp.GetRequiredService<HttpClient>()));
             services.AddSingleton<ILocalAgentBridgeClient>(sp =>
                 new LocalAgentBridgeClient(sp.GetRequiredService<HttpClient>()));
+            services.AddSingleton<IInstalledAppsScanner, DesktopInstalledAppsScanner>();
             services.AddSingleton<QuestProofValidator>();
             services.AddSingleton<ILocalStateStore, JsonLocalStateStore>();
             services.AddSingleton<IFilePickerService>(_ =>

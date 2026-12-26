@@ -3,7 +3,7 @@ set -euo pipefail
 
 # 1-Command AegisQuest Live Demo Launcher:
 #   1. Checks /dev/kvm & clears stale AVD lock files (only if no emulator is running)
-#   2. Starts live Backend (http://0.0.0.0:4000) + seeds demo family "Novákovci"
+#   2. Starts live Backend (http://0.0.0.0:4000) — clean empty state (zero mock families!)
 #   3. Starts Parent Guard Web UI (http://localhost:5173)
 #   4. Boots Android Emulator "Main" with a visible GUI window (-no-snapshot-load -memory 4096 -gpu host)
 #   5. Installs fresh All-in-One app-debug.apk and launches MainActivity
@@ -61,7 +61,6 @@ for _ in $(seq 1 30); do
     fi
     sleep 1
 done
-curl -sf -X POST http://127.0.0.1:4000/api/demo/seed >/dev/null 2>&1 || true
 
 # 2. Start Parent Guard Web UI on :5173
 echo "[demo] Spúšťam Parent Guard Web (http://localhost:5173)..."
@@ -94,9 +93,14 @@ else
     echo "[demo] Používam už bežiaci Android Emulátor."
 fi
 
-# 4. Install & launch All-in-One APK
+# 4. Install, auto-enable Standard Guard permissions (non-fatal), & launch All-in-One APK
 echo "[demo] Inštalujem AegisQuest All-in-One APK..."
 "$ADB" install -r -t "$APK_PATH" >/dev/null
+"$ADB" shell appops set "$PKG" GET_USAGE_STATS allow >/dev/null 2>&1 || true
+"$ADB" shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
+"$ADB" shell dpm set-active-admin "$PKG/.dpc.AegisQuestDeviceAdminReceiver" >/dev/null 2>&1 || true
+"$ADB" shell settings put secure enabled_accessibility_services "$PKG/.guard.AegisQuestAccessibilityService" >/dev/null 2>&1 || true
+"$ADB" shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
 "$ADB" shell am start -W -n "$PKG/.MainActivity" >/dev/null
 
 echo ""

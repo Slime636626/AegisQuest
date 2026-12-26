@@ -137,6 +137,33 @@ public sealed partial class OnboardingViewModel(
     }
 
     [RelayCommand]
+    private async Task SignInWithGoogleAsync(CancellationToken ct)
+    {
+        ErrorMessage = string.Empty;
+        StatusMessage = string.Empty;
+        IsBusy = true;
+
+        try
+        {
+            var result = await _authClient.SignInWithGoogleAsync(ct);
+            if (!result.Succeeded || result.Session is null)
+            {
+                ErrorMessage = result.ErrorMessage ?? "Prihlásenie cez Google sa nepodarilo.";
+                return;
+            }
+
+            _currentSession = result.Session;
+            Email = result.Session.Email;
+            StatusMessage = "Prihlásenie cez Google úspešné. Vytvorte svoju rodinu.";
+            CurrentStep = OnboardingStep.CreateFamily;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
     private void CreateFamily()
     {
         ErrorMessage = string.Empty;

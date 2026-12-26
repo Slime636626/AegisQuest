@@ -1,10 +1,22 @@
 package app.aegisquest.dpc.data
 
+import android.app.Activity
 import android.content.Context
 import android.util.Log
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import app.aegisquest.dpc.domain.FamilyState
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
@@ -72,6 +84,69 @@ class FirebaseClient(private val context: Context) {
         }.getOrElse { e ->
             Log.w(TAG, "register failed", e)
             AuthResult(ok = false, error = e.localizedMessage ?: "Registrácia zlyhala.")
+        }
+    }
+
+    suspend fun signInWithGoogle(activity: Activity): AuthResult {
+        val firebaseAuth = auth ?: return AuthResult(
+            ok = false,
+            error = "Firebase nie je nakonfigurovaný (chýba google-services.json).",
+        )
+
+        val webClientIdResId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName,
+        )
+        val webClientId = if (webClientIdResId != 0) {
+            runCatching { context.getString(webClientIdResId) }.getOrDefault("").trim()
+        } else {
+            ""
+        }
+
+        if (webClientId.isNotBlank()) {
+            try {
+                val credentialManager = CredentialManager.create(activity)
+                val googleIdOption = GetGoogleIdOption.Builder()
+                    .setServerClientId(webClientId)
+                    .setFilterByAuthorizedAccounts(false)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(googleIdOption)
+                    .build()
+                val response = credentialManager.getCredential(activity, request)
+                val credential = response.credential
+                if (credential is CustomCredential &&
+                    credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                ) {
+                    val googleToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    val firebaseCred = GoogleAuthProvider.getCredential(googleToken, null)
+                    val result = firebaseAuth.signInWithCredential(firebaseCred).await()
+                    val user = result.user
+                    return AuthResult(ok = user != null, uid = user?.uid, email = user?.email)
+                }
+            } catch (_: GetCredentialCancellationException) {
+                return AuthResult(ok = false, error = "Prihlásenie cez Google bolo zrušené.")
+            } catch (e: Exception) {
+                val shouldFallback = e is NoCredentialException ||
+                    e is GetCredentialUnsupportedException ||
+                    e is GetCredentialProviderConfigurationException
+                if (!shouldFallback) {
+                    Log.w(TAG, "Credential Manager Google Sign-In failed, falling back to OAuthProvider", e)
+                }
+            }
+        }
+
+        // Fallback: Firebase Auth web-based OAuth provider flow
+        return runCatching {
+            val provider = OAuthProvider.newBuilder("google.com").build()
+            val result = firebaseAuth.startActivityForSignInWithProvider(activity, provider).await()
+            val user = result.user
+            AuthResult(ok = user != null, uid = user?.uid, email = user?.email)
+        }.getOrElse { e ->
+            Log.w(TAG, "OAuthProvider Google Sign-In failed", e)
+            AuthResult(ok = false, error = e.localizedMessage ?: "Prihlásenie cez Google zlyhalo.")
         }
     }
 

@@ -66,6 +66,9 @@ data class AppRule(
     val category: String = "App",
     val blocked: Boolean = false,
     val dailyCapMinutes: Int = 60,
+    val usedMinutesToday: Int = 0,
+    val isSystemApp: Boolean = false,
+    val isInstalled: Boolean = true,
 )
 
 data class ScheduleRule(

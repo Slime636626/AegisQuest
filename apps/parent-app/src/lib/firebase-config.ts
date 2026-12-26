@@ -13,11 +13,21 @@ export interface FirebaseWebConfig {
   appId: string;
 }
 
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+} from 'firebase/auth';
+
 export interface FirebaseAuthResult {
   ok: boolean;
   idToken?: string;
   localId?: string;
   email?: string;
+  displayName?: string;
+  redirecting?: boolean;
   error?: string;
 }
 
@@ -84,5 +94,64 @@ export async function firebaseAuthRequest(
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'NETWORK_ERROR' };
+  }
+}
+
+function getOrInitFirebaseApp(config: FirebaseWebConfig): FirebaseApp {
+  const existing = getApps().find((a) => a.name === '[DEFAULT]');
+  if (existing) return existing;
+  return initializeApp({
+    apiKey: config.apiKey,
+    authDomain: config.authDomain,
+    projectId: config.projectId,
+    storageBucket: config.storageBucket || undefined,
+    messagingSenderId: config.messagingSenderId || undefined,
+    appId: config.appId || undefined,
+  });
+}
+
+export async function signInWithGooglePopup(
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<FirebaseAuthResult> {
+  if (!config.apiKey || !config.projectId) {
+    return { ok: false, error: 'FIREBASE_NOT_CONFIGURED' };
+  }
+
+  try {
+    const app = getOrInitFirebaseApp(config);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+
+    try {
+      const cred = await signInWithPopup(auth, provider);
+      const idToken = await cred.user.getIdToken();
+      return {
+        ok: true,
+        idToken,
+        localId: cred.user.uid,
+        email: cred.user.email ?? undefined,
+        displayName: cred.user.displayName ?? undefined,
+      };
+    } catch (popupErr) {
+      const code =
+        popupErr && typeof popupErr === 'object' && 'code' in popupErr
+          ? String((popupErr as { code: unknown }).code)
+          : '';
+      if (code === 'auth/popup-blocked') {
+        await signInWithRedirect(auth, provider);
+        return { ok: false, redirecting: true, error: 'POPUP_BLOCKED_REDIRECTING' };
+      }
+      throw popupErr;
+    }
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    return {
+      ok: false,
+      error: code || (err instanceof Error ? err.message : 'GOOGLE_AUTH_FAILED'),
+    };
   }
 }

@@ -33,8 +33,11 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +57,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,11 +99,16 @@ import app.aegisquest.dpc.ui.theme.NordicSurface
 fun ParentDashboardScreen(
     state: FamilyState,
     hasMapsKey: Boolean,
+    accessibilityGuardConnected: Boolean,
     tamperEvents: List<String>,
     onSelectChild: (String) -> Unit,
     onAddChild: (name: String, age: Int) -> Unit,
     onAdjustDailyLimit: (childId: String, deltaMinutes: Int) -> Unit,
     onToggleAppBlocked: (packageName: String) -> Unit,
+    onUpdateAppLimit: (packageName: String, newLimitMinutes: Int) -> Unit,
+    onScanInstalledApps: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onTestBlockApp: (packageName: String) -> Unit,
     onAddAppRule: (label: String, packageName: String, dailyCapMinutes: Int) -> Unit,
     onAddSchedule: (label: String, startTime: String, endTime: String, daysLabel: String) -> Unit,
     onToggleSchedule: (id: String) -> Unit,
@@ -272,7 +281,12 @@ fun ParentDashboardScreen(
                         1 -> AppsAndSchedulesTab(
                             appRules = state.appRules,
                             schedules = state.schedules,
+                            accessibilityGuardConnected = accessibilityGuardConnected,
                             onToggleAppBlocked = onToggleAppBlocked,
+                            onUpdateAppLimit = onUpdateAppLimit,
+                            onScanInstalledApps = onScanInstalledApps,
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                            onTestBlockApp = onTestBlockApp,
                             onAddAppClick = { showAddAppDialog = true },
                             onToggleSchedule = onToggleSchedule,
                             onAddScheduleClick = { showAddScheduleDialog = true },
@@ -534,32 +548,241 @@ private fun OverviewTab(
 private fun AppsAndSchedulesTab(
     appRules: List<AppRule>,
     schedules: List<ScheduleRule>,
+    accessibilityGuardConnected: Boolean,
     onToggleAppBlocked: (String) -> Unit,
+    onUpdateAppLimit: (String, Int) -> Unit,
+    onScanInstalledApps: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onTestBlockApp: (String) -> Unit,
     onAddAppClick: () -> Unit,
     onToggleSchedule: (String) -> Unit,
     onAddScheduleClick: () -> Unit,
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Appky a služby", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
-        TextButton(onClick = onAddAppClick) { Text("+ Pridať appku", color = NordicGold) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Blocked, 2=User, 3=System
+
+    LaunchedEffect(Unit) {
+        if (appRules.isEmpty()) {
+            onScanInstalledApps()
+        }
     }
-    if (appRules.isEmpty()) {
-        ParentCard {
-            Text("Zatiaľ bez pravidiel pre appky.", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+
+    val blockedCount = appRules.count { it.blocked || it.dailyCapMinutes <= 0 }
+
+    // Guard Status Banner
+    if (accessibilityGuardConnected) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NordicSuccess.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                .border(1.dp, NordicSuccess.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = NordicSuccess, modifier = Modifier.size(22.dp))
+            Text(
+                text = "Ochrana aktívna — blokované appky ($blockedCount) sa okamžite zamknú",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = NordicCream,
+                modifier = Modifier.weight(1f),
+            )
         }
     } else {
-        appRules.forEach { app ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NordicOrange.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                .border(1.dp, NordicOrange.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = NordicOrange, modifier = Modifier.size(22.dp))
+                Text(
+                    text = "Pre blokovanie appiek zapni AegisQuest Guard v Prístupnosti",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = NordicCream,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                colors = ButtonDefaults.buttonColors(containerColor = NordicOrange, contentColor = NordicCarbon),
+            ) {
+                Text("Zapnúť teraz", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("Appky a služby (${appRules.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = onScanInstalledApps) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NordicGold, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Skenovať appky", color = NordicGold)
+            }
+            TextButton(onClick = onAddAppClick) { Text("+ Manuálne", color = NordicMuted) }
+        }
+    }
+
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        label = { Text("Hľadať appku alebo balík") },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NordicMuted) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val filters = listOf("Všetky", "Blokované", "Používateľské", "Systémové")
+        filters.forEachIndexed { index, label ->
+            FilterChip(
+                selected = selectedFilter == index,
+                onClick = { selectedFilter = index },
+                label = { Text(label) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NordicGold,
+                    selectedLabelColor = NordicCarbon,
+                    labelColor = NordicCream,
+                ),
+            )
+        }
+    }
+
+    val queryLower = searchQuery.trim().lowercase()
+    val filteredApps = appRules.filter { app ->
+        val matchesQuery = queryLower.isEmpty() ||
+            app.label.lowercase().contains(queryLower) ||
+            app.packageName.lowercase().contains(queryLower) ||
+            app.category.lowercase().contains(queryLower)
+        val matchesFilter = when (selectedFilter) {
+            1 -> app.blocked || app.dailyCapMinutes <= 0
+            2 -> !app.isSystemApp
+            3 -> app.isSystemApp
+            else -> true
+        }
+        matchesQuery && matchesFilter
+    }
+
+    if (filteredApps.isEmpty()) {
+        ParentCard {
+            Text(
+                text = if (appRules.isEmpty()) {
+                    "Klikni na „Skenovať appky“ pre načítanie nainštalovaných aplikácií z mobilu."
+                } else {
+                    "Žiadna aplikácia nezodpovedá filtru."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = NordicMuted,
+            )
+        }
+    } else {
+        filteredApps.forEach { app ->
+            val isEffectivelyBlocked = app.blocked || app.dailyCapMinutes <= 0
             ParentCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(app.label, style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.SemiBold)
-                        Text("${app.packageName} · ${app.dailyCapMinutes} min/deň", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(app.label, style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = app.packageName,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = NordicMuted,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = app.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicPurple,
+                                modifier = Modifier
+                                    .background(NordicPurple.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                            Text(
+                                text = "${app.usedMinutesToday} min dnes",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicGoldBright,
+                            )
+                        }
                     }
-                    Switch(
-                        checked = !app.blocked,
-                        onCheckedChange = { onToggleAppBlocked(app.packageName) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = NordicCarbon, checkedTrackColor = NordicSuccess),
+                    Column(horizontalAlignment = Alignment.End) {
+                        Switch(
+                            checked = !app.blocked,
+                            onCheckedChange = { onToggleAppBlocked(app.packageName) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = NordicCarbon,
+                                checkedTrackColor = NordicSuccess,
+                                uncheckedThumbColor = NordicCarbon,
+                                uncheckedTrackColor = NordicOrange,
+                            ),
+                        )
+                        Text(
+                            text = if (app.blocked) "Blokovať" else "Povoliť",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (app.blocked) NordicOrange else NordicSuccess,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                // Daily limit quick controls
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Limit: ${app.dailyCapMinutes}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (app.dailyCapMinutes <= 0) NordicOrange else NordicCream,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                    OutlinedButton(onClick = { onUpdateAppLimit(app.packageName, (app.dailyCapMinutes - 15).coerceAtLeast(0)) }) {
+                        Text("-15m", color = NordicOrange, style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(onClick = { onUpdateAppLimit(app.packageName, (app.dailyCapMinutes + 15).coerceAtMost(480)) }) {
+                        Text("+15m", color = NordicGold, style = MaterialTheme.typography.labelSmall)
+                    }
+                    listOf(0 to "0 min", 30 to "30m", 60 to "60m").forEach { (preset, label) ->
+                        FilterChip(
+                            selected = app.dailyCapMinutes == preset,
+                            onClick = { onUpdateAppLimit(app.packageName, preset) },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = if (preset == 0) NordicOrange else NordicGold,
+                                selectedLabelColor = NordicCarbon,
+                                labelColor = NordicMuted,
+                            ),
+                        )
+                    }
+                }
+
+                if (isEffectivelyBlocked) {
+                    OutlinedButton(
+                        onClick = { onTestBlockApp(app.packageName) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Otestovať blokovanie", color = NordicGold, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

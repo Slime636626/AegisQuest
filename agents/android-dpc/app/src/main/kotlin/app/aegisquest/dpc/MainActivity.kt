@@ -40,6 +40,7 @@ import app.aegisquest.dpc.engine.AndroidSystemClockSource
 import app.aegisquest.dpc.engine.MonotonicLeaseStore
 import app.aegisquest.dpc.engine.SharedPrefsLedgerPersistence
 import app.aegisquest.dpc.guard.AegisQuestAccessibilityService
+import app.aegisquest.dpc.guard.InstalledAppsScanner
 import app.aegisquest.dpc.guard.LockOverlayActivity
 import app.aegisquest.dpc.guard.ProtectionTier
 import app.aegisquest.dpc.guard.UsageStatsTracker
@@ -100,6 +101,9 @@ class MainActivity : ComponentActivity() {
         val initialSync = syncStore.loadStatus()
         val initialLease = leaseStore.currentState()
 
+        // Ensure AccessibilityService immediately enforces persisted app rules on startup
+        AegisQuestAccessibilityService.syncPolicyFromFamilyState(this, localStore.loadFamilyState())
+
         setContent {
             AegisQuestTheme {
                 val scope = rememberCoroutineScope()
@@ -120,6 +124,8 @@ class MainActivity : ComponentActivity() {
                 fun persistFamily(updated: FamilyState) {
                     familyState = updated
                     localStore.saveFamilyState(updated)
+                    // Immediately sync app limits & blocks into live AccessibilityService guard
+                    AegisQuestAccessibilityService.syncPolicyFromFamilyState(this@MainActivity, updated)
                     // Mirror parent PIN for LockOverlayActivity
                     getSharedPreferences(LockOverlayActivity.PREFS_GUARD, MODE_PRIVATE)
                         .edit()
@@ -245,6 +251,26 @@ class MainActivity : ComponentActivity() {
                                     errorMessage = authError,
                                     onClearError = { authError = null },
                                     onOpenShieldWizard = { openWizardState.value = true },
+                                    onParentGoogleSignIn = { onSuccess ->
+                                        authLoading = true
+                                        authError = null
+                                        scope.launch {
+                                            val res = firebaseClient.signInWithGoogle(this@MainActivity)
+                                            authLoading = false
+                                            if (res.ok && res.uid != null) {
+                                                val remote = firebaseClient.loadFamilyState(res.uid)
+                                                if (remote != null && remote.isConfigured) {
+                                                    persistFamily(remote.copy(parentEmail = res.email.orEmpty()))
+                                                    switchMode(AppMode.PARENT_DASHBOARD)
+                                                } else {
+                                                    persistFamily(familyState.copy(parentEmail = res.email.orEmpty()))
+                                                    onSuccess()
+                                                }
+                                            } else {
+                                                authError = res.error
+                                            }
+                                        }
+                                    },
                                     onParentSignIn = { email, password, onSuccess ->
                                         authLoading = true
                                         authError = null
@@ -404,11 +430,31 @@ class MainActivity : ComponentActivity() {
                                         persistFamily(familyState.copy(alerts = listOf(alert) + familyState.alerts))
                                     },
                                     onOpenApp = { packageName ->
-                                        val launch = packageManager.getLaunchIntentForPackage(packageName)
-                                        if (launch != null) {
-                                            runCatching { startActivity(launch) }
+                                        val rule = familyState.appRules.firstOrNull {
+                                            it.packageName.equals(packageName, ignoreCase = true)
+                                        }
+                                        val isBlocked = rule != null && (
+                                            rule.blocked ||
+                                                rule.dailyCapMinutes <= 0 ||
+                                                rule.usedMinutesToday >= rule.dailyCapMinutes
+                                            )
+                                        if (isBlocked) {
+                                            val lockIntent = Intent(this@MainActivity, LockOverlayActivity::class.java).apply {
+                                                putExtra(LockOverlayActivity.EXTRA_CATEGORY, "APP_BLOCKED")
+                                                putExtra(
+                                                    LockOverlayActivity.EXTRA_REASON,
+                                                    "Rodič nastavil limit pre túto aplikáciu.",
+                                                )
+                                                putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, packageName)
+                                            }
+                                            runCatching { startActivity(lockIntent) }
                                         } else {
-                                            Toast.makeText(this@MainActivity, "Táto appka tu ešte nie je.", Toast.LENGTH_SHORT).show()
+                                            val launch = packageManager.getLaunchIntentForPackage(packageName)
+                                            if (launch != null) {
+                                                runCatching { startActivity(launch) }
+                                            } else {
+                                                Toast.makeText(this@MainActivity, "Táto appka tu ešte nie je.", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     },
                                     onEnterParentZone = { switchMode(AppMode.PARENT_DASHBOARD) },
@@ -419,6 +465,7 @@ class MainActivity : ComponentActivity() {
                                 ParentDashboardScreen(
                                     state = familyState,
                                     hasMapsKey = BuildConfig.HAS_MAPS_KEY,
+                                    accessibilityGuardConnected = AegisQuestAccessibilityService.isServiceConnected.get(),
                                     tamperEvents = leaseStore.currentState().tamperEvents,
                                     onSelectChild = { id -> persistFamily(familyState.copy(selectedChildId = id)) },
                                     onAddChild = { name, age ->
@@ -450,6 +497,59 @@ class MainActivity : ComponentActivity() {
                                             if (a.packageName == pkg) a.copy(blocked = !a.blocked) else a
                                         }
                                         persistFamily(familyState.copy(appRules = updated))
+                                    },
+                                    onUpdateAppLimit = { pkg, newLimit ->
+                                        val updated = familyState.appRules.map { a ->
+                                            if (a.packageName == pkg) a.copy(dailyCapMinutes = newLimit.coerceIn(0, 480)) else a
+                                        }
+                                        persistFamily(familyState.copy(appRules = updated))
+                                    },
+                                    onScanInstalledApps = {
+                                        scope.launch {
+                                            val detected = withContext(Dispatchers.IO) {
+                                                InstalledAppsScanner.scanInstalledApps(this@MainActivity)
+                                            }
+                                            val merged = InstalledAppsScanner.mergeDetectedAppsWithRules(
+                                                detected = detected,
+                                                existingRules = familyState.appRules,
+                                            )
+                                            persistFamily(familyState.copy(appRules = merged))
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Nájdených aplikácií: ${detected.size}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            // Best-effort upload to backend when paired
+                                            val cfg = syncStore.loadConfig()
+                                            if (cfg.deviceId.isNotBlank() && detected.isNotEmpty()) {
+                                                launch(Dispatchers.IO) {
+                                                    BackendSyncClient(
+                                                        backendUrl = cfg.backendUrl,
+                                                        deviceToken = cfg.deviceToken,
+                                                        deviceId = cfg.deviceId,
+                                                    ).uploadInstalledApps(detected)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onOpenAccessibilitySettings = {
+                                        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                    },
+                                    onTestBlockApp = { pkg ->
+                                        val launch = packageManager.getLaunchIntentForPackage(pkg)
+                                        if (launch != null) {
+                                            runCatching { startActivity(launch) }
+                                        } else {
+                                            val lockIntent = Intent(this@MainActivity, LockOverlayActivity::class.java).apply {
+                                                putExtra(LockOverlayActivity.EXTRA_CATEGORY, "APP_BLOCKED")
+                                                putExtra(
+                                                    LockOverlayActivity.EXTRA_REASON,
+                                                    "Rodič nastavil limit pre túto aplikáciu.",
+                                                )
+                                                putExtra(LockOverlayActivity.EXTRA_TARGET_PACKAGE, pkg)
+                                            }
+                                            runCatching { startActivity(lockIntent) }
+                                        }
                                     },
                                     onAddAppRule = { label, pkg, cap ->
                                         persistFamily(

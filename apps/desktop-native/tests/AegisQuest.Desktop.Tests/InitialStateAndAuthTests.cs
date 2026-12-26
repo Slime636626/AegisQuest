@@ -15,6 +15,7 @@ public sealed class InitialStateAndAuthTests
             new UnconfiguredAuthClient(),
             new QuestProofValidator(),
             new DummyBridgeClient(),
+            new DummyAppsScanner(),
             new NullFilePickerService(),
             store);
 
@@ -63,6 +64,15 @@ public sealed class InitialStateAndAuthTests
             Task.FromResult(new AuthResult(false, ErrorCode: "FIREBASE_API_KEY_MISSING"));
         public Task<AuthResult> SignUpWithEmailAsync(string email, string password, CancellationToken ct = default) =>
             Task.FromResult(new AuthResult(false, ErrorCode: "FIREBASE_API_KEY_MISSING"));
+        public Task<AuthResult> SignInWithGoogleAsync(CancellationToken ct = default) =>
+            Task.FromResult(new AuthResult(false, ErrorCode: "FIREBASE_API_KEY_MISSING"));
+        public Task<AuthResult> SignInWithGoogleIdTokenAsync(string googleIdToken, CancellationToken ct = default) =>
+            Task.FromResult(new AuthResult(false, ErrorCode: "FIREBASE_API_KEY_MISSING"));
+    }
+
+    private sealed class DummyAppsScanner : IInstalledAppsScanner
+    {
+        public IReadOnlyList<DetectedDesktopApp> ScanInstalledApps() => [];
     }
 
     private sealed class DummyBridgeClient : ILocalAgentBridgeClient

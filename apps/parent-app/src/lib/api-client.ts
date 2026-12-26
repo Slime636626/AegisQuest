@@ -244,6 +244,39 @@ export class ParentApiClient {
     return { ...res, data: undefined };
   }
 
+  async loginWithGoogle(
+    idToken: string,
+    familyName?: string,
+  ): Promise<ApiResult<AuthSession & { isNewUser?: boolean }>> {
+    const res = await this.request<{
+      token: string;
+      userId?: string;
+      familyId?: string;
+      email?: string;
+      isNewUser?: boolean;
+    }>(
+      'POST',
+      '/api/auth/google',
+      { idToken, ...(familyName ? { familyName } : {}) },
+      false,
+    );
+    if (res.ok && res.data?.token) {
+      const session: AuthSession = {
+        token: res.data.token,
+        userId: res.data.userId,
+        familyId: res.data.familyId,
+        email: res.data.email,
+      };
+      this.setSession(session);
+      return {
+        ok: true,
+        status: res.status,
+        data: { ...session, isNewUser: res.data.isNewUser },
+      };
+    }
+    return { ...res, data: undefined };
+  }
+
   async seedDemo(): Promise<ApiResult<Record<string, unknown>>> {
     const res = await this.request<Record<string, unknown>>(
       'POST',
@@ -315,6 +348,54 @@ export class ParentApiClient {
 
   deleteGeofence(id: string): Promise<ApiResult<{ ok: boolean }>> {
     return this.request('DELETE', `/api/geofences/${encodeURIComponent(id)}`);
+  }
+
+  getDeviceInstalledApps(deviceId: string): Promise<
+    ApiResult<{
+      deviceId?: string;
+      installedApps?: Array<{
+        packageName: string;
+        label: string;
+        category: string;
+        isSystemApp?: boolean;
+        usedMinutesToday?: number;
+        lastDetectedAt?: string;
+      }>;
+      appLimits?: Array<{
+        packageName: string;
+        label: string;
+        category?: string;
+        blocked: boolean;
+        dailyLimitMinutes: number;
+        updatedAt?: string;
+      }>;
+    }>
+  > {
+    return this.request('GET', `/api/devices/${encodeURIComponent(deviceId)}/installed-apps`);
+  }
+
+  updateAppLimits(
+    appLimits: Array<{
+      packageName: string;
+      label: string;
+      category?: string;
+      blocked: boolean;
+      dailyLimitMinutes: number;
+    }>,
+  ): Promise<
+    ApiResult<{
+      ok?: boolean;
+      appLimits?: Array<{
+        packageName: string;
+        label: string;
+        category?: string;
+        blocked: boolean;
+        dailyLimitMinutes: number;
+        updatedAt?: string;
+      }>;
+    }>
+  > {
+    return this.request('POST', '/api/rules/apps', { appLimits });
   }
 
   reviewQuestSubmission(
