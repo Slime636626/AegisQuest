@@ -195,8 +195,15 @@ class MainActivity : ComponentActivity() {
                     localStore.saveAppMode(mode)
                 }
 
-                // Auto-fetch international holidays once if cache is empty
+                // Auto-fetch international holidays once & probe reachable backend URL
                 LaunchedEffect(Unit) {
+                    launch(Dispatchers.IO) {
+                        val cfg = syncStore.loadConfig()
+                        val reachable = BackendSyncClient.resolveReachableBackendUrl(cfg.backendUrl)
+                        if (reachable != cfg.backendUrl) {
+                            syncStore.saveConfig(cfg.copy(backendUrl = reachable))
+                        }
+                    }
                     if (familyState.holidays.isEmpty()) {
                         val cc = familyState.countryCode.ifBlank { HolidayCalendarService.defaultCountryCode() }
                         val year = Calendar.getInstance().get(Calendar.YEAR)
@@ -271,11 +278,15 @@ class MainActivity : ComponentActivity() {
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
                                             val cfg = syncStore.loadConfig()
+                                            val reachableUrl = BackendSyncClient.resolveReachableBackendUrl(cfg.backendUrl)
+                                            if (reachableUrl != cfg.backendUrl) {
+                                                syncStore.saveConfig(cfg.copy(backendUrl = reachableUrl))
+                                            }
                                             val pubKey = cfg.serverPublicKeySpki.takeIf { it.isNotBlank() }?.let {
                                                 runCatching { Es256Verifier.loadPublicKeyFromSpkiBase64(it) }.getOrNull()
                                             }
                                             BackendSyncClient(
-                                                backendUrl = cfg.backendUrl,
+                                                backendUrl = reachableUrl,
                                                 deviceToken = cfg.deviceToken,
                                                 deviceId = cfg.deviceId.ifBlank { leaseStore.currentState().deviceId },
                                                 serverPublicKey = pubKey,
@@ -400,20 +411,38 @@ class MainActivity : ComponentActivity() {
                                                 persistFamily(familyState.copy(selectedChildId = localMatch.id))
                                                 switchMode(AppMode.CHILD_LAUNCHER)
                                             } else {
-                                                val enrollResult = withContext(Dispatchers.IO) {
-                                                    BackendSyncClient(
-                                                        backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
-                                                    ).enroll(code = code, leaseStore = leaseStore)
+                                                val (reachableUrl, enrollResult) = withContext(Dispatchers.IO) {
+                                                    val cfg = syncStore.loadConfig()
+                                                    val resolved = BackendSyncClient.resolveReachableBackendUrl(cfg.backendUrl)
+                                                    val res = BackendSyncClient(backendUrl = resolved)
+                                                        .enroll(code = code, leaseStore = leaseStore)
+                                                    resolved to res
                                                 }
                                                 authLoading = false
                                                 if (enrollResult.ok) {
+                                                    val newDeviceId = enrollResult.deviceId.orEmpty()
+                                                    val newToken = enrollResult.deviceToken.orEmpty()
                                                     syncStore.saveConfig(
-                                                        initialConfig.copy(
-                                                            deviceId = enrollResult.deviceId.orEmpty(),
-                                                            deviceToken = enrollResult.deviceToken.orEmpty(),
+                                                        syncStore.loadConfig().copy(
+                                                            backendUrl = reachableUrl,
+                                                            deviceId = newDeviceId,
+                                                            deviceToken = newToken,
                                                             serverPublicKeySpki = enrollResult.serverPublicKeySpki.orEmpty(),
                                                         ),
                                                     )
+                                                    // Immediately upload installed apps so Parent Web sees the paired device + apps
+                                                    if (newDeviceId.isNotBlank()) {
+                                                        scope.launch(Dispatchers.IO) {
+                                                            val detected = InstalledAppsScanner.scanInstalledApps(this@MainActivity)
+                                                            if (detected.isNotEmpty()) {
+                                                                BackendSyncClient(
+                                                                    backendUrl = reachableUrl,
+                                                                    deviceToken = newToken,
+                                                                    deviceId = newDeviceId,
+                                                                ).uploadInstalledApps(detected)
+                                                            }
+                                                        }
+                                                    }
                                                     switchMode(AppMode.CHILD_LAUNCHER)
                                                 } else {
                                                     authError = "Kód sa nepodarilo overiť. Skontroluj kód od rodiča."

@@ -486,9 +486,9 @@ fun OnboardingScreen(
 
                         OutlinedTextField(
                             value = pairCode,
-                            onValueChange = { pairCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
-                            label = { Text("6-miestny kód") },
-                            placeholder = { Text("napr. 482910") },
+                            onValueChange = { pairCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(16) },
+                            label = { Text("Párovací kód") },
+                            placeholder = { Text("napr. AEG-7F3A9C1B alebo 482910") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )

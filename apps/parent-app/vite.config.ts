@@ -5,6 +5,10 @@ const root = path.resolve(__dirname);
 
 export default defineConfig({
   base: './',
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+  },
   resolve: {
     alias: {
       '@shared-core/brand': path.join(root, '../../packages/shared-core/src/brand/tokens.ts'),

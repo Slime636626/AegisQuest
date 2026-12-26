@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ParentApiClient } from '../lib/api-client';
+import { ParentApiClient, readDefaultBaseUrl } from '../lib/api-client';
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -128,5 +128,25 @@ describe('ParentApiClient', () => {
     unsub();
     expect(closed).toBe(true);
     expect(connected).toBe(false);
+  });
+
+  it('resolves default backend URL dynamically from window.location.hostname', () => {
+    const g = globalThis as unknown as {
+      window?: { location?: { protocol?: string; hostname?: string } };
+    };
+    const prev = g.window;
+    try {
+      g.window = { location: { protocol: 'http:', hostname: '10.0.2.2' } };
+      expect(readDefaultBaseUrl()).toBe('http://10.0.2.2:4000');
+
+      g.window = { location: { protocol: 'http:', hostname: 'localhost' } };
+      expect(readDefaultBaseUrl()).toBe('http://localhost:4000');
+
+      delete g.window;
+      expect(readDefaultBaseUrl()).toBe('http://localhost:4000');
+    } finally {
+      if (prev === undefined) delete g.window;
+      else g.window = prev;
+    }
   });
 });

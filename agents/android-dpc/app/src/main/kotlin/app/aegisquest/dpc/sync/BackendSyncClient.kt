@@ -184,11 +184,14 @@ class BackendSyncClient(
 
         return runCatching {
             val json = JSONObject(http.body)
+            val deviceObj = json.optJSONObject("device")
             val enrolledDeviceId = json.optString("deviceId")
-                .ifBlank { json.optJSONObject("device")?.optString("id", "").orEmpty() }
+                .ifBlank { deviceObj?.optString("deviceId", "").orEmpty() }
+                .ifBlank { deviceObj?.optString("id", "").orEmpty() }
             val token = json.optString("deviceToken")
                 .ifBlank { json.optString("token", "") }
-            val pubKeySpki = json.optString("serverPublicKey")
+            val pubKeySpki = json.optString("serverPublicKeyPem")
+                .ifBlank { json.optString("serverPublicKey", "") }
                 .ifBlank { json.optString("publicKey", "") }
 
             val pubKey = if (pubKeySpki.isNotBlank()) {
@@ -496,6 +499,45 @@ class BackendSyncClient(
             HttpResult(ok = false, statusCode = 0, body = "", error = e.message ?: e.javaClass.simpleName)
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    companion object {
+        fun checkHealth(url: String, timeoutMs: Int = 1_500): Boolean {
+            val base = url.trim().trimEnd('/')
+            if (base.isEmpty()) return false
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL("$base/api/health").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    useCaches = false
+                }
+                conn.responseCode in 200..299
+            } catch (_: Exception) {
+                false
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        fun resolveReachableBackendUrl(
+            preferredUrl: String = SyncConfig.DEFAULT_BACKEND_URL,
+            timeoutMs: Int = 1_500,
+        ): String {
+            val candidates = listOf(
+                preferredUrl.trim().trimEnd('/'),
+                "http://127.0.0.1:4000",
+                "http://10.0.2.2:4000",
+            ).filter { it.isNotEmpty() }.distinct()
+
+            for (candidate in candidates) {
+                if (checkHealth(candidate, timeoutMs)) {
+                    return candidate
+                }
+            }
+            return preferredUrl.trim().trimEnd('/').ifBlank { SyncConfig.DEFAULT_BACKEND_URL }
         }
     }
 }

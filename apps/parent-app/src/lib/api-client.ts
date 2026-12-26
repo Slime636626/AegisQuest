@@ -51,13 +51,23 @@ export interface ParentApiClientConfig {
 const TOKEN_KEY = 'aegisquest.parent.token';
 const SESSION_KEY = 'aegisquest.parent.session';
 
-function readDefaultBaseUrl(): string {
+export function readDefaultBaseUrl(): string {
   try {
     const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
     const raw = env?.VITE_API_URL;
     if (raw && raw.trim().length > 0) return raw.replace(/\/+$/, '');
   } catch {
     // Ignore in non-Vite environments
+  }
+  try {
+    const loc = (globalThis as unknown as { window?: { location?: { protocol?: string; hostname?: string } } })
+      .window?.location;
+    if (loc?.hostname && loc.hostname.trim().length > 0) {
+      const protocol = loc.protocol && loc.protocol.startsWith('http') ? loc.protocol : 'http:';
+      return `${protocol}//${loc.hostname}:4000`;
+    }
+  } catch {
+    // Ignore in non-browser environments
   }
   return 'http://localhost:4000';
 }

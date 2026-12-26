@@ -152,6 +152,48 @@ class BackendSyncClientTest {
         assertFalse(res.signatureVerified)
     }
 
+    @Test
+    fun `enroll parses nested device deviceId and serverPublicKeyPem`() {
+        val altServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val altUrl = "http://127.0.0.1:${altServer.address.port}"
+        val pubKeySpki = Es256Verifier.encodeBase64Url(keyPair.public.encoded)
+        altServer.createContext("/api/devices/enroll") { exchange ->
+            val resp = JSONObject().apply {
+                put("device", JSONObject().put("deviceId", "dev-nested-42"))
+                put("deviceToken", "tok-nested-99")
+                put("serverPublicKeyPem", pubKeySpki)
+            }.toString().toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(201, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        altServer.createContext("/api/health") { exchange ->
+            val resp = """{"ok":true}""".toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, resp.size.toLong())
+            exchange.responseBody.use { it.write(resp) }
+        }
+        altServer.start()
+        try {
+            val enroll = BackendSyncClient(backendUrl = altUrl).enroll(code = "AEG-7F3A9C1B")
+            assertTrue(enroll.ok)
+            assertEquals("dev-nested-42", enroll.deviceId)
+            assertEquals("tok-nested-99", enroll.deviceToken)
+            assertEquals(pubKeySpki, enroll.serverPublicKeySpki)
+
+            assertTrue(BackendSyncClient.checkHealth(altUrl))
+            assertEquals(altUrl, BackendSyncClient.resolveReachableBackendUrl(altUrl))
+        } finally {
+            altServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `resolveReachableBackendUrl falls back to preferred when unreachable`() {
+        val unreachable = "http://127.0.0.1:1"
+        assertFalse(BackendSyncClient.checkHealth(unreachable, timeoutMs = 200))
+        val resolved = BackendSyncClient.resolveReachableBackendUrl(unreachable, timeoutMs = 200)
+        assertTrue(resolved.startsWith("http://"))
+    }
+
     private fun signCanonical(payloadJson: String): String {
         val canonical = Es256Verifier.canonicalizeJson(payloadJson)
         val signer = Signature.getInstance("SHA256withECDSA")
