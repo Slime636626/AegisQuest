@@ -1,24 +1,25 @@
 :root {
-  --bg-canvas: #F9F9F8;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #F2F2EE;
-  --border: #E4E4E0;
-  --border-strong: #D1D1CC;
-  --text-primary: #141413;
-  --text-guard: #18181B;
-  --text-muted: #52525B;
-  --safe: #15803D;
-  --safe-soft: #ECFDF3;
-  --pending: #CA8A04;
-  --pending-soft: #FEF9C3;
+  --bg-canvas: #141413;
+  --bg-surface: #20201E;
+  --bg-subtle: #292926;
+  --border: #34342F;
+  --border-strong: #46463F;
+  --text-primary: #F5F5F0;
+  --text-guard: #F5F5F0;
+  --text-muted: #A8A8A0;
+  --safe: #22C55E;
+  --safe-soft: rgba(34, 197, 94, 0.14);
+  --pending: #EAB308;
+  --pending-soft: rgba(234, 179, 8, 0.16);
   --gold: #EAB308;
-  --danger: #DC2626;
-  --danger-soft: #FEF2F2;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --shadow-sm: 0 1px 2px rgba(20, 20, 19, 0.05);
-  --shadow-md: 0 4px 12px rgba(20, 20, 19, 0.07);
+  --gold-bright: #FACC15;
+  --danger: #EF4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4);
 }
 
 *,
@@ -140,8 +141,9 @@ textarea:focus-visible {
 }
 
 .nav-btn.active {
-  background: var(--text-guard);
-  color: #F9F9F8;
+  background: var(--gold);
+  color: #141413;
+  font-weight: 700;
 }
 
 .nav-badge {
@@ -388,13 +390,15 @@ textarea:focus-visible {
 }
 
 .btn-primary {
-  background: var(--text-guard);
-  border-color: var(--text-guard);
-  color: #F9F9F8;
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #141413;
+  font-weight: 700;
 }
 
 .btn-primary:hover {
-  background: #2C2C2A;
+  background: var(--gold-bright);
+  border-color: var(--gold-bright);
 }
 
 .btn-safe {
@@ -608,8 +612,8 @@ th {
 
 /* Spacious Apple-HIG Redesign Enhancements */
 .card {
-  border-radius: var(--radius-lg);
-  padding: 22px;
+  border-radius: 18px;
+  padding: 20px 24px;
   gap: 14px;
 }
 

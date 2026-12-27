@@ -42,8 +42,8 @@ data class ChildProfile(
     val name: String,
     val age: Int = 10,
     val xp: Int = 0,
-    val coins: Int = 0,            // 🪙 Parent-only currency (quests, valued habits, direct parent grant)
-    val cosmeticGems: Int = 50,    // ✨ Cosmetic currency (habits, goals, streaks, mini-game)
+    val coins: Int = 0,            // 💎 Time Gems — Parent-only currency (quests, valued habits, direct parent grant)
+    val cosmeticGems: Int = 50,    // 🪙 Coins — Cosmetic currency (habits, goals, streaks, mini-game)
     val level: Int = 1,
     val streakDays: Int = 0,
     val dailyLimitMinutes: Int = 120,
@@ -92,6 +92,64 @@ data class RewardItem(
     val bonusMinutes: Int = 15,
     val redeemedCount: Int = 0,
 )
+
+object ShopStarterPack {
+    fun defaultItems(): List<RewardItem> = listOf(
+        RewardItem(
+            id = "starter_15m",
+            title = "+15 min času navyše",
+            description = "Okamžitý bonus k dnešnému času.",
+            costCoins = 20,
+            bonusMinutes = 15,
+        ),
+        RewardItem(
+            id = "starter_30m_weekend",
+            title = "+30 min víkendový bonus",
+            description = "Extra čas na víkendové hranie.",
+            costCoins = 35,
+            bonusMinutes = 30,
+        ),
+        RewardItem(
+            id = "starter_movie",
+            title = "Výber filmu na rodinný večer",
+            description = "Dnes vyberáš film pre celú rodinu.",
+            costCoins = 50,
+            bonusMinutes = 0,
+        ),
+        RewardItem(
+            id = "starter_dinner",
+            title = "Obľúbená večera podľa výberu",
+            description = "Rodič pripraví alebo objedná tvoju obľúbenú večeru.",
+            costCoins = 60,
+            bonusMinutes = 0,
+        ),
+        RewardItem(
+            id = "starter_1h_game",
+            title = "1 hodina bez limitu na obľúbenú hru",
+            description = "60 minút navyše na vybranú hru.",
+            costCoins = 75,
+            bonusMinutes = 60,
+        ),
+    )
+
+    fun addStarterPack(existing: List<RewardItem>): List<RewardItem> {
+        val existingTitles = existing.map { it.title.trim().lowercase() }.toSet()
+        val toAdd = defaultItems().filter { it.title.trim().lowercase() !in existingTitles }
+        return existing + toAdd
+    }
+
+    fun upsertReward(existing: List<RewardItem>, reward: RewardItem): List<RewardItem> {
+        val idx = existing.indexOfFirst { it.id == reward.id }
+        return if (idx >= 0) {
+            existing.toMutableList().apply { set(idx, reward) }
+        } else {
+            existing + reward
+        }
+    }
+
+    fun deleteReward(existing: List<RewardItem>, rewardId: String): List<RewardItem> =
+        existing.filterNot { it.id == rewardId }
+}
 
 data class AppRule(
     val packageName: String,

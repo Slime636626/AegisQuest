@@ -38,6 +38,17 @@ import {
   applyParentMessage,
   applyGrantCoins,
   applyCoParentUpdate,
+  applyAddChild,
+  applyAddStarterPack,
+  applyUpsertShopReward,
+  applyDeleteShopReward,
+  applyDailyLimitToAllChildren,
+  adjustDailyLimitForAllChildren,
+  applyGrantTimeGemsToAllChildren,
+  applyChildAppOverride,
+  applyAppLimitsToAllChildren,
+  applyUpdateChildProfile,
+  applyRemoveChild,
 } from './lib/firestore-state-adapter';
 import {
   generateTotpSecretBase32,
@@ -59,6 +70,7 @@ import {
   type HolidayMatchRule,
   type HabitGoalItem,
   type ParentMessageItem,
+  type RewardShopItem,
   SUPPORTED_COUNTRIES,
   WEB_FILTER_PRESETS,
   buildDefaultCategoryLimits,
@@ -269,6 +281,29 @@ export function mountParentApp(root: HTMLElement): void {
   let rawFamilyState: RawAndroidFamilyState | null = null;
   let unsubFirestore: (() => void) | null = null;
 
+  let developerMode = false;
+  try {
+    developerMode = globalThis.localStorage?.getItem('aegisquest_dev_mode') === '1';
+  } catch {
+    developerMode = false;
+  }
+  let firestoreStatus: 'IDLE' | 'CONNECTED' | 'ERROR' = 'IDLE';
+  let lastPullAt = '—';
+  let lastPushAt = '—';
+  let lastLatencyMs: number | null = null;
+  let lastSyncError = '';
+  const syncLogs: string[] = [];
+  let editingReward: RewardShopItem | null = null;
+  let selectedChildScope = 'ALL';
+  let addChildFormOpen = false;
+  let editingChildId: string | null = null;
+
+  const pushSyncLog = (msg: string): void => {
+    const stamp = new Date().toISOString().slice(11, 19);
+    syncLogs.unshift(`[${stamp}] ${msg}`);
+    if (syncLogs.length > 20) syncLogs.length = 20;
+  };
+
   const commitRawState = async (nextRaw: RawAndroidFamilyState): Promise<void> => {
     rawFamilyState = nextRaw;
     state = {
@@ -278,20 +313,35 @@ export function mountParentApp(root: HTMLElement): void {
     };
     render();
     if (firebaseReady && activeFamilyId) {
-      await saveFamilyToFirestore(
-        activeFamilyId,
-        {
-          ownerUid: String(nextRaw.ownerUid ?? activeUserUid ?? activeFamilyId),
-          familyName: String(nextRaw.familyName ?? 'Family'),
-          parentEmail: String(nextRaw.parentEmail ?? activeUserEmail),
-          coParentEmails: Array.isArray(nextRaw.coParentEmails)
-            ? nextRaw.coParentEmails.map(String)
-            : [],
-          totpSecret: typeof nextRaw.totpSecret === 'string' ? nextRaw.totpSecret : undefined,
-          stateJson: JSON.stringify(nextRaw),
-        },
-        firebaseConfig,
-      ).catch(() => undefined);
+      const started = performance.now();
+      try {
+        await saveFamilyToFirestore(
+          activeFamilyId,
+          {
+            ownerUid: String(nextRaw.ownerUid ?? activeUserUid ?? activeFamilyId),
+            familyName: String(nextRaw.familyName ?? 'Family'),
+            parentEmail: String(nextRaw.parentEmail ?? activeUserEmail),
+            coParentEmails: Array.isArray(nextRaw.coParentEmails)
+              ? nextRaw.coParentEmails.map(String)
+              : [],
+            totpSecret: typeof nextRaw.totpSecret === 'string' ? nextRaw.totpSecret : undefined,
+            stateJson: JSON.stringify(nextRaw),
+          },
+          firebaseConfig,
+        );
+        lastLatencyMs = Math.round(performance.now() - started);
+        lastPushAt = new Date().toISOString().slice(11, 19);
+        firestoreStatus = 'CONNECTED';
+        lastSyncError = '';
+        pushSyncLog(`PUSH OK (${lastLatencyMs} ms) → families/${activeFamilyId}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        firestoreStatus = 'ERROR';
+        lastSyncError = msg;
+        pushSyncLog(`PUSH ERROR: ${msg}`);
+        showToast(`Sync error: ${msg}`);
+      }
+      if (state.activeTab === 'settings') render();
     }
   };
 
@@ -301,11 +351,16 @@ export function mountParentApp(root: HTMLElement): void {
       unsubFirestore = null;
     }
     activeFamilyId = familyId;
+    firestoreStatus = 'CONNECTED';
+    pushSyncLog(`SUBSCRIBE → families/${familyId}`);
     unsubFirestore = subscribeFamilyFromFirestore(
       familyId,
       (docData) => {
         isLive = true;
         sseConnected = true;
+        firestoreStatus = 'CONNECTED';
+        lastPullAt = new Date().toISOString().slice(11, 19);
+        pushSyncLog(`PULL OK ← families/${familyId}`);
         if (typeof docData.stateJson === 'string' && docData.stateJson.trim().startsWith('{')) {
           try {
             const parsed = JSON.parse(docData.stateJson) as RawAndroidFamilyState;
@@ -324,6 +379,13 @@ export function mountParentApp(root: HTMLElement): void {
         render();
       },
       firebaseConfig,
+      (err) => {
+        firestoreStatus = 'ERROR';
+        lastSyncError = err.message || String(err);
+        pushSyncLog(`LISTENER ERROR: ${lastSyncError}`);
+        showToast(`Sync error: ${lastSyncError}`);
+        render();
+      },
     );
   };
 
@@ -734,15 +796,10 @@ export function mountParentApp(root: HTMLElement): void {
 
   const renderOverview = (): string => {
     const L = state.locale;
-    if (!api.getToken()) {
+    if (!api.getToken() && !activeUserUid) {
       return `
         <section class="card" style="max-width:540px">
-          <div class="row">
-            <h2 class="card-title">${icons.shield(20)} ${esc(gl(L, 'welcomeTitle'))}</h2>
-            <span class="status-pill ${firebaseReady ? 'pill-safe' : 'pill-pending'}">
-              ${firebaseReady ? esc(gl(L, 'firebaseReady')) : esc(gl(L, 'firebaseFallback'))}
-            </span>
-          </div>
+          <h2 class="card-title">${icons.shield(20)} ${esc(gl(L, 'welcomeTitle'))}</h2>
           <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'welcomeSubtitle'))}</p>
           <div class="row-wrap">
             <button class="btn btn-primary" data-action="open-auth">${esc(gl(L, 'signIn'))}</button>
@@ -844,12 +901,13 @@ export function mountParentApp(root: HTMLElement): void {
 
                 <div class="row-wrap" style="justify-content:space-between;padding-top:4px">
                   <div class="row-wrap">
-                    <span class="status-pill pill-neutral tabular">✨ ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
-                    <span class="status-pill pill-pending tabular">🪙 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
+                    <span class="status-pill pill-neutral tabular">🪙 ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
+                    <span class="status-pill pill-pending tabular">💎 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
                   </div>
                   <div class="row-wrap">
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 🪙</button>
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 🪙</button>
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
+                    <button class="btn" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
                   </div>
                 </div>
 
@@ -875,12 +933,13 @@ export function mountParentApp(root: HTMLElement): void {
                             return `
                               <div class="row-wrap" style="justify-content:space-between;padding-top:4px">
                   <div class="row-wrap">
-                    <span class="status-pill pill-neutral tabular">✨ ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
-                    <span class="status-pill pill-pending tabular">🪙 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
+                    <span class="status-pill pill-neutral tabular">🪙 ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
+                    <span class="status-pill pill-pending tabular">💎 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
                   </div>
                   <div class="row-wrap">
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 🪙</button>
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 🪙</button>
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
+                    <button class="btn" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
                   </div>
                 </div>
 
@@ -1336,7 +1395,7 @@ export function mountParentApp(root: HTMLElement): void {
                                      }
                                    </div>
                                    <div style="font-size:11px;color:var(--text-muted)">
-                                     ${esc(rule.packageName)} · <span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
+                                     ${developerMode ? `${esc(rule.packageName)} · ` : ''}<span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
                                    </div>
                                  </div>
                                  <div class="row-wrap">
@@ -1604,6 +1663,391 @@ export function mountParentApp(root: HTMLElement): void {
     `;
   };
 
+  const renderChildren = (): string => {
+    const L = state.locale;
+    const baseApps = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
+    const activeChild =
+      selectedChildScope === 'ALL'
+        ? null
+        : state.children.find((c) => c.id === selectedChildScope) ?? null;
+
+    if (selectedChildScope !== 'ALL' && !activeChild) {
+      selectedChildScope = 'ALL';
+    }
+
+    const scopeBar = `
+      <section class="card" style="padding:14px 18px">
+        <div class="row-wrap" style="justify-content:space-between">
+          <div class="row-wrap">
+            <button
+              class="btn ${selectedChildScope === 'ALL' ? 'btn-primary' : ''}"
+              data-action="select-child-scope"
+              data-scope="ALL"
+            >
+              ${esc(gl(L, 'allChildrenScope'))}
+            </button>
+            ${state.children
+              .map(
+                (c) => `
+                  <button
+                    class="btn ${selectedChildScope === c.id ? 'btn-primary' : ''}"
+                    data-action="select-child-scope"
+                    data-scope="${esc(c.id)}"
+                  >
+                    ${esc(c.name)} · ${c.age}y
+                  </button>
+                `,
+              )
+              .join('')}
+          </div>
+          <button class="btn btn-safe" data-action="toggle-add-child-form">${esc(gl(L, 'addChildScopeBtn'))}</button>
+        </div>
+        ${
+          addChildFormOpen
+            ? `<div class="row" style="flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border)">
+                 <input id="children-new-name" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
+                 <input id="children-new-age" class="input tabular" type="number" min="1" max="21" value="10" style="width:90px" placeholder="${esc(gl(L, 'childAgePlaceholder'))}" />
+                 <button class="btn btn-primary" data-action="children-add-child">${esc(gl(L, 'addChildBtn'))}</button>
+               </div>`
+            : ''
+        }
+      </section>
+    `;
+
+    if (!activeChild) {
+      return `
+        ${scopeBar}
+        <section class="card">
+          <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'bulkDailyLimitTitle'))}</h2>
+          <div class="row-wrap">
+            ${[60, 90, 120, 180]
+              .map(
+                (m) => `<button class="chip" style="cursor:pointer" data-action="bulk-limit-preset" data-minutes="${m}">${m} min</button>`,
+              )
+              .join('')}
+            <button class="btn" data-action="bulk-limit-delta" data-delta="-15">−15 min</button>
+            <button class="btn" data-action="bulk-limit-delta" data-delta="15">+15 min</button>
+            <input id="bulk-limit-input" class="input tabular" type="number" min="15" max="720" value="120" style="width:96px" />
+            <button class="btn btn-primary" data-action="bulk-limit-apply">${esc(gl(L, 'applyToAllBtn'))}</button>
+          </div>
+          <div class="row-wrap" style="padding-top:8px;border-top:1px solid var(--border)">
+            <span style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'parentCoinsLabel'))}:</span>
+            <button class="chip" style="cursor:pointer" data-action="bulk-grant-gems" data-amount="10">+10 💎</button>
+            <button class="chip" style="cursor:pointer" data-action="bulk-grant-gems" data-amount="25">+25 💎</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="row" style="flex-wrap:wrap">
+            <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'bulkAppRulesTitle'))}</h2>
+            ${
+              baseApps.length > 0
+                ? `<button class="btn btn-primary" data-action="bulk-apps-apply">${esc(gl(L, 'applyToAllBtn'))}</button>`
+                : ''
+            }
+          </div>
+          ${
+            baseApps.length === 0
+              ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noAppsForChildYet'))}</div>`
+              : `<div style="display:flex;flex-direction:column;gap:8px">
+                   ${baseApps
+                     .map((rule) => {
+                       const isBlocked = rule.blocked || rule.dailyLimitMinutes === 0;
+                       return `
+                         <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap">
+                           <div>
+                             <div style="font-size:13px;font-weight:600">${esc(rule.label)}</div>
+                             ${
+                               developerMode
+                                 ? `<div style="font-size:11px;color:var(--text-muted)">${esc(rule.packageName)}</div>`
+                                 : ''
+                             }
+                           </div>
+                           <div class="row-wrap">
+                             <input
+                               class="input tabular"
+                               type="number"
+                               min="0"
+                               max="1440"
+                               style="width:86px"
+                               data-bulk-app-pkg="${esc(rule.packageName)}"
+                               value="${rule.dailyLimitMinutes}"
+                             />
+                             <button
+                               class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                               data-action="toggle-app-block"
+                               data-pkg="${esc(rule.packageName)}"
+                               data-label="${esc(rule.label)}"
+                             >
+                               ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
+                             </button>
+                           </div>
+                         </div>
+                       `;
+                     })
+                     .join('')}
+                 </div>`
+          }
+        </section>
+
+        ${
+          state.children.length === 0
+            ? `<section class="card"><div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noChildrenAddedYet'))}</div></section>`
+            : `<div class="grid-2">
+                 ${state.children
+                   .map((c) => {
+                     const pct = poolPercent(c.sharedPool);
+                     const rem = Math.max(0, c.sharedPool.limitMinutes - c.sharedPool.usedMinutes);
+                     const tier = remainingTimeColorTier(rem, c.sharedPool.limitMinutes);
+                     return `
+                       <article class="card">
+                         <div class="row">
+                           <div>
+                             <h3 class="card-title">${esc(c.name)} · ${c.age}y</h3>
+                             <div class="row-wrap" style="margin-top:6px">
+                               <span class="status-pill pill-neutral tabular">🪙 ${c.cosmeticGems ?? 50} Coins</span>
+                               <span class="status-pill pill-pending tabular">💎 ${c.coins ?? 0} Time Gems</span>
+                             </div>
+                           </div>
+                           <span class="status-pill ${tier === 'red' ? 'pill-danger' : tier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular">
+                             ${c.sharedPool.usedMinutes} / ${c.sharedPool.limitMinutes} min
+                           </span>
+                         </div>
+                         <div class="progress-track">
+                           <div class="progress-fill time-bar-${tier}" style="width:${pct}%"></div>
+                         </div>
+                         <div class="row" style="justify-content:flex-end">
+                           <button class="btn btn-primary" data-action="select-child-scope" data-scope="${esc(c.id)}">
+                             ${esc(gl(L, 'setRulesBtn'))}
+                           </button>
+                         </div>
+                       </article>
+                     `;
+                   })
+                   .join('')}
+               </div>`
+        }
+      `;
+    }
+
+    const overridesByPkg = new Map<string, AppLimitRule>();
+    for (const o of activeChild.appOverrides ?? []) {
+      overridesByPkg.set(o.packageName, o);
+    }
+    const mergedChildApps = baseApps.map((r) => overridesByPkg.get(r.packageName) ?? r);
+    const pct = poolPercent(activeChild.sharedPool);
+    const rem = Math.max(0, activeChild.sharedPool.limitMinutes - activeChild.sharedPool.usedMinutes);
+    const tier = remainingTimeColorTier(rem, activeChild.sharedPool.limitMinutes);
+    const isEditingThis = editingChildId === activeChild.id;
+
+    return `
+      ${scopeBar}
+      <section class="card">
+        <div class="row" style="flex-wrap:wrap">
+          ${
+            isEditingThis
+              ? `<div class="row-wrap" style="flex:1">
+                   <input id="edit-child-name" class="input" style="max-width:220px" value="${esc(activeChild.name)}" />
+                   <input id="edit-child-age" class="input tabular" type="number" min="1" max="21" style="width:90px" value="${activeChild.age}" />
+                   <button class="btn btn-primary" data-action="save-child-profile" data-id="${esc(activeChild.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
+                   <button class="btn" data-action="cancel-edit-child">${esc(t(L, 'common.cancel'))}</button>
+                 </div>`
+              : `<div>
+                   <h2 class="card-title">${esc(activeChild.name)} · ${activeChild.age}y</h2>
+                   <div class="row-wrap" style="margin-top:6px">
+                     <span class="status-pill pill-neutral tabular">🪙 ${activeChild.cosmeticGems ?? 50} Coins</span>
+                     <span class="status-pill pill-pending tabular">💎 ${activeChild.coins ?? 0} Time Gems</span>
+                     <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="10">+10 💎</button>
+                     <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="25">+25 💎</button>
+                   </div>
+                 </div>
+                 <div class="row-wrap">
+                   <button class="btn" data-action="start-edit-child" data-id="${esc(activeChild.id)}">${esc(gl(L, 'editChildBtn'))}</button>
+                   <button class="btn btn-danger" data-action="remove-child" data-id="${esc(activeChild.id)}">${esc(gl(L, 'deleteChildBtn'))}</button>
+                 </div>`
+          }
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill time-bar-${tier}" style="width:${pct}%"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'individualDailyLimitTitle'))}</h2>
+        <div class="row-wrap">
+          ${[60, 90, 120, 180]
+            .map(
+              (m) => `<button class="chip" style="cursor:pointer" data-action="child-limit-preset" data-id="${esc(activeChild.id)}" data-minutes="${m}">${m} min</button>`,
+            )
+            .join('')}
+          <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="-15">−15 min</button>
+          <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="15">+15 min</button>
+          <input id="child-limit-input" class="input tabular" type="number" min="15" max="720" value="${activeChild.sharedPool.limitMinutes}" style="width:96px" />
+          <button class="btn btn-primary" data-action="child-limit-apply" data-id="${esc(activeChild.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'individualAppRulesTitle'))}</h2>
+        ${
+          mergedChildApps.length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noAppsForChildYet'))}</div>`
+            : `<div style="display:flex;flex-direction:column;gap:8px">
+                 ${mergedChildApps
+                   .map((rule) => {
+                     const isBlocked = rule.blocked || rule.dailyLimitMinutes === 0;
+                     return `
+                       <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap">
+                         <div>
+                           <div style="font-size:13px;font-weight:600">${esc(rule.label)}</div>
+                           ${
+                             developerMode
+                               ? `<div style="font-size:11px;color:var(--text-muted)">${esc(rule.packageName)}</div>`
+                               : ''
+                           }
+                         </div>
+                         <div class="row-wrap">
+                           <input
+                             class="input tabular"
+                             type="number"
+                             min="0"
+                             max="1440"
+                             style="width:86px"
+                             data-child-app-limit-id="${esc(activeChild.id)}"
+                             data-child-app-limit-pkg="${esc(rule.packageName)}"
+                             data-child-app-limit-label="${esc(rule.label)}"
+                             value="${rule.dailyLimitMinutes}"
+                           />
+                           <button
+                             class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                             data-action="child-toggle-app-block"
+                             data-id="${esc(activeChild.id)}"
+                             data-pkg="${esc(rule.packageName)}"
+                             data-label="${esc(rule.label)}"
+                           >
+                             ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
+                           </button>
+                         </div>
+                       </div>
+                     `;
+                   })
+                   .join('')}
+               </div>`
+        }
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
+        <div class="row" style="flex-wrap:wrap">
+          <input id="child-pm-text" class="input" style="flex:1;min-width:220px" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
+          <button class="btn btn-primary" data-action="child-send-message" data-id="${esc(activeChild.id)}">${esc(gl(L, 'sendParentMessageBtn'))}</button>
+        </div>
+      </section>
+    `;
+  };
+
+  const renderShop = (): string => {
+    const L = state.locale;
+    const rewards = state.rewards ?? [];
+    return `
+      <section class="card">
+        <div class="row" style="flex-wrap:wrap">
+          <h2 class="card-title">${icons.gift ? icons.gift(18) : icons.check(18)} ${esc(gl(L, 'navShop'))}</h2>
+          <div class="row-wrap">
+            <button class="btn btn-safe" data-action="shop-add-starter-pack">${esc(gl(L, 'shopAddStarterPack'))}</button>
+            <button class="btn btn-primary" data-action="shop-new-reward">${esc(gl(L, 'shopNewReward'))}</button>
+          </div>
+        </div>
+        ${
+          rewards.length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'shopEmpty'))}</div>`
+            : `<div class="grid-2">
+                 ${rewards
+                   .map(
+                     (rw) => `
+                       <article class="routine-card">
+                         <div class="row" style="flex-wrap:wrap">
+                           <strong>${esc(rw.title)}</strong>
+                           <span class="status-pill pill-pending tabular">💎 ${rw.costCoins} Time Gems</span>
+                         </div>
+                         ${rw.description ? `<div style="font-size:13px;color:var(--text-muted)">${esc(rw.description)}</div>` : ''}
+                         <div class="row" style="flex-wrap:wrap">
+                           <span class="status-pill pill-neutral tabular">${rw.bonusMinutes > 0 ? `+${rw.bonusMinutes} min` : 'Real-world'}</span>
+                           <div class="row-wrap">
+                             <button class="btn" data-action="shop-edit-reward" data-id="${esc(rw.id)}">${esc(gl(L, 'shopEditBtn'))}</button>
+                             <button class="btn btn-danger" data-action="shop-delete-reward" data-id="${esc(rw.id)}">${esc(gl(L, 'shopDeleteBtn'))}</button>
+                           </div>
+                         </div>
+                       </article>
+                     `,
+                   )
+                   .join('')}
+               </div>`
+        }
+      </section>
+    `;
+  };
+
+  const renderSettings = (): string => {
+    const L = state.locale;
+    return `
+      <section class="card">
+        <div class="row" style="flex-wrap:wrap">
+          <div>
+            <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'devModeLabel'))}</h2>
+            <div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'devModeDesc'))}</div>
+          </div>
+          <button
+            class="toggle ${developerMode ? 'on' : ''}"
+            data-action="toggle-dev-mode"
+            role="switch"
+            aria-checked="${developerMode}"
+            aria-label="${esc(gl(L, 'devModeLabel'))}"
+          ></button>
+        </div>
+      </section>
+
+      ${
+        developerMode
+          ? `<section class="card">
+               <div class="row" style="flex-wrap:wrap">
+                 <h2 class="card-title">Developer Diagnostics</h2>
+                 <button class="btn btn-primary" data-action="dev-test-ping">Test Sync Ping</button>
+               </div>
+               <div class="grid-2" style="font-size:13px">
+                 <div><strong>Auth UID:</strong> ${esc(activeUserUid ?? '—')}</div>
+                 <div><strong>Auth Email:</strong> ${esc(activeUserEmail || '—')}</div>
+                 <div><strong>Firestore Status:</strong> <span class="status-pill ${firestoreStatus === 'CONNECTED' ? 'pill-safe' : firestoreStatus === 'ERROR' ? 'pill-danger' : 'pill-neutral'}">${firestoreStatus}</span></div>
+                 <div><strong>Doc Path:</strong> ${esc(activeFamilyId ? `families/${activeFamilyId}` : '—')}</div>
+                 <div><strong>Last Pull:</strong> ${esc(lastPullAt)}</div>
+                 <div><strong>Last Push:</strong> ${esc(lastPushAt)}</div>
+                 <div><strong>Last Latency:</strong> ${lastLatencyMs !== null ? `${lastLatencyMs} ms` : '—'}</div>
+                 <div><strong>Last Error:</strong> ${esc(lastSyncError || 'none')}</div>
+               </div>
+               <div class="code-block">${esc(syncLogs.length > 0 ? syncLogs.join('\n') : 'No sync events yet.')}</div>
+               <details class="editor-details">
+                 <summary><span>Raw stateJson</span><span>▾</span></summary>
+                 <div class="code-block">${esc(rawFamilyState ? JSON.stringify(rawFamilyState, null, 2) : '{}')}</div>
+               </details>
+             </section>`
+          : ''
+      }
+
+      <section class="card">
+        <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'gdprSection'))}</h2>
+        <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'gdprDesc'))}</p>
+        <div class="row-wrap">
+          <button class="btn btn-primary" data-action="gdpr-export">
+            ${icons.download(16)} ${esc(t(L, 'parent.gdprExport'))}
+          </button>
+          <button class="btn btn-danger" data-action="gdpr-open-erase">
+            ${icons.trash(16)} ${esc(t(L, 'parent.gdprErase'))}
+          </button>
+        </div>
+      </section>
+    `;
+  };
+
   const renderDevices = (): string => {
     const L = state.locale;
     const platforms: GuardState['enrollmentPlatform'][] = [
@@ -1776,22 +2220,31 @@ export function mountParentApp(root: HTMLElement): void {
     const session = api.getSession();
     const navItems: { id: GuardState['activeTab']; label: string; icon: string; badge?: number }[] = [
       { id: 'overview', label: gl(L, 'navOverview'), icon: icons.overview(17) },
+      { id: 'children', label: gl(L, 'navChildren'), icon: icons.shield(17) },
       { id: 'rules', label: gl(L, 'navAppsWeb'), icon: icons.rules(17) },
       { id: 'location', label: gl(L, 'navRoutinesPlaces'), icon: icons.mapPin(17) },
       { id: 'inbox', label: gl(L, 'navQuestsHabits'), icon: icons.inbox(17), badge: pendingCount() },
+      { id: 'shop', label: gl(L, 'navShop'), icon: icons.check(17) },
       { id: 'devices', label: gl(L, 'navDevicesShield'), icon: icons.devices(17) },
+      { id: 'settings', label: gl(L, 'navSettings'), icon: icons.shield(17) },
     ];
 
     const body =
       state.activeTab === 'overview'
         ? renderOverview()
-        : state.activeTab === 'inbox'
-          ? renderInbox()
-          : state.activeTab === 'rules'
-            ? renderRules()
-            : state.activeTab === 'location'
-              ? renderLocation()
-              : renderDevices();
+        : state.activeTab === 'children'
+          ? renderChildren()
+          : state.activeTab === 'inbox'
+            ? renderInbox()
+            : state.activeTab === 'rules'
+              ? renderRules()
+              : state.activeTab === 'location'
+                ? renderLocation()
+                : state.activeTab === 'shop'
+                  ? renderShop()
+                  : state.activeTab === 'settings'
+                    ? renderSettings()
+                    : renderDevices();
 
     root.innerHTML = `
       <div class="shell">
@@ -1819,10 +2272,13 @@ export function mountParentApp(root: HTMLElement): void {
           </nav>
 
           <div class="sidebar-footer">
-            <div style="font-size:11px;color:var(--text-muted);padding:0 4px">
-              ${isLive ? esc(gl(L, 'liveMode')) : esc(gl(L, 'offlineMode'))}
-              · ${sseConnected ? esc(gl(L, 'sseConnected')) : esc(gl(L, 'sseOffline'))}
-            </div>
+            ${
+              developerMode
+                ? `<div style="font-size:11px;color:var(--text-muted);padding:0 4px">
+                     ${firestoreStatus}
+                   </div>`
+                : ''
+            }
             <div class="lang-toggle" role="group" aria-label="Language switcher">
               <button class="lang-btn ${L === 'sk' ? 'active' : ''}" data-action="set-locale" data-locale="sk">SK</button>
               <button class="lang-btn ${L === 'en' ? 'active' : ''}" data-action="set-locale" data-locale="en">EN</button>
@@ -1834,7 +2290,11 @@ export function mountParentApp(root: HTMLElement): void {
           <header class="topbar">
             <div>
               <h1 class="page-title">${esc(navItems.find((n) => n.id === state.activeTab)?.label ?? '')}</h1>
-              <p class="page-subtitle">${esc(t(L, 'parent.title'))} · Nordic Carbon &amp; Gold</p>
+              <p class="page-subtitle">${esc(
+                typeof rawFamilyState?.familyName === 'string' && rawFamilyState.familyName.trim()
+                  ? rawFamilyState.familyName
+                  : gl(L, 'familyHubSubtitle'),
+              )}</p>
             </div>
             <div class="row-wrap">
               <span class="status-pill ${isLive ? 'pill-safe' : 'pill-pending'}">
@@ -2166,6 +2626,26 @@ export function mountParentApp(root: HTMLElement): void {
           : ''
       }
 
+      ${
+        editingReward
+          ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
+               <div class="modal">
+                 <h2 class="card-title">${esc(gl(L, 'shopEditBtn'))}</h2>
+                 <input id="rw-title" class="input" placeholder="Title" value="${esc(editingReward.title)}" />
+                 <input id="rw-desc" class="input" placeholder="Description" value="${esc(editingReward.description)}" />
+                 <div class="row">
+                   <input id="rw-cost" class="input tabular" type="number" min="1" placeholder="Time Gems" value="${editingReward.costCoins}" />
+                   <input id="rw-bonus" class="input tabular" type="number" min="0" placeholder="Bonus min" value="${editingReward.bonusMinutes}" />
+                 </div>
+                 <div class="row-wrap" style="justify-content:flex-end">
+                   <button class="btn" data-action="shop-cancel-edit">${esc(t(L, 'common.cancel'))}</button>
+                   <button class="btn btn-primary" data-action="shop-save-edit">Save</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
+
       ${state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : ''}
     `;
 
@@ -2174,6 +2654,27 @@ export function mountParentApp(root: HTMLElement): void {
   };
 
   const bindEvents = (): void => {
+    root.querySelectorAll<HTMLInputElement>('[data-child-app-limit-pkg]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const childId = input.dataset.childAppLimitId ?? '';
+        const pkg = input.dataset.childAppLimitPkg ?? '';
+        const label = input.dataset.childAppLimitLabel ?? pkg;
+        const minutes = Math.max(0, Math.round(Number(input.value) || 0));
+        if (!childId || !pkg) return;
+        const rule: AppLimitRule = {
+          packageName: pkg,
+          label,
+          blocked: minutes === 0,
+          dailyLimitMinutes: minutes,
+        };
+        if (rawFamilyState && firebaseReady && activeFamilyId) {
+          void commitRawState(
+            applyChildAppOverride(rawFamilyState, childId, rule, activeUserEmail || 'parent'),
+          );
+        }
+      });
+    });
+
     root.querySelectorAll<HTMLInputElement>('[data-comment-id]').forEach((input) => {
       input.addEventListener('input', () => {
         draftComments.set(input.dataset.commentId ?? '', input.value);
@@ -2304,6 +2805,221 @@ export function mountParentApp(root: HTMLElement): void {
         } else if (action === 'rules-segment') {
           rulesSegment = btn.dataset.segment === 'web' ? 'web' : 'apps';
           render();
+        } else if (action === 'open-child-manage') {
+          selectedChildScope = btn.dataset.id ?? 'ALL';
+          state = { ...state, activeTab: 'children' };
+          render();
+        } else if (action === 'select-child-scope') {
+          selectedChildScope = btn.dataset.scope ?? 'ALL';
+          editingChildId = null;
+          render();
+        } else if (action === 'toggle-add-child-form') {
+          addChildFormOpen = !addChildFormOpen;
+          render();
+        } else if (action === 'children-add-child') {
+          const name = root.querySelector<HTMLInputElement>('#children-new-name')?.value.trim() ?? '';
+          const age = Number(root.querySelector<HTMLInputElement>('#children-new-age')?.value ?? 10);
+          if (!name) return;
+          addChildFormOpen = false;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyAddChild(rawFamilyState, name, Number.isFinite(age) ? age : 10, activeUserEmail || 'parent'),
+            );
+            showToast('Child added');
+          } else {
+            void api.addChild(name, Number.isFinite(age) ? age : 10).then(() => refreshOverview(true));
+          }
+        } else if (action === 'bulk-limit-preset') {
+          const m = Math.max(15, Number(btn.dataset.minutes) || 120);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyDailyLimitToAllChildren(rawFamilyState, m, activeUserEmail || 'parent'));
+            showToast(`All children set to ${m} min`);
+          }
+        } else if (action === 'bulk-limit-delta') {
+          const delta = Number(btn.dataset.delta) || 0;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(adjustDailyLimitForAllChildren(rawFamilyState, delta, activeUserEmail || 'parent'));
+            showToast(`All children ${delta >= 0 ? '+' : ''}${delta} min`);
+          }
+        } else if (action === 'bulk-limit-apply') {
+          const m = Math.max(15, Number(root.querySelector<HTMLInputElement>('#bulk-limit-input')?.value ?? 120));
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyDailyLimitToAllChildren(rawFamilyState, m, activeUserEmail || 'parent'));
+            showToast(`All children set to ${m} min`);
+          }
+        } else if (action === 'bulk-grant-gems') {
+          const amount = Math.max(0, Number(btn.dataset.amount) || 0);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyGrantTimeGemsToAllChildren(rawFamilyState, amount, activeUserEmail || 'parent'));
+            showToast(`+${amount} Time Gems to all`);
+          }
+        } else if (action === 'bulk-apps-apply') {
+          const base = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
+          const nextLimits = base.map((r) => {
+            const el = root.querySelector<HTMLInputElement>(`[data-bulk-app-pkg="${CSS.escape(r.packageName)}"]`);
+            const m = el ? Math.max(0, Math.round(Number(el.value) || 0)) : r.dailyLimitMinutes;
+            return { ...r, dailyLimitMinutes: m, blocked: m === 0 ? true : r.blocked };
+          });
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyAppLimitsToAllChildren(rawFamilyState, nextLimits, activeUserEmail || 'parent'));
+            showToast('Rules applied to all children');
+          }
+        } else if (action === 'start-edit-child') {
+          editingChildId = btn.dataset.id ?? null;
+          render();
+        } else if (action === 'cancel-edit-child') {
+          editingChildId = null;
+          render();
+        } else if (action === 'save-child-profile') {
+          const id = btn.dataset.id ?? '';
+          const name = root.querySelector<HTMLInputElement>('#edit-child-name')?.value.trim() ?? '';
+          const age = Number(root.querySelector<HTMLInputElement>('#edit-child-age')?.value ?? 10);
+          editingChildId = null;
+          if (rawFamilyState && firebaseReady && activeFamilyId && id && name) {
+            void commitRawState(applyUpdateChildProfile(rawFamilyState, id, name, age, activeUserEmail || 'parent'));
+            showToast('Child updated');
+          }
+        } else if (action === 'remove-child') {
+          const id = btn.dataset.id ?? '';
+          if (rawFamilyState && firebaseReady && activeFamilyId && id) {
+            selectedChildScope = 'ALL';
+            void commitRawState(applyRemoveChild(rawFamilyState, id, activeUserEmail || 'parent'));
+            showToast('Child removed');
+          }
+        } else if (action === 'child-limit-preset') {
+          const id = btn.dataset.id ?? '';
+          const m = Math.max(15, Number(btn.dataset.minutes) || 120);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            const nextChildren = (rawFamilyState.children as Array<Record<string, unknown>>).map((c) =>
+              String(c.id ?? c.childId) === id ? { ...c, dailyLimitMinutes: m } : c,
+            );
+            void commitRawState({ ...rawFamilyState, children: nextChildren, updatedAtMs: Date.now() });
+            showToast(`Daily limit: ${m} min`);
+          }
+        } else if (action === 'child-limit-delta') {
+          const id = btn.dataset.id ?? '';
+          const delta = Number(btn.dataset.delta) || 0;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            const nextChildren = (rawFamilyState.children as Array<Record<string, unknown>>).map((c) => {
+              if (String(c.id ?? c.childId) !== id) return c;
+              return { ...c, dailyLimitMinutes: Math.max(15, Number(c.dailyLimitMinutes ?? 120) + delta) };
+            });
+            void commitRawState({ ...rawFamilyState, children: nextChildren, updatedAtMs: Date.now() });
+          }
+        } else if (action === 'child-limit-apply') {
+          const id = btn.dataset.id ?? '';
+          const m = Math.max(15, Number(root.querySelector<HTMLInputElement>('#child-limit-input')?.value ?? 120));
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            const nextChildren = (rawFamilyState.children as Array<Record<string, unknown>>).map((c) =>
+              String(c.id ?? c.childId) === id ? { ...c, dailyLimitMinutes: m } : c,
+            );
+            void commitRawState({ ...rawFamilyState, children: nextChildren, updatedAtMs: Date.now() });
+            showToast(`Daily limit: ${m} min`);
+          }
+        } else if (action === 'child-toggle-app-block') {
+          const childId = btn.dataset.id ?? '';
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          if (!childId || !pkg || !rawFamilyState) return;
+          const child = state.children.find((c) => c.id === childId);
+          const current =
+            (child?.appOverrides ?? []).find((r) => r.packageName === pkg) ??
+            (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const nextBlocked = !(current?.blocked || current?.dailyLimitMinutes === 0);
+          const nextRule: AppLimitRule = {
+            packageName: pkg,
+            label,
+            category: current?.category,
+            blocked: nextBlocked,
+            dailyLimitMinutes:
+              !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
+                ? 60
+                : (current?.dailyLimitMinutes ?? 60),
+          };
+          if (firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyChildAppOverride(rawFamilyState, childId, nextRule, activeUserEmail || 'parent'),
+            );
+          }
+        } else if (action === 'child-send-message') {
+          const childId = btn.dataset.id ?? '';
+          const input = root.querySelector<HTMLInputElement>('#child-pm-text');
+          const text = (input?.value ?? '').trim();
+          if (!childId || !text) return;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyParentMessage(rawFamilyState, childId, text, activeUserEmail || 'parent'));
+            if (input) input.value = '';
+            showToast('Message sent');
+          }
+        } else if (action === 'toggle-dev-mode') {
+          developerMode = !developerMode;
+          try {
+            globalThis.localStorage?.setItem('aegisquest_dev_mode', developerMode ? '1' : '0');
+          } catch {
+            // ignore
+          }
+          render();
+        } else if (action === 'dev-test-ping') {
+          if (!rawFamilyState || !firebaseReady || !activeFamilyId) {
+            showToast('Sign in to Firestore first');
+            return;
+          }
+          void commitRawState({ ...rawFamilyState, lastWebPingMs: Date.now() }).then(() => {
+            showToast(lastLatencyMs !== null ? `Ping OK (${lastLatencyMs} ms)` : 'Ping finished');
+          });
+        } else if (action === 'shop-add-starter-pack') {
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyAddStarterPack(rawFamilyState, state.locale, activeUserEmail || 'parent'),
+            );
+            showToast('Starter Pack added');
+          }
+        } else if (action === 'shop-new-reward') {
+          editingReward = {
+            id: `rw-${Date.now()}`,
+            title: '',
+            description: '',
+            costCoins: 25,
+            bonusMinutes: 15,
+            redeemedCount: 0,
+          };
+          render();
+        } else if (action === 'shop-edit-reward') {
+          const found = (state.rewards ?? []).find((r) => r.id === btn.dataset.id);
+          if (!found) return;
+          editingReward = { ...found };
+          render();
+        } else if (action === 'shop-cancel-edit') {
+          editingReward = null;
+          render();
+        } else if (action === 'shop-save-edit' && editingReward) {
+          const title = root.querySelector<HTMLInputElement>('#rw-title')?.value.trim() ?? '';
+          const description = root.querySelector<HTMLInputElement>('#rw-desc')?.value.trim() ?? '';
+          const costCoins = Math.max(1, Number(root.querySelector<HTMLInputElement>('#rw-cost')?.value ?? 20));
+          const bonusMinutes = Math.max(0, Number(root.querySelector<HTMLInputElement>('#rw-bonus')?.value ?? 0));
+          if (!title) return;
+          const updated: RewardShopItem = { ...editingReward, title, description, costCoins, bonusMinutes };
+          editingReward = null;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyUpsertShopReward(rawFamilyState, updated, activeUserEmail || 'parent'));
+          } else {
+            const list = [...(state.rewards ?? [])];
+            const idx = list.findIndex((r) => r.id === updated.id);
+            if (idx >= 0) list[idx] = updated;
+            else list.push(updated);
+            state = { ...state, rewards: list };
+            render();
+          }
+          showToast('Reward saved');
+        } else if (action === 'shop-delete-reward') {
+          const id = btn.dataset.id ?? '';
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyDeleteShopReward(rawFamilyState, id, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, rewards: (state.rewards ?? []).filter((r) => r.id !== id) };
+            render();
+          }
+          showToast('Reward deleted');
         } else if (action === 'toggle-web-shield') {
           const prev = state.webFilter ?? {
             enabled: true,
@@ -2314,10 +3030,12 @@ export function mountParentApp(root: HTMLElement): void {
             browserMode: state.networkPolicy.browserMode,
           };
           const next = { ...prev, enabled: !prev.enabled };
-          state = { ...state, webFilter: next };
-          render();
-          if (api.getToken()) {
-            void api.updateWebFilter(next);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyWebFilter(rawFamilyState, next, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, webFilter: next };
+            render();
+            if (api.getToken()) void api.updateWebFilter(next);
           }
         } else if (action === 'save-web-filter') {
           const wf = state.webFilter ?? {
@@ -2328,28 +3046,41 @@ export function mountParentApp(root: HTMLElement): void {
             allowlistDomains: state.networkPolicy.allowlistDomains,
             browserMode: state.networkPolicy.browserMode,
           };
+          const merged = {
+            ...wf,
+            blockedServices: state.networkPolicy.blockedServices,
+            blockedDomains: state.networkPolicy.blockedDomains,
+          };
           void (async () => {
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              await commitRawState(applyWebFilter(rawFamilyState, merged, activeUserEmail || 'parent'));
+              showToast('Web filter saved');
+              return;
+            }
             if (!api.getToken()) {
               showToast(gl(state.locale, 'offlineMode'));
               return;
             }
-            const res = await api.updateWebFilter({
-              ...wf,
-              blockedServices: state.networkPolicy.blockedServices,
-              blockedDomains: state.networkPolicy.blockedDomains,
-            });
+            const res = await api.updateWebFilter(merged);
             showToast(res.ok ? 'Web filter saved' : (res.error ?? 'ERROR'));
           })();
         } else if (action === 'apply-category-presets') {
           const presets = buildDefaultCategoryLimits();
-          state = { ...state, categoryLimits: presets };
-          render();
-          if (api.getToken()) {
-            void api.updateCategoryLimits(presets, true);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyCategoryLimits(rawFamilyState, presets, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, categoryLimits: presets };
+            render();
+            if (api.getToken()) void api.updateCategoryLimits(presets, true);
           }
         } else if (action === 'save-categories') {
           const cats = state.categoryLimits ?? buildDefaultCategoryLimits();
           void (async () => {
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              await commitRawState(applyCategoryLimits(rawFamilyState, cats, activeUserEmail || 'parent'));
+              showToast('Category limits saved');
+              return;
+            }
             if (!api.getToken()) {
               showToast(gl(state.locale, 'offlineMode'));
               return;
@@ -2504,12 +3235,17 @@ export function mountParentApp(root: HTMLElement): void {
           render();
         } else if (action === 'save-routine-editor' && editingDraft) {
           const saved = draftToRoutine(editingDraft);
-          state = { ...state, routines: upsertRoutine(state.routines ?? [], saved) };
+          const nextRoutines = upsertRoutine(state.routines ?? [], saved);
           editingDraft = null;
-          showToast('Routine saved');
-          if (api.getToken()) {
-            void api.saveRoutine(saved as unknown as Record<string, unknown>);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyRoutines(rawFamilyState, nextRoutines, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, routines: nextRoutines };
+            if (api.getToken()) {
+              void api.saveRoutine(saved as unknown as Record<string, unknown>);
+            }
           }
+          showToast('Routine saved');
         } else if (action === 'delete-routine-editor' && editingDraft) {
           const id = editingDraft.routineId;
           state = { ...state, routines: (state.routines ?? []).filter((r) => r.routineId !== id) };
@@ -2579,6 +3315,28 @@ export function mountParentApp(root: HTMLElement): void {
               render();
               return;
             }
+            if (firebaseReady && fbRes.localId) {
+              activeUserUid = fbRes.localId;
+              activeUserEmail = fbRes.email ?? '';
+              api.setSession({
+                token: fbRes.idToken,
+                userId: fbRes.localId,
+                email: activeUserEmail,
+              });
+              const found = await findFamilyForParentInFirestore(
+                fbRes.localId,
+                activeUserEmail,
+                firebaseConfig,
+              );
+              if (found) {
+                attachFirestoreFamily(found.familyId);
+              }
+              authModalOpen = false;
+              isLive = true;
+              showToast(gl(state.locale, 'liveMode'));
+              render();
+              return;
+            }
             const res = await api.loginWithGoogle(fbRes.idToken);
             if (!res.ok) {
               authError = res.offline ? gl(state.locale, 'offlineMode') : (res.error ?? 'GOOGLE_AUTH_FAILED');
@@ -2596,19 +3354,21 @@ export function mountParentApp(root: HTMLElement): void {
           if (!pkg) return;
           const current = (state.appLimits ?? []).find((r) => r.packageName === pkg);
           const nextBlocked = !(current?.blocked || current?.dailyLimitMinutes === 0);
-          state = {
-            ...state,
-            appLimits: upsertAppLimitRule(state.appLimits ?? [], {
-              packageName: pkg,
-              label,
-              blocked: nextBlocked,
-              dailyLimitMinutes:
-                !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
-                  ? 60
-                  : current?.dailyLimitMinutes,
-            }),
-          };
-          render();
+          const nextLimits = upsertAppLimitRule(state.appLimits ?? [], {
+            packageName: pkg,
+            label,
+            blocked: nextBlocked,
+            dailyLimitMinutes:
+              !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
+                ? 60
+                : current?.dailyLimitMinutes,
+          });
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyAppLimits(rawFamilyState, nextLimits, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, appLimits: nextLimits };
+            render();
+          }
         } else if (action === 'save-app-limits') {
           const payload = mergeInstalledAppsWithLimits(
             state.installedApps ?? [],
@@ -2617,10 +3377,18 @@ export function mountParentApp(root: HTMLElement): void {
             packageName: r.packageName,
             label: r.label,
             category: r.category,
+            appCategory: r.appCategory,
+            tags: r.tags,
             blocked: r.blocked,
             dailyLimitMinutes: r.dailyLimitMinutes,
+            childSelfCapMinutes: r.childSelfCapMinutes,
           }));
           void (async () => {
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              await commitRawState(applyAppLimits(rawFamilyState, payload, activeUserEmail || 'parent'));
+              showToast('App limits saved');
+              return;
+            }
             if (!api.getToken()) {
               showToast(gl(state.locale, 'offlineMode'));
               return;
@@ -2840,6 +3608,11 @@ export function mountParentApp(root: HTMLElement): void {
           const age = Number(root.querySelector<HTMLInputElement>('#setup-child-age')?.value ?? 10);
           if (!name) return;
           void (async () => {
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              await commitRawState(applyAddChild(rawFamilyState, name, Number.isFinite(age) ? age : 10, activeUserEmail || 'parent'));
+              showToast('Child added');
+              return;
+            }
             const res = await api.addChild(name, Number.isFinite(age) ? age : 10);
             if (res.ok) {
               showToast('Child added');
@@ -2861,6 +3634,17 @@ export function mountParentApp(root: HTMLElement): void {
           const xpReward = Number(root.querySelector<HTMLInputElement>('#quest-xp-input')?.value ?? 50);
           if (!childId || !title) return;
           void (async () => {
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              await commitRawState(
+                addAndroidQuest(
+                  rawFamilyState,
+                  { childId, title, type, xpReward, rewardCoins: coinsReward, requiresPhotoProof: questRequiresPhoto },
+                  activeUserEmail || 'parent',
+                ),
+              );
+              showToast('Quest created');
+              return;
+            }
             const res = await api.createQuest({
               childId,
               title,
@@ -2898,29 +3682,43 @@ export function mountParentApp(root: HTMLElement): void {
           const status = action === 'approve-quest' ? 'approved' : 'denied';
           const comment = draftComments.get(id) ?? '';
           const target = state.questProofs.find((q) => q.id === id);
-          state = {
-            ...state,
-            questProofs: reviewQuestProof(state.questProofs, id, status, comment),
-          };
-          showToast(`${gl(state.locale, status)}`);
-          if (api.getToken() && target?.questId && target?.submissionId) {
-            void api.reviewQuestSubmission(
-              target.questId,
-              target.submissionId,
-              status === 'approved' ? 'APPROVE' : 'REJECT',
-              comment,
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyQuestDecision(rawFamilyState, id, status === 'approved', activeUserEmail || 'parent'),
             );
+            showToast(`${gl(state.locale, status)}`);
+          } else {
+            state = {
+              ...state,
+              questProofs: reviewQuestProof(state.questProofs, id, status, comment),
+            };
+            showToast(`${gl(state.locale, status)}`);
+            if (api.getToken() && target?.questId && target?.submissionId) {
+              void api.reviewQuestSubmission(
+                target.questId,
+                target.submissionId,
+                status === 'approved' ? 'APPROVE' : 'REJECT',
+                comment,
+              );
+            }
           }
         } else if (action === 'approve-ask' || action === 'deny-ask') {
           const id = btn.dataset.id ?? '';
           const status = action === 'approve-ask' ? 'approved' : 'denied';
-          state = {
-            ...state,
-            askRequests: reviewAskRequest(state.askRequests, id, status, ''),
-          };
-          showToast(`${gl(state.locale, status)}`);
-          if (api.getToken()) {
-            void api.reviewException(id, status === 'approved' ? 'APPROVE' : 'REJECT', '');
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyTimeRequestDecision(rawFamilyState, id, status === 'approved', activeUserEmail || 'parent'),
+            );
+            showToast(`${gl(state.locale, status)}`);
+          } else {
+            state = {
+              ...state,
+              askRequests: reviewAskRequest(state.askRequests, id, status, ''),
+            };
+            showToast(`${gl(state.locale, status)}`);
+            if (api.getToken()) {
+              void api.reviewException(id, status === 'approved' ? 'APPROVE' : 'REJECT', '');
+            }
           }
         } else if (action === 'toggle-service') {
           const id = btn.dataset.id ?? '';

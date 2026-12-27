@@ -347,11 +347,11 @@ public sealed partial class ChildProfile : ObservableObject
     [ObservableProperty]
     public partial int Xp { get; set; }
 
-    /// <summary>Current spendable parent-granted coins for real rewards & bonus time.</summary>
+    /// <summary>Current spendable parent-awarded Time Gems (💎) for real rewards & bonus time.</summary>
     [ObservableProperty]
     public partial int Coins { get; set; }
 
-    /// <summary>Cosmetic gems (✨ Hviezdy) earned freely from habits & mini-game, spent ONLY on cosmetics.</summary>
+    /// <summary>Cosmetic Coins (🪙) earned freely from habits & mini-game, spent ONLY on cosmetics.</summary>
     [ObservableProperty]
     public partial int CosmeticGems { get; set; } = 50;
 
@@ -836,5 +836,6 @@ public sealed class FamilyWorkspaceState
     public List<HabitGoal> Habits { get; set; } = [];
     public List<ParentMessage> ParentMessages { get; set; } = [];
     public List<RewardShopItem> Rewards { get; set; } = [];
+    public bool DeveloperMode { get; set; }
     public List<ParentRequestItem> PendingRequests { get; set; } = [];
 }

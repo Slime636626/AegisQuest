@@ -171,8 +171,8 @@ fun ChildLauncherScreen(
     var timeRequestPreselectedPkg by remember { mutableStateOf<String?>(null) }
 
     val displayName = child?.name?.takeIf { it.isNotBlank() } ?: "Hrdina"
-    val coins = child?.coins ?: 0               // 🪙 Mince od rodiča
-    val cosmeticGems = child?.cosmeticGems ?: 50 // ✨ Hviezdy
+    val coins = child?.coins ?: 0               // 💎 Time Gems od rodiča
+    val cosmeticGems = child?.cosmeticGems ?: 50 // 🪙 Coins
     val xp = child?.xp ?: 0
     val level = child?.level ?: 1
     val streak = child?.streakDays ?: 0
@@ -205,19 +205,7 @@ fun ChildLauncherScreen(
                     Text("Úroveň $level · $xp XP", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // ✨ Cosmetic Gems (habits/mini-game)
-                    Row(
-                        modifier = Modifier
-                            .background(NordicSurface, RoundedCornerShape(999.dp))
-                            .border(1.dp, NordicPurple.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text("✨", fontSize = 12.sp)
-                        Text(cosmeticGems.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicPurple)
-                    }
-                    // 🪙 Parent Coins (quests / valued habits / parent grant)
+                    // 🪙 Coins (habits/mini-game cosmetics)
                     Row(
                         modifier = Modifier
                             .background(NordicSurface, RoundedCornerShape(999.dp))
@@ -227,7 +215,19 @@ fun ChildLauncherScreen(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text("🪙", fontSize = 12.sp)
-                        Text(coins.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicGoldBright)
+                        Text(cosmeticGems.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicGoldBright)
+                    }
+                    // 💎 Time Gems (quests / valued habits / parent grant)
+                    Row(
+                        modifier = Modifier
+                            .background(NordicSurface, RoundedCornerShape(999.dp))
+                            .border(1.dp, NordicPurple.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("💎", fontSize = 12.sp)
+                        Text(coins.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicPurple)
                     }
                     IconButton(onClick = { showPinDialog = true }) {
                         Icon(Icons.Rounded.Lock, contentDescription = "Rodičovská zóna", tint = NordicMuted)
@@ -383,7 +383,7 @@ fun ChildLauncherScreen(
                 }
 
                 3 -> {
-                    ChildSegmentedPill(listOf("Kozmetika (✨)", "Odmeny (🪙)"), shopSegment) { shopSegment = it }
+                    ChildSegmentedPill(listOf("Kozmetika (🪙)", "Odmeny (💎)"), shopSegment) { shopSegment = it }
                     if (shopSegment == 0) {
                         ChildCosmeticsShopTab(
                             avatar = avatar,
@@ -751,7 +751,7 @@ private fun ChildHabitsTab(
         }
     }
     if (habits.isEmpty()) {
-        EmptyChildCard("Zatiaľ žiadne návyky", "Vytvor si vlastný dobrý návyk alebo cieľ (napr. Čítanie 15 minút) a zbieraj mince!")
+        EmptyChildCard("Zatiaľ žiadne návyky", "Vytvor si vlastný dobrý návyk alebo cieľ (napr. Čítanie 15 minút) a zbieraj Coins!")
     } else {
         habits.forEach { habit ->
             val doneToday = today in habit.completedDates
@@ -782,7 +782,7 @@ private fun ChildHabitsTab(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Whatshot, contentDescription = null, tint = NordicOrange, modifier = Modifier.size(14.dp))
-                            Text("${habit.streakDays} dní · +${habit.rewardXp} XP · +${habit.effectiveRewardCoins} mincí", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+                            Text("${habit.streakDays} dní · +${habit.rewardXp} XP · +${habit.effectiveRewardCoins} Time Gems", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                         }
                     }
                     if (habit.createdBy == CreatedByRole.CHILD) {
@@ -920,7 +920,7 @@ private fun ChildCosmeticsShopTab(
                 Column {
                     Text(item.nameSk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
                     Text(
-                        text = if (owned) item.perkLabelSk.ifBlank { item.slot.labelSk } else "✨ ${item.costCoins} · ${item.perkLabelSk}",
+                        text = if (owned) item.perkLabelSk.ifBlank { item.slot.labelSk } else "🪙 ${item.costCoins} · ${item.perkLabelSk}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (owned) NordicSuccess else NordicPurple,
                     )
@@ -975,7 +975,7 @@ private fun ChildQuestsTab(quests: List<QuestItem>, onOpenQuest: (QuestItem) -> 
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RewardChip("+${quest.rewardXp} XP", Icons.Rounded.Star, NordicGoldBright)
-                    RewardChip("+${quest.rewardCoins} mincí", Icons.Rounded.MonetizationOn, NordicGold)
+                    RewardChip("+${quest.rewardCoins} Time Gems", Icons.Rounded.MonetizationOn, NordicPurple)
                     if (quest.rewardMinutes > 0) RewardChip("+${quest.rewardMinutes}m", Icons.Rounded.HourglassTop, NordicSuccess)
                 }
                 if (quest.requiresPhotoProof && quest.status != QuestStatus.APPROVED) {
@@ -992,7 +992,7 @@ private fun ChildQuestsTab(quests: List<QuestItem>, onOpenQuest: (QuestItem) -> 
 @Composable
 private fun ChildRewardsTab(rewards: List<RewardItem>, coins: Int, onRedeem: (String) -> Unit) {
     if (rewards.isEmpty()) {
-        EmptyChildCard("Žiadne odmeny", "Zbieraj mince — rodič ti sem čoskoro pridá super odmeny.")
+        EmptyChildCard("Žiadne odmeny", "Zbieraj Time Gems — rodič ti sem čoskoro pridá super odmeny.")
     } else {
         rewards.forEach { reward ->
             val canAfford = coins >= reward.costCoins
@@ -1003,7 +1003,7 @@ private fun ChildRewardsTab(rewards: List<RewardItem>, coins: Int, onRedeem: (St
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(reward.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
-                    Text("${reward.costCoins} mincí" + if (reward.bonusMinutes > 0) " · +${reward.bonusMinutes} min" else "", style = MaterialTheme.typography.labelMedium, color = NordicGoldBright)
+                    Text("💎 ${reward.costCoins} Time Gems" + if (reward.bonusMinutes > 0) " · +${reward.bonusMinutes} min" else "", style = MaterialTheme.typography.labelMedium, color = NordicPurple)
                 }
                 Button(onClick = { onRedeem(reward.id) }, enabled = canAfford, colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon)) {
                     Text("Vymeniť", fontWeight = FontWeight.SemiBold)

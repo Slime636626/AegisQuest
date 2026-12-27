@@ -47,8 +47,8 @@ describe('RFC 6238 5-Min TOTP, Dual Currencies & Multi-Parent Audit Log', () => 
     expect(empty.coParentEmails).toEqual([]);
     expect(empty.auditLog).toEqual([]);
     expect(empty.totpSecret).toBe('');
-    expect(gl('sk', 'cosmeticGemsLabel')).toBe('Hviezdy');
-    expect(gl('sk', 'parentCoinsLabel')).toBe('Mince od rodiča');
+    expect(gl('sk', 'cosmeticGemsLabel')).toBe('Coins');
+    expect(gl('sk', 'parentCoinsLabel')).toBe('Time Gems');
     expect(gl('sk', 'navOverview')).toBe('Prehľad');
   });
 });

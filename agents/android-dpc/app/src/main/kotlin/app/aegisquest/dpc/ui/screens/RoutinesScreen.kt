@@ -336,7 +336,7 @@ private fun formatCondition(c: RoutineCondition): String = when (c) {
         if (c.schoolHolidayRule == HolidayMatchRule.ONLY_ON) add("Len prázdniny")
     }.joinToString(" · ").ifBlank { "Kalendár" }
     is RoutineCondition.LocationGeofence -> if (c.triggerOnEnter) "Na mieste: ${c.zoneName}" else "Mimo miesta: ${c.zoneName}"
-    is RoutineCondition.QuestOrReward -> if (c.requireCompletedQuestCount > 0) "Po splnení úlohy" else "Za ${c.minCoins} mincí"
+    is RoutineCondition.QuestOrReward -> if (c.requireCompletedQuestCount > 0) "Po splnení úlohy" else "Za ${c.minCoins} Time Gems"
 }
 
 private fun formatAction(a: RoutineAction): String = when (a) {
@@ -348,5 +348,5 @@ private fun formatAction(a: RoutineAction): String = when (a) {
     is RoutineAction.BlockWebServices -> "Web: ${a.services.size} služieb"
     is RoutineAction.BlockWebDomains -> "Web: ${a.domains.size} stránok"
     is RoutineAction.GrantBonusMinutes -> "+${a.minutes} min"
-    is RoutineAction.GrantBonusCoins -> "+${a.coins} mincí"
+    is RoutineAction.GrantBonusCoins -> "+${a.coins} Time Gems"
 }

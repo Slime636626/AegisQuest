@@ -128,7 +128,7 @@ public sealed partial class ParentCenterViewModel(
     [ObservableProperty]
     public partial bool NewQuestRequiresPhotoProof { get; set; } = true;
 
-    // New reward form
+    // New / Edit reward form
     [ObservableProperty]
     public partial string NewRewardTitle { get; set; } = string.Empty;
 
@@ -137,6 +137,22 @@ public sealed partial class ParentCenterViewModel(
 
     [ObservableProperty]
     public partial int NewRewardExtraMinutes { get; set; } = 30;
+
+    [ObservableProperty]
+    public partial string? EditingRewardId { get; set; }
+
+    public bool IsEditingReward => !string.IsNullOrWhiteSpace(EditingRewardId);
+    public string RewardSubmitButtonText => IsEditingReward ? "Uložiť zmeny" : "Pridať";
+
+    partial void OnEditingRewardIdChanged(string? value)
+    {
+        OnPropertyChanged(nameof(IsEditingReward));
+        OnPropertyChanged(nameof(RewardSubmitButtonText));
+    }
+
+    // Developer Mode toggle (OFF by default; hides technical diagnostics until toggled ON)
+    [ObservableProperty]
+    public partial bool IsDeveloperMode { get; set; }
 
     // Parent-to-child note & parent habits
     [ObservableProperty]
@@ -240,8 +256,8 @@ public sealed partial class ParentCenterViewModel(
             return;
 
         child.Coins += amount;
-        RecordAudit("COINS_GRANTED", $"Pridaných +{amount} mincí od rodiča pre {child.DisplayName}.", child.Id, child.DisplayName);
-        StatusMessage = $"+{amount} mincí od rodiča pre {child.DisplayName}.";
+        RecordAudit("COINS_GRANTED", $"Pridaných +{amount} Time Gems od rodiča pre {child.DisplayName}.", child.Id, child.DisplayName);
+        StatusMessage = $"+{amount} Time Gems od rodiča pre {child.DisplayName}.";
         _onStateChanged();
     }
 
@@ -1135,6 +1151,90 @@ public sealed partial class ParentCenterViewModel(
     }
 
     [RelayCommand]
+    private void AddStarterPack()
+    {
+        var starterItems = BuildShopStarterPack();
+        var existingTitles = new HashSet<string>(
+            Rewards.Select(r => r.Title.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var added = 0;
+        foreach (var item in starterItems)
+        {
+            if (existingTitles.Contains(item.Title.Trim()))
+                continue;
+
+            Rewards.Add(item);
+            existingTitles.Add(item.Title.Trim());
+            added++;
+        }
+
+        StatusMessage = added == 0
+            ? "Starter Pack už je celý pridaný."
+            : $"Pridaných odmien zo Starter Packu: {added}.";
+        _onStateChanged();
+    }
+
+    /// <summary>Returns the 5 curated Starter Pack rewards priced in Time Gems.</summary>
+    public static List<RewardShopItem> BuildShopStarterPack() =>
+    [
+        new() { Id = Guid.NewGuid().ToString("N"), Title = "+15 min času navyše", CostCoins = 20, ExtraMinutes = 15 },
+        new() { Id = Guid.NewGuid().ToString("N"), Title = "+30 min víkendový bonus", CostCoins = 35, ExtraMinutes = 30 },
+        new() { Id = Guid.NewGuid().ToString("N"), Title = "Výber filmu na rodinný večer", CostCoins = 50, ExtraMinutes = 0 },
+        new() { Id = Guid.NewGuid().ToString("N"), Title = "Obľúbená večera podľa výberu", CostCoins = 60, ExtraMinutes = 0 },
+        new() { Id = Guid.NewGuid().ToString("N"), Title = "1 hodina bez limitu na obľúbenú hru", CostCoins = 75, ExtraMinutes = 60 }
+    ];
+
+    [RelayCommand]
+    private void StartEditReward(RewardShopItem? reward)
+    {
+        if (reward is null)
+            return;
+
+        EditingRewardId = reward.Id;
+        NewRewardTitle = reward.Title;
+        NewRewardCostCoins = reward.CostCoins;
+        NewRewardExtraMinutes = reward.ExtraMinutes;
+    }
+
+    [RelayCommand]
+    private void CancelEditReward()
+    {
+        EditingRewardId = null;
+        NewRewardTitle = string.Empty;
+        NewRewardCostCoins = 50;
+        NewRewardExtraMinutes = 30;
+    }
+
+    [RelayCommand]
+    private void SaveEditReward()
+    {
+        if (string.IsNullOrWhiteSpace(NewRewardTitle))
+        {
+            StatusMessage = "Zadajte názov odmeny.";
+            return;
+        }
+
+        var existing = EditingRewardId is not null
+            ? Rewards.FirstOrDefault(r => r.Id == EditingRewardId)
+            : null;
+
+        if (existing is not null)
+        {
+            existing.Title = NewRewardTitle.Trim();
+            existing.CostCoins = Math.Clamp(NewRewardCostCoins, 1, 5000);
+            existing.ExtraMinutes = Math.Clamp(NewRewardExtraMinutes, 0, 240);
+            EditingRewardId = null;
+            NewRewardTitle = string.Empty;
+            StatusMessage = $"Odmena „{existing.Title}“ bola upravená.";
+            _onStateChanged();
+            return;
+        }
+
+        AddReward();
+    }
+
+    [RelayCommand]
     private void AddReward()
     {
         if (string.IsNullOrWhiteSpace(NewRewardTitle))
@@ -1157,10 +1257,16 @@ public sealed partial class ParentCenterViewModel(
     }
 
     [RelayCommand]
+    private void DeleteReward(RewardShopItem? reward) => RemoveReward(reward);
+
+    [RelayCommand]
     private void RemoveReward(RewardShopItem? reward)
     {
         if (reward is null)
             return;
+
+        if (EditingRewardId == reward.Id)
+            CancelEditReward();
 
         Rewards.Remove(reward);
         _onStateChanged();

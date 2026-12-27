@@ -369,7 +369,7 @@
                                  Margin="0,0,14,0"
                                  VerticalAlignment="Center"
                                  Foreground="{StaticResource AqGoldBrightBrush}"
-                                 Text="{Binding CostCoins, StringFormat='{}{0} mincí'}" />
+                                 Text="{Binding CostCoins, StringFormat='{}💎 {0} Time Gems'}" />
                       <Button Grid.Column="2"
                               Classes="gold"
                               Content="{Binding $parent[UserControl].((vm:ChildModeViewModel)DataContext).RedeemButtonText}"

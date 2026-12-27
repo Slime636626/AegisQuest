@@ -44,6 +44,7 @@ export interface ChildProfile {
   cosmeticGems?: number;
   childSelfDailyLimitMinutes?: number | null;
   avatarClass?: string;
+  appOverrides?: AppLimitRule[];
 }
 
 export interface QuestProofItem {
@@ -396,9 +397,18 @@ export interface AppLimitRule {
   updatedAt?: string;
 }
 
+export interface RewardShopItem {
+  id: string;
+  title: string;
+  description: string;
+  costCoins: number; // cost in Time Gems
+  bonusMinutes: number;
+  redeemedCount: number;
+}
+
 export interface GuardState {
   locale: Locale;
-  activeTab: 'overview' | 'inbox' | 'rules' | 'location' | 'devices';
+  activeTab: 'overview' | 'children' | 'inbox' | 'rules' | 'location' | 'shop' | 'devices' | 'settings';
   children: ChildProfile[];
   questProofs: QuestProofItem[];
   askRequests: AskParentItem[];
@@ -411,6 +421,7 @@ export interface GuardState {
   routines?: Routine[];
   habits?: HabitGoalItem[];
   parentMessages?: ParentMessageItem[];
+  rewards?: RewardShopItem[];
   totpSecret?: string;
   coParentEmails?: string[];
   auditLog?: ParentAuditEntry[];

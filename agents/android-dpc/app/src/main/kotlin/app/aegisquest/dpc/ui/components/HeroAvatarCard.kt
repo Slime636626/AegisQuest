@@ -237,7 +237,7 @@ fun HeroAvatarCard(
         if (bonuses.totalCoinBonusPct > 0 || bonuses.totalXpBonusPct > 0) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (bonuses.totalCoinBonusPct > 0) {
-                    PerkBadge("+${bonuses.totalCoinBonusPct}% Mincí", NordicGoldBright)
+                    PerkBadge("+${bonuses.totalCoinBonusPct}% Coins", NordicGoldBright)
                 }
                 if (bonuses.totalXpBonusPct > 0) {
                     PerkBadge("+${bonuses.totalXpBonusPct}% XP", NordicPurple)

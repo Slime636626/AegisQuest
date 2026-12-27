@@ -54,6 +54,7 @@ import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.QuestSubmissionValidator
 import app.aegisquest.dpc.domain.RewardItem
 import app.aegisquest.dpc.domain.RoutineEvaluator
+import app.aegisquest.dpc.domain.ShopStarterPack
 import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.dpc.AegisQuestDeviceAdminReceiver
 import app.aegisquest.dpc.dpc.DpcPolicyEnforcer
@@ -138,6 +139,12 @@ class MainActivity : ComponentActivity() {
 
                 var appMode by remember { mutableStateOf(localStore.loadAppMode()) }
                 var deviceRole by remember { mutableStateOf(localStore.loadDeviceRole()) }
+                var developerMode by remember { mutableStateOf(localStore.loadDeveloperMode()) }
+                var devFirestoreStatus by remember { mutableStateOf("IDLE") }
+                var devLastPullAtMs by remember { mutableLongStateOf(0L) }
+                var devLastPushAtMs by remember { mutableLongStateOf(0L) }
+                var devLastSyncError by remember { mutableStateOf<String?>(null) }
+                var devPingResult by remember { mutableStateOf<String?>(null) }
                 var familyState by remember { mutableStateOf(localStore.loadFamilyState()) }
                 var authLoading by remember { mutableStateOf(false) }
                 var authError by remember { mutableStateOf<String?>(null) }
@@ -201,6 +208,9 @@ class MainActivity : ComponentActivity() {
                     val reg = if (appMode != AppMode.ONBOARDING && activeDocId.isNotBlank()) {
                         firebaseClient.observeFamilyState(activeDocId) { remote ->
                             if (remote.isConfigured) {
+                                devFirestoreStatus = "CONNECTED"
+                                devLastPullAtMs = System.currentTimeMillis()
+                                devLastSyncError = null
                                 if (!seededInitialAlerts.value) {
                                     seededInitialAlerts.value = true
                                     remote.alerts.forEach { notifiedAlertIds.add(it.id) }
@@ -275,7 +285,17 @@ class MainActivity : ComponentActivity() {
                     val docId = withSecret.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
                     if (docId.isNotBlank() && firebaseClient.currentUid() != null) {
                         scope.launch(Dispatchers.IO) {
-                            firebaseClient.syncFamilyState(docId, withSecret)
+                            val res = firebaseClient.syncFamilyState(docId, withSecret)
+                            withContext(Dispatchers.Main) {
+                                res.onSuccess {
+                                    devFirestoreStatus = "CONNECTED"
+                                    devLastPushAtMs = System.currentTimeMillis()
+                                    devLastSyncError = null
+                                }.onFailure { err ->
+                                    devFirestoreStatus = "ERROR"
+                                    devLastSyncError = err.localizedMessage ?: "Push zlyhal"
+                                }
+                            }
                         }
                     }
                 }
@@ -719,7 +739,7 @@ class MainActivity : ComponentActivity() {
                                             } else c
                                         }
                                         persistFamily(familyState.copy(habits = updatedHabits, children = updatedChildren))
-                                        Toast.makeText(this@MainActivity, "+${target.rewardXp} XP · +${target.effectiveRewardCoins} mincí · +1 Energia!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(this@MainActivity, "+${target.rewardXp} XP · +${target.effectiveRewardCoins} Coins · +1 Energia!", Toast.LENGTH_SHORT).show()
                                     },
                                     onIncrementHabitProgress = { habitId, delta ->
                                         val updatedHabits = familyState.habits.map { h ->
@@ -894,8 +914,8 @@ class MainActivity : ComponentActivity() {
                                                 if (c.id == childId) c.copy(coins = c.coins + amount) else c
                                             },
                                         )
-                                        persistFamily(appendAudit(updated, "GRANT_COINS", "Pridaných +$amount mincí od rodiča"))
-                                        Toast.makeText(this@MainActivity, "+$amount 🪙 pridaných!", Toast.LENGTH_SHORT).show()
+                                        persistFamily(appendAudit(updated, "GRANT_COINS", "Pridaných +$amount Time Gems od rodiča"))
+                                        Toast.makeText(this@MainActivity, "+$amount 💎 Time Gems pridaných!", Toast.LENGTH_SHORT).show()
                                     },
                                     onAddCoParent = { email ->
                                         if (email !in familyState.coParentEmails) {
@@ -1178,7 +1198,63 @@ class MainActivity : ComponentActivity() {
                                             costCoins = cost,
                                             bonusMinutes = mins,
                                         )
-                                        persistFamily(familyState.copy(rewards = familyState.rewards + r))
+                                        persistFamily(familyState.copy(rewards = ShopStarterPack.upsertReward(familyState.rewards, r)))
+                                    },
+                                    onAddStarterPack = {
+                                        val updated = ShopStarterPack.addStarterPack(familyState.rewards)
+                                        val added = updated.size - familyState.rewards.size
+                                        persistFamily(familyState.copy(rewards = updated))
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            if (added > 0) "Pridaných $added odmien zo Starter Packu!" else "Všetky odmeny zo Starter Packu už existujú.",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    onUpdateReward = { reward ->
+                                        persistFamily(familyState.copy(rewards = ShopStarterPack.upsertReward(familyState.rewards, reward)))
+                                        Toast.makeText(this@MainActivity, "Odmena bola upravená.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onDeleteReward = { rewardId ->
+                                        persistFamily(familyState.copy(rewards = ShopStarterPack.deleteReward(familyState.rewards, rewardId)))
+                                        Toast.makeText(this@MainActivity, "Odmena bola odstránená.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    developerMode = developerMode,
+                                    onToggleDeveloperMode = { enabled ->
+                                        developerMode = enabled
+                                        localStore.saveDeveloperMode(enabled)
+                                    },
+                                    devAuthUid = firebaseClient.currentUid().orEmpty(),
+                                    devAuthEmail = firebaseClient.currentUserEmail().orEmpty(),
+                                    devFirestoreStatus = devFirestoreStatus,
+                                    devLastPullAtMs = devLastPullAtMs,
+                                    devLastPushAtMs = devLastPushAtMs,
+                                    devLastSyncError = devLastSyncError,
+                                    devPingResult = devPingResult,
+                                    onTestSyncPing = {
+                                        val docId = familyState.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
+                                        if (docId.isBlank() || firebaseClient.currentUid() == null) {
+                                            devPingResult = "ERR: Nie si prihlásený"
+                                        } else {
+                                            val startMs = System.currentTimeMillis()
+                                            scope.launch(Dispatchers.IO) {
+                                                val res = firebaseClient.syncFamilyState(docId, familyState)
+                                                    .map { firebaseClient.loadFamilyState(docId) }
+                                                val rtt = System.currentTimeMillis() - startMs
+                                                withContext(Dispatchers.Main) {
+                                                    res.onSuccess {
+                                                        devFirestoreStatus = "CONNECTED"
+                                                        devLastPushAtMs = System.currentTimeMillis()
+                                                        devLastPullAtMs = System.currentTimeMillis()
+                                                        devLastSyncError = null
+                                                        devPingResult = "OK (${rtt} ms)"
+                                                    }.onFailure { err ->
+                                                        devFirestoreStatus = "ERROR"
+                                                        devLastSyncError = err.localizedMessage ?: "Ping zlyhal"
+                                                        devPingResult = "ERR (${rtt} ms)"
+                                                    }
+                                                }
+                                            }
+                                        }
                                     },
                                     onSendParentMessage = { childId, text ->
                                         val msg = ParentMessage(

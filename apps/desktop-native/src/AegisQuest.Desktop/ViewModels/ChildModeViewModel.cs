@@ -149,11 +149,11 @@ public sealed partial class ChildModeViewModel(
         : (Language == AppLanguage.Sk ? "Úroveň 1" : "Level 1");
     public string XpDisplay => ActiveChild is not null ? $"{ActiveChild.Xp} XP" : "0 XP";
     public string CoinsDisplay => ActiveChild is not null
-        ? (Language == AppLanguage.Sk ? $"{ActiveChild.Coins} mincí od rodiča" : $"{ActiveChild.Coins} parent coins")
-        : (Language == AppLanguage.Sk ? "0 mincí od rodiča" : "0 parent coins");
+        ? $"💎 {ActiveChild.Coins} Time Gems"
+        : "💎 0 Time Gems";
     public string CosmeticGemsDisplay => ActiveChild is not null
-        ? (Language == AppLanguage.Sk ? $"✨ {ActiveChild.CosmeticGems} hviezd" : $"✨ {ActiveChild.CosmeticGems} stars")
-        : (Language == AppLanguage.Sk ? "✨ 0 hviezd" : "✨ 0 stars");
+        ? $"🪙 {ActiveChild.CosmeticGems} Coins"
+        : "🪙 0 Coins";
     public string StreakDisplay => ActiveChild is not null
         ? (Language == AppLanguage.Sk ? $"Séria: {ActiveChild.StreakDays} dní" : $"Streak: {ActiveChild.StreakDays} days")
         : (Language == AppLanguage.Sk ? "Séria: 0 dní" : "Streak: 0 days");
@@ -351,8 +351,8 @@ public sealed partial class ChildModeViewModel(
             {
                 IsFeedbackError = true;
                 FeedbackMessage = Language == AppLanguage.Sk
-                    ? "Ešte ti chýba pár hviezd. Splň návyk alebo Bleskovú výzvu!"
-                    : "You need a few more stars. Complete a habit or Flash challenge!";
+                    ? "Ešte ti chýba pár Coins. Splň návyk alebo Bleskovú výzvu!"
+                    : "You need a few more Coins. Complete a habit or Flash challenge!";
                 return;
             }
 
@@ -437,8 +437,8 @@ public sealed partial class ChildModeViewModel(
 
         IsFeedbackError = false;
         FeedbackMessage = Language == AppLanguage.Sk
-            ? $"Blesková výzva splnená! +{earnedXp} XP a +{earnedGems} hviezd!"
-            : $"Flash challenge complete! +{earnedXp} XP and +{earnedGems} stars!";
+            ? $"Blesková výzva splnená! +{earnedXp} XP a +{earnedGems} Coins!"
+            : $"Flash challenge complete! +{earnedXp} XP and +{earnedGems} Coins!";
         RefreshDerivedState();
         _onStateChanged();
     }
@@ -475,11 +475,11 @@ public sealed partial class ChildModeViewModel(
         IsFeedbackError = false;
         FeedbackMessage = coinsToAward > 0
             ? (Language == AppLanguage.Sk
-                ? $"Paráda! +{xpToAward} XP, +{coinsToAward} mincí a +1 energia!"
-                : $"Awesome! +{xpToAward} XP, +{coinsToAward} coins and +1 energy!")
+                ? $"Paráda! +{xpToAward} XP, +{coinsToAward} Time Gems a +1 energia!"
+                : $"Awesome! +{xpToAward} XP, +{coinsToAward} Time Gems and +1 energy!")
             : (Language == AppLanguage.Sk
-                ? $"Paráda! +{xpToAward} XP a +1 energia!"
-                : $"Awesome! +{xpToAward} XP and +1 energy!");
+                ? $"Paráda! +{xpToAward} XP, +{gemsToAward} Coins a +1 energia!"
+                : $"Awesome! +{xpToAward} XP, +{gemsToAward} Coins and +1 energy!");
         RefreshDerivedState();
         _onStateChanged();
     }
@@ -596,8 +596,8 @@ public sealed partial class ChildModeViewModel(
         {
             IsFeedbackError = true;
             FeedbackMessage = Language == AppLanguage.Sk
-                ? "Ešte ti chýba pár mincí. Splň úlohu a získaš viac!"
-                : "You need a few more coins. Complete a quest to earn more!";
+                ? "Ešte ti chýba pár Time Gems. Splň úlohu a získaš viac!"
+                : "You need a few more Time Gems. Complete a quest to earn more!";
             return;
         }
 

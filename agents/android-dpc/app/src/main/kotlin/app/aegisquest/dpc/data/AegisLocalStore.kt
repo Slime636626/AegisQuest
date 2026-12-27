@@ -63,6 +63,12 @@ class AegisLocalStore(context: Context) {
         prefs.edit().putString(KEY_DEVICE_ROLE, role.name).apply()
     }
 
+    fun loadDeveloperMode(): Boolean = prefs.getBoolean(KEY_DEVELOPER_MODE, false)
+
+    fun saveDeveloperMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEVELOPER_MODE, enabled).apply()
+    }
+
     fun loadFamilyState(): FamilyState {
         val raw = prefs.getString(KEY_FAMILY_JSON, null) ?: return FamilyState()
         return fromJsonString(raw)
@@ -80,6 +86,7 @@ class AegisLocalStore(context: Context) {
         private const val PREFS_NAME = "aegisquest_native_store"
         private const val KEY_APP_MODE = "app_mode"
         private const val KEY_DEVICE_ROLE = "device_role"
+        private const val KEY_DEVELOPER_MODE = "developer_mode"
         private const val KEY_FAMILY_JSON = "family_state_json"
 
         fun toJsonString(state: FamilyState): String {

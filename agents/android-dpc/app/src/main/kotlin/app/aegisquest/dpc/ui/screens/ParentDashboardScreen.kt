@@ -177,6 +177,19 @@ fun ParentDashboardScreen(
     onApproveTimeRequest: (alertId: String) -> Unit = {},
     onRejectTimeRequest: (alertId: String) -> Unit = {},
     onCreateReward: (title: String, costCoins: Int, bonusMinutes: Int) -> Unit,
+    onAddStarterPack: () -> Unit = {},
+    onUpdateReward: (reward: RewardItem) -> Unit = {},
+    onDeleteReward: (rewardId: String) -> Unit = {},
+    developerMode: Boolean = false,
+    onToggleDeveloperMode: (Boolean) -> Unit = {},
+    devAuthUid: String = "",
+    devAuthEmail: String = "",
+    devFirestoreStatus: String = "IDLE",
+    devLastPullAtMs: Long = 0L,
+    devLastPushAtMs: Long = 0L,
+    devLastSyncError: String? = null,
+    devPingResult: String? = null,
+    onTestSyncPing: () -> Unit = {},
     onSendParentMessage: (childId: String, text: String) -> Unit = { _, _ -> },
     onGrantCoins: (childId: String, amount: Int) -> Unit = { _, _ -> },
     onAddCoParent: (email: String) -> Unit = {},
@@ -197,6 +210,7 @@ fun ParentDashboardScreen(
     var showAddQuestDialog by remember { mutableStateOf(false) }
     var showAddHabitDialog by remember { mutableStateOf(false) }
     var showAddRewardDialog by remember { mutableStateOf(false) }
+    var editingReward by remember { mutableStateOf<RewardItem?>(null) }
     var showAddChildDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var zoomedPhotoUri by remember { mutableStateOf<String?>(null) }
@@ -407,16 +421,33 @@ fun ParentDashboardScreen(
                                     onRejectTimeRequest = onRejectTimeRequest,
                                     onValuateHabit = onValuateHabit,
                                 ) { zoomedPhotoUri = it }
-                                3 -> RewardsListSubTab(state.rewards) { showAddRewardDialog = true }
+                                3 -> RewardsListSubTab(
+                                    rewards = state.rewards,
+                                    onAddRewardClick = { showAddRewardDialog = true },
+                                    onAddStarterPack = onAddStarterPack,
+                                    onEditReward = { editingReward = it },
+                                    onDeleteReward = onDeleteReward,
+                                )
                             }
                         }
 
                         4 -> ParentSettingsTab(
                             deviceRole = deviceRole,
+                            familyId = state.familyId,
                             parentEmail = state.parentEmail,
                             coParentEmails = state.coParentEmails,
                             totpSecret = state.totpSecret,
                             tamperEvents = tamperEvents,
+                            developerMode = developerMode,
+                            onToggleDeveloperMode = onToggleDeveloperMode,
+                            devAuthUid = devAuthUid,
+                            devAuthEmail = devAuthEmail,
+                            devFirestoreStatus = devFirestoreStatus,
+                            devLastPullAtMs = devLastPullAtMs,
+                            devLastPushAtMs = devLastPushAtMs,
+                            devLastSyncError = devLastSyncError,
+                            devPingResult = devPingResult,
+                            onTestSyncPing = onTestSyncPing,
                             onAddCoParent = onAddCoParent,
                             onRemoveCoParent = onRemoveCoParent,
                             onOpenShieldWizard = onOpenShieldWizard,
@@ -485,11 +516,29 @@ fun ParentDashboardScreen(
         )
     }
     if (showAddRewardDialog) {
-        AddRewardDialog(
+        RewardEditorDialog(
+            initial = null,
             onDismiss = { showAddRewardDialog = false },
-            onSave = { title, cost, mins ->
+            onSave = { title, _, cost, mins ->
                 onCreateReward(title, cost, mins)
                 showAddRewardDialog = false
+            },
+        )
+    }
+    editingReward?.let { reward ->
+        RewardEditorDialog(
+            initial = reward,
+            onDismiss = { editingReward = null },
+            onSave = { title, description, cost, mins ->
+                onUpdateReward(
+                    reward.copy(
+                        title = title,
+                        description = description,
+                        costCoins = cost,
+                        bonusMinutes = mins,
+                    ),
+                )
+                editingReward = null
             },
         )
     }
@@ -704,7 +753,7 @@ private fun ParentOverviewTab(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(child.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
-                Text("Vek ${child.age} · Level ${child.level} · ✨ ${child.cosmeticGems} · 🪙 ${child.coins}", style = MaterialTheme.typography.bodySmall, color = NordicGoldBright)
+                Text("Vek ${child.age} · Level ${child.level} · 🪙 ${child.cosmeticGems} Coins · 💎 ${child.coins} Time Gems", style = MaterialTheme.typography.bodySmall, color = NordicGoldBright)
             }
             if (child.pairingCode.isNotBlank()) {
                 Column(horizontalAlignment = Alignment.End) {
@@ -792,16 +841,16 @@ private fun ParentOverviewTab(
         }
     }
 
-    // Direct Parent Coin Grant (Parent-only currency 🪙)
+    // Direct Parent Time Gems Grant (Parent-only currency 💎)
     ParentCard {
-        Text("Odmeniť mincami od rodiča (🪙)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+        Text("Odmeniť Time Gems od rodiča (💎)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onGrantCoins(10) }, modifier = Modifier.weight(1f)) { Text("+10 🪙", color = NordicGoldBright, fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = { onGrantCoins(10) }, modifier = Modifier.weight(1f)) { Text("+10 💎", color = NordicPurple, fontWeight = FontWeight.Bold) }
             Button(
                 onClick = { onGrantCoins(25) },
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
                 modifier = Modifier.weight(1f),
-            ) { Text("+25 🪙", fontWeight = FontWeight.Bold) }
+            ) { Text("+25 💎", fontWeight = FontWeight.Bold) }
         }
     }
 
@@ -1177,7 +1226,7 @@ private fun QuestsListSubTab(quests: List<QuestItem>, onAddQuestClick: () -> Uni
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(q.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
-                        Text("+${q.rewardXp} XP · +${q.rewardCoins} mincí · +${q.rewardMinutes} min", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+                        Text("+${q.rewardXp} XP · +${q.rewardCoins} Time Gems · +${q.rewardMinutes} min", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                     }
                     if (q.requiresPhotoProof) {
                         Text("Fotka povinná", style = MaterialTheme.typography.labelSmall, color = NordicPurple)
@@ -1189,21 +1238,54 @@ private fun QuestsListSubTab(quests: List<QuestItem>, onAddQuestClick: () -> Uni
 }
 
 @Composable
-private fun RewardsListSubTab(rewards: List<RewardItem>, onAddRewardClick: () -> Unit) {
+private fun RewardsListSubTab(
+    rewards: List<RewardItem>,
+    onAddRewardClick: () -> Unit,
+    onAddStarterPack: () -> Unit,
+    onEditReward: (RewardItem) -> Unit,
+    onDeleteReward: (String) -> Unit,
+) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Odmeny (${rewards.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NordicCream)
         TextButton(onClick = onAddRewardClick) { Text("+ Nová odmena", color = NordicGold) }
     }
+    OutlinedButton(
+        onClick = onAddStarterPack,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text("Pridať Starter Pack", color = NordicGoldBright, fontWeight = FontWeight.SemiBold)
+    }
     if (rewards.isEmpty()) {
         ParentCard {
-            Text("Pridaj odmeny, na ktoré dieťa vymení nazbierané mince.", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+            Text("Pridaj odmeny, na ktoré dieťa vymení nazbierané Time Gems (💎).", style = MaterialTheme.typography.bodySmall, color = NordicMuted)
         }
     } else {
         rewards.forEach { r ->
             ParentCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = NordicCream)
-                    Text("${r.costCoins} mincí · +${r.bonusMinutes}m", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(r.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = NordicCream)
+                        if (r.description.isNotBlank()) {
+                            Text(r.description, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
+                        }
+                        Text(
+                            text = "💎 ${r.costCoins} Time Gems" + if (r.bonusMinutes > 0) " · +${r.bonusMinutes} min" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NordicPurple,
+                        )
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onEditReward(r) }, modifier = Modifier.weight(1f)) {
+                        Text("Upraviť", color = NordicGold)
+                    }
+                    OutlinedButton(onClick = { onDeleteReward(r.id) }, modifier = Modifier.weight(1f)) {
+                        Text("Zmazať", color = NordicOrange)
+                    }
                 }
             }
         }
@@ -1229,7 +1311,7 @@ private fun ApprovalsSubTab(
             ParentCard {
                 Text("${habit.kind.labelSk}: ${habit.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0 to "Bez mincí (0)", 10 to "Ľahký (10)", 20 to "Stredný (20)", 40 to "Ťažký (40)").forEach { (coins, label) ->
+                    listOf(0 to "Bez (0)", 10 to "Ľahký (10)", 20 to "Stredný (20)", 40 to "Ťažký (40)").forEach { (coins, label) ->
                         FilterChip(
                             selected = sliderCoins.toInt() == coins,
                             onClick = { sliderCoins = coins.toFloat() },
@@ -1246,7 +1328,7 @@ private fun ApprovalsSubTab(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Potvrdiť ohodnotenie (${sliderCoins.toInt()} mincí)", fontWeight = FontWeight.Bold) }
+                ) { Text("Potvrdiť ohodnotenie (${sliderCoins.toInt()} Time Gems)", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -1324,10 +1406,21 @@ private fun ApprovalsSubTab(
 @Composable
 private fun ParentSettingsTab(
     deviceRole: DeviceRole,
+    familyId: String,
     parentEmail: String,
     coParentEmails: List<String>,
     totpSecret: String,
     tamperEvents: List<String>,
+    developerMode: Boolean,
+    onToggleDeveloperMode: (Boolean) -> Unit,
+    devAuthUid: String,
+    devAuthEmail: String,
+    devFirestoreStatus: String,
+    devLastPullAtMs: Long,
+    devLastPushAtMs: Long,
+    devLastSyncError: String?,
+    devPingResult: String?,
+    onTestSyncPing: () -> Unit,
     onAddCoParent: (String) -> Unit,
     onRemoveCoParent: (String) -> Unit,
     onOpenShieldWizard: () -> Unit,
@@ -1336,7 +1429,6 @@ private fun ParentSettingsTab(
     onSignOut: () -> Unit,
 ) {
     var coParentDraft by remember { mutableStateOf("") }
-    var showAdvanced by remember { mutableStateOf(false) }
 
     Text("Nastavenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
 
@@ -1396,12 +1488,48 @@ private fun ParentSettingsTab(
         }
     }
 
-    TextButton(onClick = { showAdvanced = !showAdvanced }) {
-        Text(if (showAdvanced) "Skryť pokročilé" else "Pokročilé", color = NordicMuted)
+    ParentCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Vývojársky režim", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+                Text(
+                    text = "Diagnostika Firebase, synchronizácie a udalostí.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NordicMuted,
+                )
+            }
+            Switch(
+                checked = developerMode,
+                onCheckedChange = onToggleDeveloperMode,
+                colors = SwitchDefaults.colors(checkedThumbColor = NordicCarbon, checkedTrackColor = NordicGold),
+            )
+        }
     }
-    AnimatedVisibility(visible = showAdvanced) {
+    AnimatedVisibility(visible = developerMode) {
         ParentCard {
-            Text("Záznam udalostí (${tamperEvents.size})", style = MaterialTheme.typography.titleSmall, color = NordicCream)
+            Text("Diagnostika (Developer)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicGoldBright)
+            Text("Auth UID: ${devAuthUid.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicCream)
+            Text("Auth e-mail: ${devAuthEmail.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicCream)
+            Text("Family ID: ${familyId.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicCream)
+            Text("Firestore: $devFirestoreStatus", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = if (devFirestoreStatus == "CONNECTED") NordicSuccess else NordicOrange)
+            Text("Posledný pull: ${if (devLastPullAtMs > 0L) devLastPullAtMs.toString() else "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicMuted)
+            Text("Posledný push: ${if (devLastPushAtMs > 0L) devLastPushAtMs.toString() else "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicMuted)
+            if (!devLastSyncError.isNullOrBlank()) {
+                Text("Chyba: $devLastSyncError", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicOrange)
+            }
+            if (!devPingResult.isNullOrBlank()) {
+                Text("Ping: $devPingResult", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicSuccess)
+            }
+            Button(
+                onClick = onTestSyncPing,
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Test Sync Ping", fontWeight = FontWeight.Bold) }
+            Text("Záznam udalostí (${tamperEvents.size})", style = MaterialTheme.typography.labelLarge, color = NordicCream)
             if (tamperEvents.isEmpty()) {
                 Text("Žiadne neobvyklé udalosti.", style = MaterialTheme.typography.bodySmall, color = NordicSuccess)
             } else {
@@ -1494,7 +1622,7 @@ private fun AddQuestDialog(onDismiss: () -> Unit, onSave: (String, String, Int, 
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Popis (voliteľné)") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = xp, onValueChange = { xp = it.filter(Char::isDigit) }, label = { Text("XP") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Mince") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Time Gems") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1515,27 +1643,46 @@ private fun AddQuestDialog(onDismiss: () -> Unit, onSave: (String, String, Int, 
 }
 
 @Composable
-private fun AddRewardDialog(onDismiss: () -> Unit, onSave: (String, Int, Int) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var cost by remember { mutableStateOf("40") }
-    var minutes by remember { mutableStateOf("30") }
+private fun RewardEditorDialog(
+    initial: RewardItem?,
+    onDismiss: () -> Unit,
+    onSave: (title: String, description: String, costTimeGems: Int, bonusMinutes: Int) -> Unit,
+) {
+    var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
+    var description by remember(initial?.id) { mutableStateOf(initial?.description.orEmpty()) }
+    var cost by remember(initial?.id) { mutableStateOf((initial?.costCoins ?: 40).toString()) }
+    var minutes by remember(initial?.id) { mutableStateOf((initial?.bonusMinutes ?: 30).toString()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NordicSurface,
-        title = { Text("Nová odmena", color = NordicCream, fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                text = if (initial == null) "Nová odmena" else "Upraviť odmenu",
+                color = NordicCream,
+                fontWeight = FontWeight.Bold,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Názov odmeny") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Popis (voliteľné)") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = cost, onValueChange = { cost = it.filter(Char::isDigit) }, label = { Text("Cena (mince)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = cost, onValueChange = { cost = it.filter(Char::isDigit) }, label = { Text("Cena (Time Gems)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = { Text("Bonus min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title.trim(), cost.toIntOrNull() ?: 40, minutes.toIntOrNull() ?: 0) },
+                onClick = {
+                    onSave(
+                        title.trim(),
+                        description.trim(),
+                        cost.toIntOrNull() ?: 40,
+                        minutes.toIntOrNull() ?: 0,
+                    )
+                },
                 enabled = title.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
             ) { Text("Uložiť", fontWeight = FontWeight.Bold) }
@@ -1565,7 +1712,7 @@ private fun ParentHabitsSubTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(h.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
                         Text(
-                            text = "${if (h.createdBy == CreatedByRole.PARENT) "Od rodiča" else "Vlastný cieľ dieťaťa"} · Séria: ${h.streakDays} dní · +${h.rewardCoins} mincí",
+                            text = "${if (h.createdBy == CreatedByRole.PARENT) "Od rodiča" else "Vlastný cieľ dieťaťa"} · Séria: ${h.streakDays} dní · +${h.rewardCoins} Time Gems",
                             style = MaterialTheme.typography.labelSmall,
                             color = NordicGoldBright,
                         )
@@ -1608,7 +1755,7 @@ private fun AddParentHabitDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = xp, onValueChange = { xp = it.filter(Char::isDigit) }, label = { Text("XP") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Mince") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Time Gems") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
             }
         },

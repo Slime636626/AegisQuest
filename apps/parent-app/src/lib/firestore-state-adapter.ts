@@ -20,6 +20,7 @@ import {
   type ParentAuditEntry,
   type ParentMessageItem,
   type QuestProofItem,
+  type RewardShopItem,
   type Routine,
   type WebFilterPolicy,
   buildDefaultCategoryLimits,
@@ -137,6 +138,14 @@ export function androidStateToGuardState(
       childSelfDailyLimitMinutes:
         typeof c.childSelfDailyLimitMinutes === 'number' ? c.childSelfDailyLimitMinutes : null,
       avatarClass: typeof avatar.baseClass === 'string' ? avatar.baseClass : undefined,
+      appOverrides: asArr(c.appOverrides).map((r) => ({
+        packageName: String(r.packageName ?? ''),
+        label: String(r.label ?? r.packageName ?? ''),
+        category: String(r.category ?? r.appCategory ?? 'App'),
+        blocked: Boolean(r.blocked),
+        dailyLimitMinutes: Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60),
+        childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
+      })).filter((r) => r.packageName.length > 0),
     };
   });
 
@@ -210,17 +219,35 @@ export function androidStateToGuardState(
     }));
 
   const askRequests: AskParentItem[] = asArr(raw.alerts)
-    .filter((a) => String(a.type ?? '').toUpperCase() === 'TIME_REQUEST' && !a.resolved)
-    .map((a, idx) => ({
-      id: String(a.id ?? `tr-${idx}`),
-      childName: childrenById.get(String(a.childId ?? '')) ?? 'Child',
-      appName: String(a.targetAppLabel ?? a.targetPackageName ?? 'Screen Time'),
-      requestedMinutes: Number(a.requestedMinutes ?? 15),
-      reason: String(a.message ?? ''),
-      submittedAt: String(a.createdAt ?? 'Now').slice(0, 16),
-      status: 'pending',
-      parentComment: '',
-    }));
+    .filter((a) => {
+      const k = String(a.kind ?? a.type ?? '').toUpperCase();
+      return k === 'TIME_REQUEST' && !a.resolved;
+    })
+    .map((a, idx) => {
+      const ts =
+        typeof a.timestampMs === 'number'
+          ? new Date(a.timestampMs).toISOString()
+          : String(a.createdAt ?? 'Now');
+      return {
+        id: String(a.id ?? `tr-${idx}`),
+        childName: childrenById.get(String(a.childId ?? '')) ?? 'Child',
+        appName: String(a.targetAppLabel ?? a.targetPackageName ?? 'Denný limit'),
+        requestedMinutes: Number(a.requestedMinutes ?? 15),
+        reason: String(a.message ?? ''),
+        submittedAt: ts.slice(0, 16),
+        status: 'pending',
+        parentComment: '',
+      };
+    });
+
+  const rewards: RewardShopItem[] = asArr(raw.rewards).map((r, idx) => ({
+    id: String(r.id ?? `rw-${idx}`),
+    title: String(r.title ?? 'Reward'),
+    description: String(r.description ?? ''),
+    costCoins: Math.max(0, Number(r.costCoins ?? 20)),
+    bonusMinutes: Math.max(0, Number(r.bonusMinutes ?? 0)),
+    redeemedCount: Math.max(0, Number(r.redeemedCount ?? 0)),
+  }));
 
   const habits: HabitGoalItem[] = asArr(raw.habits).map((h, idx) => ({
     habitId: String(h.habitId ?? h.id ?? `h-${idx}`),
@@ -286,6 +313,7 @@ export function androidStateToGuardState(
     routines: Array.isArray(raw.routines) ? (raw.routines as Routine[]) : [],
     habits,
     parentMessages,
+    rewards,
     totpSecret: typeof raw.totpSecret === 'string' ? raw.totpSecret : '',
     coParentEmails: Array.isArray(raw.coParentEmails) ? raw.coParentEmails.map(String) : [],
     auditLog,
@@ -376,6 +404,13 @@ export function applyAppLimits(
       packageName: l.packageName,
       label: l.label,
       category: l.category ?? prev.category ?? 'App',
+      appCategory: l.appCategory ?? prev.appCategory,
+      tags: l.tags ?? prev.tags,
+      isInstalled: prev.isInstalled ?? true,
+      isSystemApp: prev.isSystemApp ?? false,
+      usedMinutesToday: prev.usedMinutesToday ?? 0,
+      childSelfCapMinutes:
+        l.childSelfCapMinutes !== undefined ? l.childSelfCapMinutes : (prev.childSelfCapMinutes ?? null),
       blocked: l.blocked,
       dailyCapMinutes: l.dailyLimitMinutes,
       unlimited: l.dailyLimitMinutes < 0,
@@ -502,7 +537,7 @@ export function applyHabitValuation(
         }
       : h,
   );
-  return withAudit({ ...raw, habits }, actorEmail, 'HABIT_VALUATED', `Návyk ohodnotený (${trackingOnly ? 0 : rewardCoins} mincí)`);
+  return withAudit({ ...raw, habits }, actorEmail, 'HABIT_VALUATED', `Návyk ohodnotený (${trackingOnly ? 0 : rewardCoins} Time Gems)`);
 }
 
 export function applyParentMessage(
@@ -537,7 +572,7 @@ export function applyGrantCoins(
       ? { ...c, coins: Math.max(0, Number(c.coins ?? 0) + amount) }
       : c,
   );
-  return withAudit({ ...raw, children }, actorEmail, 'GRANT_COINS', `Pridané mince: +${amount}`, childId);
+  return withAudit({ ...raw, children }, actorEmail, 'GRANT_COINS', `Pridané Time Gems: +${amount}`, childId);
 }
 
 export function applyCoParentUpdate(
@@ -546,4 +581,312 @@ export function applyCoParentUpdate(
   actorEmail: string,
 ): RawAndroidFamilyState {
   return withAudit({ ...raw, coParentEmails }, actorEmail, 'COPARENT_UPDATE', `Aktualizovaní spolurodičia (${coParentEmails.length})`);
+}
+
+export function applyAddChild(
+  raw: RawAndroidFamilyState,
+  name: string,
+  age: number,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const child = {
+    id: `child-${Date.now()}`,
+    name: name.trim(),
+    age: Math.max(1, Math.min(21, age)),
+    dailyLimitMinutes: 120,
+    usedMinutesToday: 0,
+    usedSecondsToday: 0,
+    coins: 0,
+    cosmeticGems: 50,
+    xp: 0,
+    level: 1,
+    streakDays: 0,
+    heroEnergy: 2,
+    miniGamePlaysToday: 0,
+    avatar: {
+      baseClass: 'EXPLORER',
+      equippedOutfit: 'outfit_explorer',
+      equippedPet: 'pet_fox',
+      ownedCosmeticIds: ['outfit_explorer', 'pet_fox'],
+    },
+  };
+  return withAudit(
+    { ...raw, children: [...asArr(raw.children), child] },
+    actorEmail,
+    'ADD_CHILD',
+    `Pridané dieťa: ${child.name}`,
+    child.id,
+  );
+}
+
+export function buildShopStarterPack(locale: Locale = 'sk'): RewardShopItem[] {
+  if (locale === 'en') {
+    return [
+      { id: 'sp-15m', title: '+15 min extra screen time', description: 'Short bonus for today.', costCoins: 20, bonusMinutes: 15, redeemedCount: 0 },
+      { id: 'sp-30m', title: '+30 min weekend bonus', description: 'Extra play time for the weekend.', costCoins: 35, bonusMinutes: 30, redeemedCount: 0 },
+      { id: 'sp-movie', title: 'Family movie night pick', description: 'You choose the movie tonight.', costCoins: 50, bonusMinutes: 0, redeemedCount: 0 },
+      { id: 'sp-dinner', title: 'Favorite dinner choice', description: 'Pick what we cook or order.', costCoins: 60, bonusMinutes: 0, redeemedCount: 0 },
+      { id: 'sp-1h-game', title: '1 hour unlimited favorite game', description: 'One full hour of your favorite game.', costCoins: 75, bonusMinutes: 60, redeemedCount: 0 },
+    ];
+  }
+  return [
+    { id: 'sp-15m', title: '+15 min času navyše', description: 'Krátky bonus na dnešný deň.', costCoins: 20, bonusMinutes: 15, redeemedCount: 0 },
+    { id: 'sp-30m', title: '+30 min víkendový bonus', description: 'Extra čas na hranie cez víkend.', costCoins: 35, bonusMinutes: 30, redeemedCount: 0 },
+    { id: 'sp-movie', title: 'Výber filmu na rodinný večer', description: 'Dnes vyberáš film ty.', costCoins: 50, bonusMinutes: 0, redeemedCount: 0 },
+    { id: 'sp-dinner', title: 'Obľúbená večera podľa výberu', description: 'Vyber si, čo dnes uvaríme alebo objednáme.', costCoins: 60, bonusMinutes: 0, redeemedCount: 0 },
+    { id: 'sp-1h-game', title: '1 hodina bez limitu na obľúbenú hru', description: 'Celá hodina na tvoju obľúbenú hru.', costCoins: 75, bonusMinutes: 60, redeemedCount: 0 },
+  ];
+}
+
+export function applyAddStarterPack(
+  raw: RawAndroidFamilyState,
+  locale: Locale,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const existing = asArr(raw.rewards);
+  const existingTitles = new Set(existing.map((r) => String(r.title ?? '').trim().toLowerCase()));
+  const additions = buildShopStarterPack(locale).filter(
+    (item) => !existingTitles.has(item.title.trim().toLowerCase()),
+  );
+  if (additions.length === 0) return raw;
+  return withAudit(
+    { ...raw, rewards: [...existing, ...additions] },
+    actorEmail,
+    'SHOP_STARTER_PACK',
+    `Pridaný Starter Pack (${additions.length} odmien)`,
+  );
+}
+
+export function applyUpsertShopReward(
+  raw: RawAndroidFamilyState,
+  reward: RewardShopItem,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const existing = asArr(raw.rewards);
+  const idx = existing.findIndex((r) => String(r.id) === reward.id);
+  const next = [...existing];
+  if (idx >= 0) next[idx] = { ...existing[idx], ...reward };
+  else next.push({ ...reward });
+  return withAudit(
+    { ...raw, rewards: next },
+    actorEmail,
+    idx >= 0 ? 'SHOP_EDIT' : 'SHOP_ADD',
+    `${idx >= 0 ? 'Upravená' : 'Pridaná'} odmena: ${reward.title} (${reward.costCoins} Time Gems)`,
+  );
+}
+
+export function applyDeleteShopReward(
+  raw: RawAndroidFamilyState,
+  rewardId: string,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const next = asArr(raw.rewards).filter((r) => String(r.id) !== rewardId);
+  return withAudit({ ...raw, rewards: next }, actorEmail, 'SHOP_DELETE', 'Odmena zmazaná z obchodu');
+}
+
+export function applyDailyLimitToAllChildren(
+  raw: RawAndroidFamilyState,
+  dailyLimitMinutes: number,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const clamped = Math.max(15, Math.round(dailyLimitMinutes));
+  const children = asArr(raw.children).map((c) => ({
+    ...c,
+    dailyLimitMinutes: clamped,
+  }));
+  return withAudit(
+    { ...raw, children },
+    actorEmail,
+    'BULK_LIMIT_UPDATE',
+    `Spoločný denný limit pre všetky deti: ${clamped} min`,
+  );
+}
+
+export function adjustDailyLimitForAllChildren(
+  raw: RawAndroidFamilyState,
+  deltaMinutes: number,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const children = asArr(raw.children).map((c) => {
+    const prev = Number(c.dailyLimitMinutes ?? 120);
+    return {
+      ...c,
+      dailyLimitMinutes: Math.max(15, Math.round(prev + deltaMinutes)),
+    };
+  });
+  return withAudit(
+    { ...raw, children },
+    actorEmail,
+    'BULK_LIMIT_ADJUST',
+    `Úprava denného limitu pre všetky deti: ${deltaMinutes >= 0 ? '+' : ''}${deltaMinutes} min`,
+  );
+}
+
+export function applyGrantTimeGemsToAllChildren(
+  raw: RawAndroidFamilyState,
+  amount: number,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const delta = Math.round(amount);
+  const children = asArr(raw.children).map((c) => ({
+    ...c,
+    coins: Math.max(0, Number(c.coins ?? 0) + delta),
+  }));
+  return withAudit(
+    { ...raw, children },
+    actorEmail,
+    'BULK_GRANT_TIME_GEMS',
+    `Pridané Time Gems pre všetky deti: +${delta}`,
+  );
+}
+
+export function applyChildAppOverride(
+  raw: RawAndroidFamilyState,
+  childId: string,
+  rule: AppLimitRule,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const allChildren = asArr(raw.children);
+  const baseAppRules = asArr(raw.appRules);
+  const baseRule = baseAppRules.find((r) => String(r.packageName) === rule.packageName) ?? {};
+
+  const normalizedRule = {
+    ...baseRule,
+    packageName: rule.packageName,
+    label: rule.label || String(baseRule.label ?? rule.packageName),
+    category: rule.category ?? baseRule.category ?? 'App',
+    appCategory: rule.appCategory ?? baseRule.appCategory,
+    tags: rule.tags ?? baseRule.tags,
+    isInstalled: baseRule.isInstalled ?? true,
+    isSystemApp: baseRule.isSystemApp ?? false,
+    usedMinutesToday: baseRule.usedMinutesToday ?? 0,
+    childSelfCapMinutes:
+      rule.childSelfCapMinutes !== undefined
+        ? rule.childSelfCapMinutes
+        : (baseRule.childSelfCapMinutes ?? null),
+    blocked: rule.blocked,
+    dailyCapMinutes: rule.dailyLimitMinutes,
+    unlimited: rule.dailyLimitMinutes < 0,
+  };
+
+  const nextChildren = allChildren.map((c) => {
+    const id = String(c.id ?? c.childId);
+    if (id !== childId) return c;
+    const prevOverrides = asArr(c.appOverrides);
+    const idx = prevOverrides.findIndex((o) => String(o.packageName) === rule.packageName);
+    const nextOverrides = [...prevOverrides];
+    if (idx >= 0) nextOverrides[idx] = { ...prevOverrides[idx], ...normalizedRule };
+    else nextOverrides.push(normalizedRule);
+    return { ...c, appOverrides: nextOverrides };
+  });
+
+  const shouldMirrorToGlobal =
+    allChildren.length <= 1 || String(raw.selectedChildId ?? '') === childId;
+  let nextAppRules = baseAppRules;
+  if (shouldMirrorToGlobal) {
+    const idx = baseAppRules.findIndex((r) => String(r.packageName) === rule.packageName);
+    nextAppRules = [...baseAppRules];
+    if (idx >= 0) nextAppRules[idx] = { ...baseAppRules[idx], ...normalizedRule };
+    else nextAppRules.push(normalizedRule);
+  }
+
+  return withAudit(
+    { ...raw, children: nextChildren, appRules: nextAppRules },
+    actorEmail,
+    'CHILD_APP_OVERRIDE',
+    `Pravidlo appky (${rule.label}): ${rule.blocked ? 'Blokovaná' : `${rule.dailyLimitMinutes} min`}`,
+    childId,
+  );
+}
+
+export function applyAppLimitsToAllChildren(
+  raw: RawAndroidFamilyState,
+  limits: AppLimitRule[],
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const existingByPkg = new Map<string, Record<string, unknown>>();
+  for (const r of asArr(raw.appRules)) {
+    existingByPkg.set(String(r.packageName ?? ''), r);
+  }
+  const normalizedRules = limits.map((l) => {
+    const prev = existingByPkg.get(l.packageName) ?? {};
+    return {
+      ...prev,
+      packageName: l.packageName,
+      label: l.label,
+      category: l.category ?? prev.category ?? 'App',
+      appCategory: l.appCategory ?? prev.appCategory,
+      tags: l.tags ?? prev.tags,
+      isInstalled: prev.isInstalled ?? true,
+      isSystemApp: prev.isSystemApp ?? false,
+      usedMinutesToday: prev.usedMinutesToday ?? 0,
+      childSelfCapMinutes:
+        l.childSelfCapMinutes !== undefined
+          ? l.childSelfCapMinutes
+          : (prev.childSelfCapMinutes ?? null),
+      blocked: l.blocked,
+      dailyCapMinutes: l.dailyLimitMinutes,
+      unlimited: l.dailyLimitMinutes < 0,
+    };
+  });
+
+  const nextChildren = asArr(raw.children).map((c) => {
+    const prevOverrides = asArr(c.appOverrides);
+    const mergedByPkg = new Map<string, Record<string, unknown>>();
+    for (const o of prevOverrides) {
+      mergedByPkg.set(String(o.packageName ?? ''), o);
+    }
+    for (const nr of normalizedRules) {
+      const prev = mergedByPkg.get(String(nr.packageName)) ?? {};
+      mergedByPkg.set(String(nr.packageName), { ...prev, ...nr });
+    }
+    return { ...c, appOverrides: [...mergedByPkg.values()] };
+  });
+
+  return withAudit(
+    { ...raw, appRules: normalizedRules, children: nextChildren },
+    actorEmail,
+    'BULK_APP_LIMITS',
+    `Spoločné pravidlá aplikácií (${normalizedRules.length}) pre všetky deti`,
+  );
+}
+
+export function applyUpdateChildProfile(
+  raw: RawAndroidFamilyState,
+  childId: string,
+  name: string,
+  age: number,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const cleanName = name.trim();
+  const cleanAge = Math.max(1, Math.min(21, Math.round(age)));
+  const children = asArr(raw.children).map((c) =>
+    String(c.id ?? c.childId) === childId
+      ? { ...c, name: cleanName || String(c.name ?? 'Child'), age: cleanAge }
+      : c,
+  );
+  return withAudit(
+    { ...raw, children },
+    actorEmail,
+    'UPDATE_CHILD',
+    `Upravený profil dieťaťa: ${cleanName} (${cleanAge}r)`,
+    childId,
+  );
+}
+
+export function applyRemoveChild(
+  raw: RawAndroidFamilyState,
+  childId: string,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const prev = asArr(raw.children);
+  const target = prev.find((c) => String(c.id ?? c.childId) === childId);
+  const children = prev.filter((c) => String(c.id ?? c.childId) !== childId);
+  return withAudit(
+    { ...raw, children },
+    actorEmail,
+    'REMOVE_CHILD',
+    `Odstránené dieťa: ${String(target?.name ?? childId)}`,
+    childId,
+  );
 }

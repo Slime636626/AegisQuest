@@ -176,6 +176,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ParentCenter.ParentEmail = _workspaceState.ParentEmail ?? string.Empty;
         ParentCenter.PairingCode = _workspaceState.PairingCode ?? string.Empty;
         ParentCenter.IsParentOnlyDevice = _workspaceState.DeviceRole == DeviceRole.ParentOnlyDevice;
+        ParentCenter.IsDeveloperMode = _workspaceState.DeveloperMode;
         ParentCenter.TotpSecret = string.IsNullOrWhiteSpace(_workspaceState.TotpSecret)
             ? TotpAuthenticator.GenerateSecretBase32()
             : _workspaceState.TotpSecret;
@@ -291,6 +292,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _workspaceState.PairingCode = ParentCenter.PairingCode;
         _workspaceState.TotpSecret = ParentCenter.TotpSecret;
         _workspaceState.DeviceRole = ParentCenter.IsParentOnlyDevice ? DeviceRole.ParentOnlyDevice : _workspaceState.DeviceRole;
+        _workspaceState.DeveloperMode = ParentCenter.IsDeveloperMode;
         _workspaceState.CoParentEmails = [.. ParentCenter.CoParentEmails];
         _workspaceState.AuditLog = [.. ParentCenter.AuditLog];
         _workspaceState.GlobalDailyBudgetMinutes = ParentCenter.GlobalDailyBudgetMinutes;

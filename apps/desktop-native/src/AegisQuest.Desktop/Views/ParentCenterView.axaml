@@ -650,27 +650,38 @@
           </ItemsControl>
         </StackPanel>
 
-        <!-- Tab 6: Reward Shop -->
+        <!-- Tab 6: Reward Shop (Starter Pack + Full Edit/Delete) -->
         <StackPanel Spacing="16" IsVisible="{Binding IsRewardShopTab}">
-          <TextBlock Text="Obchod odmien" FontSize="24" FontWeight="Bold" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="Obchod odmien (Time Gems)" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="gold" Content="Pridať Starter Pack"
+                    Command="{Binding AddStarterPackCommand}" />
+          </Grid>
           <Border Classes="card">
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="*,10,120,10,120,10,Auto">
+              <Grid ColumnDefinitions="*,10,120,10,120,10,Auto,8,Auto">
                 <TextBox Grid.Column="0" Watermark="Názov odmeny" Text="{Binding NewRewardTitle}" />
                 <NumericUpDown Grid.Column="2" Minimum="1" Maximum="5000" Value="{Binding NewRewardCostCoins}" />
                 <NumericUpDown Grid.Column="4" Minimum="0" Maximum="240" Value="{Binding NewRewardExtraMinutes}" />
-                <Button Grid.Column="6" Classes="gold" Content="Pridať" Command="{Binding AddRewardCommand}" />
+                <Button Grid.Column="6" Classes="gold" Content="{Binding RewardSubmitButtonText}" Command="{Binding SaveEditRewardCommand}" />
+                <Button Grid.Column="8" Classes="secondary" Content="Zrušiť"
+                        IsVisible="{Binding IsEditingReward}"
+                        Command="{Binding CancelEditRewardCommand}" />
               </Grid>
               <ItemsControl ItemsSource="{Binding Rewards}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="models:RewardShopItem">
                     <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="12" Margin="0,6,0,0">
-                      <Grid ColumnDefinitions="*,Auto,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Margin="0,0,12,0" Foreground="{StaticResource AqGoldBrightBrush}"
-                                   Text="{Binding CostCoins, StringFormat='{}{0} mincí'}" />
-                        <Button Grid.Column="2" Classes="danger" Content="Odstrániť"
-                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveRewardCommand}"
+                      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource AqGoldBrightBrush}"
+                                   Text="{Binding CostCoins, StringFormat='{}💎 {0} Time Gems'}" />
+                        <Button Grid.Column="2" Classes="secondary" Margin="0,0,8,0" Content="Upraviť"
+                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).StartEditRewardCommand}"
+                                CommandParameter="{Binding .}" />
+                        <Button Grid.Column="3" Classes="danger" Content="Zmazať"
+                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).DeleteRewardCommand}"
                                 CommandParameter="{Binding .}" />
                       </Grid>
                     </Border>
@@ -693,8 +704,8 @@
               <TextBlock Text="{Binding TotpCountdownText}" FontSize="12"
                          Foreground="{StaticResource AqInkMutedBrush}" />
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="secondary" Content="+10 mincí" Command="{Binding GrantCoins10Command}" />
-                <Button Classes="secondary" Content="+25 mincí" Command="{Binding GrantCoins25Command}" />
+                <Button Classes="secondary" Content="+10 Time Gems" Command="{Binding GrantCoins10Command}" />
+                <Button Classes="secondary" Content="+25 Time Gems" Command="{Binding GrantCoins25Command}" />
               </StackPanel>
             </StackPanel>
           </Border>
@@ -741,16 +752,22 @@
           <Border Classes="card">
             <StackPanel Spacing="10">
               <TextBlock Text="{Binding ParentEmail, StringFormat='Účet rodiča: {0}'}" />
+              <CheckBox Content="Vývojársky režim" IsChecked="{Binding IsDeveloperMode}" />
+              <Button Classes="secondary" HorizontalAlignment="Left" Content="Prepnúť jazyk (SK / EN)"
+                      Command="{Binding ToggleLanguageCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="card" BorderBrush="{StaticResource AqPurpleBrush}"
+                  IsVisible="{Binding IsDeveloperMode}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Vývojárska diagnostika" FontSize="16" FontWeight="SemiBold"
+                         Foreground="{StaticResource AqPurpleBrush}" />
               <TextBlock Text="{Binding PairingCode, StringFormat='Párovací kód zariadenia: {0}'}"
                          FontWeight="SemiBold"
                          Foreground="{StaticResource AqGoldBrightBrush}" />
               <TextBlock Text="{Binding BridgeStatusText}" Foreground="{StaticResource AqInkMutedBrush}" />
-              <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Classes="secondary" Content="Overiť miestnu ochranu"
-                        Command="{Binding CheckBridgeStatusCommand}" />
-                <Button Classes="secondary" Content="Prepnúť jazyk (SK / EN)"
-                        Command="{Binding ToggleLanguageCommand}" />
-              </StackPanel>
+              <Button Classes="secondary" HorizontalAlignment="Left" Content="Overiť miestnu ochranu"
+                      Command="{Binding CheckBridgeStatusCommand}" />
             </StackPanel>
           </Border>
         </StackPanel>

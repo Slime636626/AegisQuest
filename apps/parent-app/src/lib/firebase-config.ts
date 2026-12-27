@@ -214,12 +214,19 @@ export function subscribeFamilyFromFirestore(
   familyId: string,
   onUpdate: (data: FirestoreFamilyDoc) => void,
   config: FirebaseWebConfig = readFirebaseConfig(),
+  onError?: (err: Error) => void,
 ): Unsubscribe | null {
   if (!config.apiKey || !config.projectId || !familyId) return null;
   const db = getFirestore(getOrInitFirebaseApp(config));
-  return onSnapshot(doc(db, 'families', familyId), (snap) => {
-    if (snap.exists()) onUpdate(snap.data() as FirestoreFamilyDoc);
-  });
+  return onSnapshot(
+    doc(db, 'families', familyId),
+    (snap) => {
+      if (snap.exists()) onUpdate(snap.data() as FirestoreFamilyDoc);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
 }
 
 export async function publishPairingCodeToFirestore(

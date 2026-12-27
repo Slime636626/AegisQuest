@@ -23,3 +23,5 @@ agents/android-dpc/keystore/
 *.tsbuildinfo
 *.log
 .DS_Store
+
+.firebase/

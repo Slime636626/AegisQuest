@@ -5,6 +5,18 @@ import {
   applyAppLimits,
   applyChildDailyLimit,
   applyTimeRequestDecision,
+  applyAddStarterPack,
+  applyUpsertShopReward,
+  applyDeleteShopReward,
+  buildShopStarterPack,
+  applyAddChild,
+  applyDailyLimitToAllChildren,
+  adjustDailyLimitForAllChildren,
+  applyChildAppOverride,
+  applyAppLimitsToAllChildren,
+  applyGrantTimeGemsToAllChildren,
+  applyUpdateChildProfile,
+  applyRemoveChild,
 } from '../lib/firestore-state-adapter';
 import {
   ANDROID_APK_URL,
@@ -81,5 +93,117 @@ describe('Firestore Live Sync Adapter & GitHub Release Downloads', () => {
       expect(info.command.toLowerCase()).not.toContain('adb ');
       expect(info.hint.toLowerCase()).not.toContain('adb ');
     }
+  });
+
+  it('handles Android kind TIME_REQUEST, Starter Pack CRUD, and preserves appRule metadata', () => {
+    const raw = createInitialAndroidFamily('uid-2', 'parent@test.sk', 'Test Family', 'Alex', 9);
+    const childId = String((raw.children as Array<Record<string, unknown>>)[0].id);
+    raw.appRules = [
+      {
+        packageName: 'com.roblox.client',
+        label: 'Roblox',
+        category: 'Videohry',
+        appCategory: 'VIDEO_GAMES',
+        tags: ['Hra'],
+        isInstalled: true,
+        isSystemApp: false,
+        usedMinutesToday: 18,
+        childSelfCapMinutes: 30,
+        blocked: false,
+        dailyCapMinutes: 45,
+      },
+    ];
+    raw.alerts = [
+      {
+        id: 'tr-kind-1',
+        kind: 'TIME_REQUEST',
+        childId,
+        requestedMinutes: 20,
+        message: 'Prosím viac času',
+        timestampMs: 1_735_000_000_000,
+        resolved: false,
+      },
+    ];
+
+    const guard = androidStateToGuardState(raw, 'sk');
+    expect(guard.askRequests).toHaveLength(1);
+    expect(guard.askRequests[0].appName).toBe('Denný limit');
+    expect(guard.askRequests[0].requestedMinutes).toBe(20);
+
+    const updatedApps = applyAppLimits(
+      raw,
+      [{ packageName: 'com.roblox.client', label: 'Roblox', blocked: true, dailyLimitMinutes: 0 }],
+      'parent@test.sk',
+    );
+    const roblox = (updatedApps.appRules as Array<Record<string, unknown>>)[0];
+    expect(roblox.blocked).toBe(true);
+    expect(roblox.dailyCapMinutes).toBe(0);
+    expect(roblox.usedMinutesToday).toBe(18);
+    expect(roblox.childSelfCapMinutes).toBe(30);
+    expect(roblox.appCategory).toBe('VIDEO_GAMES');
+
+    // Starter pack adds 5 rewards and prevents duplicates on second call
+    expect(buildShopStarterPack('sk')).toHaveLength(5);
+    const withPack1 = applyAddStarterPack(updatedApps, 'sk', 'parent@test.sk');
+    expect((withPack1.rewards as Array<Record<string, unknown>>)).toHaveLength(5);
+    const withPack2 = applyAddStarterPack(withPack1, 'sk', 'parent@test.sk');
+    expect((withPack2.rewards as Array<Record<string, unknown>>)).toHaveLength(5);
+
+    // Edit & delete reward
+    const edited = applyUpsertShopReward(
+      withPack2,
+      { id: 'sp-15m', title: '+20 min bonus', description: 'Updated', costCoins: 25, bonusMinutes: 20, redeemedCount: 0 },
+      'parent@test.sk',
+    );
+    const editedItem = (edited.rewards as Array<Record<string, unknown>>).find((r) => r.id === 'sp-15m');
+    expect(editedItem?.title).toBe('+20 min bonus');
+    expect(editedItem?.costCoins).toBe(25);
+
+    const deleted = applyDeleteShopReward(edited, 'sp-15m', 'parent@test.sk');
+    expect((deleted.rewards as Array<Record<string, unknown>>)).toHaveLength(4);
+  });
+
+  it('supports bulk limits, per-child app overrides, Time Gems grants, and child profile edit/remove', () => {
+    let raw = createInitialAndroidFamily('uid-3', 'parent@test.sk', 'Test Family', 'Mia', 11);
+    raw = applyAddChild(raw, 'Leo', 8, 'parent@test.sk');
+    const children = raw.children as Array<Record<string, unknown>>;
+    expect(children).toHaveLength(2);
+    const miaId = String(children[0].id);
+    const leoId = String(children[1].id);
+    raw.selectedChildId = miaId;
+
+    raw = applyDailyLimitToAllChildren(raw, 90, 'parent@test.sk');
+    expect((raw.children as Array<Record<string, unknown>>).map((c) => c.dailyLimitMinutes)).toEqual([90, 90]);
+
+    raw = adjustDailyLimitForAllChildren(raw, -100, 'parent@test.sk');
+    expect((raw.children as Array<Record<string, unknown>>).map((c) => c.dailyLimitMinutes)).toEqual([15, 15]);
+
+    raw = applyGrantTimeGemsToAllChildren(raw, 25, 'parent@test.sk');
+    expect((raw.children as Array<Record<string, unknown>>).map((c) => c.coins)).toEqual([25, 25]);
+
+    raw = applyChildAppOverride(
+      raw,
+      miaId,
+      { packageName: 'com.roblox.client', label: 'Roblox', blocked: true, dailyLimitMinutes: 0 },
+      'parent@test.sk',
+    );
+    expect((raw.appRules as Array<Record<string, unknown>>)[0].blocked).toBe(true);
+    const mapped = androidStateToGuardState(raw, 'sk');
+    expect(mapped.children.find((c) => c.id === miaId)?.appOverrides?.[0].blocked).toBe(true);
+
+    raw = applyAppLimitsToAllChildren(
+      raw,
+      [{ packageName: 'com.roblox.client', label: 'Roblox', blocked: false, dailyLimitMinutes: 45 }],
+      'parent@test.sk',
+    );
+    expect((raw.appRules as Array<Record<string, unknown>>)[0].dailyCapMinutes).toBe(45);
+    const leoOverrides = (raw.children as Array<Record<string, unknown>>).find((c) => String(c.id) === leoId)?.appOverrides as Array<Record<string, unknown>>;
+    expect(leoOverrides[0].dailyCapMinutes).toBe(45);
+
+    raw = applyUpdateChildProfile(raw, leoId, 'Leonard', 9, 'parent@test.sk');
+    expect((raw.children as Array<Record<string, unknown>>).find((c) => String(c.id) === leoId)?.name).toBe('Leonard');
+
+    raw = applyRemoveChild(raw, leoId, 'parent@test.sk');
+    expect(raw.children as Array<Record<string, unknown>>).toHaveLength(1);
   });
 });

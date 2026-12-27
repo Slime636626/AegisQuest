@@ -247,7 +247,7 @@ fun AegisMiniGameDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text("Skvelá hra!", style = MaterialTheme.typography.headlineSmall, color = NordicSuccess, fontWeight = FontWeight.Bold)
                         Text("Skóre: $finalScore", style = MaterialTheme.typography.titleMedium, color = NordicCream)
-                        Text("+$earnedXp XP · +$earnedCoins mincí (s bonusmi)", style = MaterialTheme.typography.labelLarge, color = NordicGoldBright, fontWeight = FontWeight.Bold)
+                        Text("+$earnedXp XP · +$earnedCoins Coins (s bonusmi)", style = MaterialTheme.typography.labelLarge, color = NordicGoldBright, fontWeight = FontWeight.Bold)
                     }
                 }
             }

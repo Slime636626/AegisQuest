@@ -49,23 +49,23 @@ object CosmeticCatalog {
     val ALL: List<CosmeticItem> = listOf(
         // Free starters
         CosmeticItem("outfit_explorer", CosmeticSlot.OUTFIT, "Plášť prieskumníka", 0, "explorer", 0xFF22C55E, "+5% XP", 0, 5),
-        CosmeticItem("pet_fox", CosmeticSlot.PET, "Malá líška", 0, "fox", 0xFFF97316, "+5% Mincí", 5, 0),
+        CosmeticItem("pet_fox", CosmeticSlot.PET, "Malá líška", 0, "fox", 0xFFF97316, "+5% Coins", 5, 0),
         // Hats
-        CosmeticItem("hat_crown", CosmeticSlot.HAT, "Zlatá koruna", 60, "crown", 0xFFFACC15, "+15% Mincí", 15, 0),
+        CosmeticItem("hat_crown", CosmeticSlot.HAT, "Zlatá koruna", 60, "crown", 0xFFFACC15, "+15% Coins", 15, 0),
         CosmeticItem("hat_wizard", CosmeticSlot.HAT, "Klobúk mága", 45, "wizard", 0xFFC084FC, "+15% XP", 0, 15),
-        CosmeticItem("hat_knight", CosmeticSlot.HAT, "Rytierska prilba", 55, "knight", 0xFF94A3B8, "+10% XP, +5% Mincí", 5, 10),
-        CosmeticItem("hat_headphones", CosmeticSlot.HAT, "Slúchadlá", 40, "headphones", 0xFF38BDF8, "+10% Mincí", 10, 0),
+        CosmeticItem("hat_knight", CosmeticSlot.HAT, "Rytierska prilba", 55, "knight", 0xFF94A3B8, "+10% XP, +5% Coins", 5, 10),
+        CosmeticItem("hat_headphones", CosmeticSlot.HAT, "Slúchadlá", 40, "headphones", 0xFF38BDF8, "+10% Coins", 10, 0),
         // Outfits
-        CosmeticItem("outfit_royal", CosmeticSlot.OUTFIT, "Kráľovský plášť", 80, "royal", 0xFFEAB308, "+20% Mincí", 20, 0),
+        CosmeticItem("outfit_royal", CosmeticSlot.OUTFIT, "Kráľovský plášť", 80, "royal", 0xFFEAB308, "+20% Coins", 20, 0),
         CosmeticItem("outfit_star", CosmeticSlot.OUTFIT, "Hviezdny oblek", 90, "star", 0xFFC084FC, "+20% XP", 0, 20),
         // Pets
-        CosmeticItem("pet_dragon", CosmeticSlot.PET, "Malý drak", 120, "dragon", 0xFFEF4444, "+15% XP, +15% Mincí", 15, 15),
+        CosmeticItem("pet_dragon", CosmeticSlot.PET, "Malý drak", 120, "dragon", 0xFFEF4444, "+15% XP, +15% Coins", 15, 15),
         CosmeticItem("pet_owl", CosmeticSlot.PET, "Múdra sova", 70, "owl", 0xFFD6B98C, "+15% XP", 0, 15),
-        CosmeticItem("pet_robopup", CosmeticSlot.PET, "Robo-psík", 95, "robopup", 0xFF38BDF8, "+15% Mincí", 15, 0),
-        CosmeticItem("pet_kitten", CosmeticSlot.PET, "Mačiatko", 65, "kitten", 0xFFF9A8D4, "+10% XP, +5% Mincí", 5, 10),
+        CosmeticItem("pet_robopup", CosmeticSlot.PET, "Robo-psík", 95, "robopup", 0xFF38BDF8, "+15% Coins", 15, 0),
+        CosmeticItem("pet_kitten", CosmeticSlot.PET, "Mačiatko", 65, "kitten", 0xFFF9A8D4, "+10% XP, +5% Coins", 5, 10),
         // Auras
-        CosmeticItem("aura_gold", CosmeticSlot.AURA, "Zlatá žiara", 75, "aura_gold", 0xFFEAB308, "+10% Mincí", 10, 0),
-        CosmeticItem("aura_galaxy", CosmeticSlot.AURA, "Galaxia", 110, "aura_galaxy", 0xFFC084FC, "+15% XP, +10% Mincí", 10, 15),
+        CosmeticItem("aura_gold", CosmeticSlot.AURA, "Zlatá žiara", 75, "aura_gold", 0xFFEAB308, "+10% Coins", 10, 0),
+        CosmeticItem("aura_galaxy", CosmeticSlot.AURA, "Galaxia", 110, "aura_galaxy", 0xFFC084FC, "+15% XP, +10% Coins", 10, 15),
     )
 
     fun byId(id: String?): CosmeticItem? = if (id == null) null else ALL.firstOrNull { it.id == id }

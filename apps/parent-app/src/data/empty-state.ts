@@ -35,6 +35,7 @@ export function createEmptyGuardState(): GuardState {
     routines: [],
     habits: [],
     parentMessages: [],
+    rewards: [],
     totpSecret: '',
     coParentEmails: [],
     auditLog: [],
