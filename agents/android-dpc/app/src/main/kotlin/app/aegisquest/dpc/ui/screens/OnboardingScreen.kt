@@ -13,16 +13,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,23 +53,71 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.aegisquest.dpc.domain.AppMode
+import app.aegisquest.dpc.domain.ChildProfile
+import app.aegisquest.dpc.domain.DeviceRole
 import app.aegisquest.dpc.ui.components.AegisBrandCrest
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
 import app.aegisquest.dpc.ui.theme.NordicCream
 import app.aegisquest.dpc.ui.theme.NordicGold
-import app.aegisquest.dpc.ui.theme.NordicGoldBright
 import app.aegisquest.dpc.ui.theme.NordicMuted
 import app.aegisquest.dpc.ui.theme.NordicOrange
 import app.aegisquest.dpc.ui.theme.NordicPurple
 import app.aegisquest.dpc.ui.theme.NordicSuccess
 import app.aegisquest.dpc.ui.theme.NordicSurface
 
-private enum class OnboardingStep {
-    WELCOME,
+enum class OnboardingStep {
     PARENT_AUTH,
-    CREATE_FAMILY,
-    CHILD_PAIR,
+    SELECT_DEVICE_ROLE,
+    SETUP_FAMILY_OR_CHILD,
+}
+
+sealed class OnboardingDecision {
+    data class Advance(val nextStep: OnboardingStep, val targetRole: DeviceRole) : OnboardingDecision()
+    data class Finish(val role: DeviceRole, val mode: AppMode) : OnboardingDecision()
+}
+
+object OnboardingFlowHelper {
+    fun initialStep(): OnboardingStep = OnboardingStep.PARENT_AUTH
+
+    fun afterParentAuth(): OnboardingStep = OnboardingStep.SELECT_DEVICE_ROLE
+
+    fun onSelectDeviceRole(
+        selectedRole: DeviceRole,
+        existingFamilyName: String,
+        existingChildCount: Int,
+    ): OnboardingDecision {
+        val hasExistingFamily = existingChildCount > 0 || existingFamilyName.isNotBlank()
+        return when (selectedRole) {
+            DeviceRole.PARENT_ONLY_DEVICE -> {
+                if (hasExistingFamily) {
+                    OnboardingDecision.Finish(
+                        role = DeviceRole.PARENT_ONLY_DEVICE,
+                        mode = AppMode.PARENT_DASHBOARD,
+                    )
+                } else {
+                    OnboardingDecision.Advance(
+                        nextStep = OnboardingStep.SETUP_FAMILY_OR_CHILD,
+                        targetRole = DeviceRole.PARENT_ONLY_DEVICE,
+                    )
+                }
+            }
+            DeviceRole.CHILD_DEVICE -> OnboardingDecision.Advance(
+                nextStep = OnboardingStep.SETUP_FAMILY_OR_CHILD,
+                targetRole = DeviceRole.CHILD_DEVICE,
+            )
+            DeviceRole.UNCONFIGURED -> OnboardingDecision.Advance(
+                nextStep = OnboardingStep.SELECT_DEVICE_ROLE,
+                targetRole = DeviceRole.UNCONFIGURED,
+            )
+        }
+    }
+
+    fun targetModeForRole(role: DeviceRole): AppMode = when (role) {
+        DeviceRole.CHILD_DEVICE -> AppMode.CHILD_LAUNCHER
+        DeviceRole.PARENT_ONLY_DEVICE, DeviceRole.UNCONFIGURED -> AppMode.PARENT_DASHBOARD
+    }
 }
 
 @Composable
@@ -75,22 +125,35 @@ fun OnboardingScreen(
     firebaseAvailable: Boolean,
     isLoading: Boolean,
     errorMessage: String?,
+    signedInEmail: String,
+    existingFamilyName: String,
+    existingChildren: List<ChildProfile>,
     onParentGoogleSignIn: (onSuccess: () -> Unit) -> Unit,
     onParentSignIn: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
     onParentRegister: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
-    onCreateFamily: (familyName: String, childName: String, childAge: Int) -> Unit,
-    onPairChildCode: (code: String) -> Unit,
+    onFinishAsParentDevice: () -> Unit,
+    onFinishAsChildDevice: (existingChildId: String?, newChildName: String, newChildAge: Int) -> Unit,
+    onCreateFamilyAndFinish: (targetRole: DeviceRole, familyName: String, childName: String, childAge: Int) -> Unit,
+    onSignOutToAuth: () -> Unit,
     onOpenShieldWizard: () -> Unit,
     onClearError: () -> Unit,
 ) {
-    var step by remember { mutableStateOf(OnboardingStep.WELCOME) }
+    var step by remember { mutableStateOf(OnboardingFlowHelper.initialStep()) }
+    var selectedTargetRole by remember { mutableStateOf(DeviceRole.UNCONFIGURED) }
     var isRegisterMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var familyName by remember { mutableStateOf("") }
+    var familyName by remember { mutableStateOf(existingFamilyName) }
     var childName by remember { mutableStateOf("") }
     var childAge by remember { mutableStateOf("10") }
-    var pairCode by remember { mutableStateOf("") }
+    var selectedChildId by remember { mutableStateOf(existingChildren.firstOrNull()?.id) }
+    var addingNewChild by remember { mutableStateOf(false) }
+
+    LaunchedEffect(existingChildren) {
+        if (selectedChildId == null || existingChildren.none { it.id == selectedChildId }) {
+            selectedChildId = existingChildren.firstOrNull()?.id
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = NordicCarbon) {
         Column(
@@ -105,19 +168,34 @@ fun OnboardingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (step != OnboardingStep.WELCOME) {
-                    IconButton(onClick = {
-                        onClearError()
-                        step = OnboardingStep.WELCOME
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Späť",
-                            tint = NordicCream,
-                        )
+                when (step) {
+                    OnboardingStep.PARENT_AUTH -> Spacer(Modifier.size(48.dp))
+                    OnboardingStep.SELECT_DEVICE_ROLE -> {
+                        IconButton(onClick = {
+                            onClearError()
+                            onSignOutToAuth()
+                            selectedTargetRole = DeviceRole.UNCONFIGURED
+                            step = OnboardingStep.PARENT_AUTH
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Späť",
+                                tint = NordicCream,
+                            )
+                        }
                     }
-                } else {
-                    Spacer(Modifier.size(48.dp))
+                    OnboardingStep.SETUP_FAMILY_OR_CHILD -> {
+                        IconButton(onClick = {
+                            onClearError()
+                            step = OnboardingStep.SELECT_DEVICE_ROLE
+                        }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Späť",
+                                tint = NordicCream,
+                            )
+                        }
+                    }
                 }
                 IconButton(onClick = onOpenShieldWizard) {
                     Icon(
@@ -129,13 +207,13 @@ fun OnboardingScreen(
             }
 
             when (step) {
-                OnboardingStep.WELCOME -> {
+                OnboardingStep.PARENT_AUTH -> {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        AegisBrandCrest(size = 80.dp)
+                        AegisBrandCrest(size = 76.dp)
                         Text(
                             text = "AegisQuest",
                             style = MaterialTheme.typography.headlineLarge,
@@ -143,76 +221,35 @@ fun OnboardingScreen(
                             color = NordicCream,
                         )
                         Text(
-                            text = "Bezpečný štart do digitálneho sveta pre deti a pokoj pre rodičov.",
+                            text = "Štít pre rodičov, dobrodružstvo pre deti.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = NordicMuted,
                             textAlign = TextAlign.Center,
                         )
                     }
 
-                    Spacer(Modifier.height(8.dp))
-
-                    RoleCard(
-                        title = "Zariadenie rodiča",
-                        subtitle = "Prihlás sa svojím účtom. Na tomto mobile sa NEPOČÍTA detský čas ani blokovanie.",
-                        icon = Icons.Rounded.AdminPanelSettings,
-                        accent = NordicGold,
-                        onClick = {
-                            onClearError()
-                            step = OnboardingStep.PARENT_AUTH
-                        },
-                    )
-
-                    RoleCard(
-                        title = "Zariadenie dieťaťa",
-                        subtitle = "Zadaj 6-miestny kód od rodiča z cloudu a aktivuj detský režim.",
-                        icon = Icons.Rounded.ChildCare,
-                        accent = NordicPurple,
-                        onClick = {
-                            onClearError()
-                            step = OnboardingStep.CHILD_PAIR
-                        },
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (firebaseAvailable) {
-                            "Pripojené k bezpečnému cloudovému účtu."
-                        } else {
-                            "Pripravené na lokálne nastavenie rodiny."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (firebaseAvailable) NordicSuccess else NordicMuted,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                OnboardingStep.PARENT_AUTH -> {
-                    Text(
-                        text = if (isRegisterMode) "Vytvoriť rodičovský účet" else "Prihlásenie pre rodiča",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = NordicCream,
-                    )
-                    Text(
-                        text = "Prihlás sa svojím e-mailom a heslom na správu rodiny.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NordicMuted,
-                    )
-
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(NordicSurface, RoundedCornerShape(16.dp))
-                            .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
+                            .background(NordicSurface, RoundedCornerShape(18.dp))
+                            .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        AuthModeToggle(
+                            isRegisterMode = isRegisterMode,
+                            onSelect = { register ->
+                                isRegisterMode = register
+                                onClearError()
+                            },
+                        )
+
                         OutlinedButton(
                             onClick = {
                                 onClearError()
-                                onParentGoogleSignIn { step = OnboardingStep.CREATE_FAMILY }
+                                onParentGoogleSignIn {
+                                    step = OnboardingFlowHelper.afterParentAuth()
+                                }
                             },
                             enabled = !isLoading,
                             modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -264,9 +301,13 @@ fun OnboardingScreen(
                         Button(
                             onClick = {
                                 if (isRegisterMode) {
-                                    onParentRegister(email, password) { step = OnboardingStep.CREATE_FAMILY }
+                                    onParentRegister(email, password) {
+                                        step = OnboardingFlowHelper.afterParentAuth()
+                                    }
                                 } else {
-                                    onParentSignIn(email, password) { step = OnboardingStep.CREATE_FAMILY }
+                                    onParentSignIn(email, password) {
+                                        step = OnboardingFlowHelper.afterParentAuth()
+                                    }
                                 }
                             },
                             enabled = !isLoading && email.isNotBlank() && password.length >= 6,
@@ -284,225 +325,401 @@ fun OnboardingScreen(
                                 )
                             } else {
                                 Text(
-                                    text = if (isRegisterMode) "Zaregistrovať sa" else "Prihlásiť sa",
+                                    text = if (isRegisterMode) "Vytvoriť rodičovský účet" else "Prihlásiť sa",
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(onClick = {
-                                isRegisterMode = !isRegisterMode
-                                onClearError()
-                            }) {
-                                Text(
-                                    text = if (isRegisterMode) "Už mám účet" else "Vytvoriť nový účet",
-                                    color = NordicGold,
-                                )
-                            }
-                            TextButton(onClick = {
-                                onClearError()
-                                step = OnboardingStep.CREATE_FAMILY
-                            }) {
+                        if (!firebaseAvailable) {
+                            TextButton(
+                                onClick = {
+                                    onClearError()
+                                    step = OnboardingFlowHelper.afterParentAuth()
+                                },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) {
                                 Text("Nastaviť lokálne", color = NordicMuted)
                             }
                         }
                     }
+
+                    Text(
+                        text = if (firebaseAvailable) {
+                            "Pripojené k bezpečnému cloudovému účtu."
+                        } else {
+                            "Offline režim — nastavíš si rodinu priamo v zariadení."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (firebaseAvailable) NordicSuccess else NordicMuted,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                    )
                 }
 
-                OnboardingStep.CREATE_FAMILY -> {
-                    Text(
-                        text = "Vytvor svoju rodinu",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = NordicCream,
-                    )
-                    Text(
-                        text = "Žiadne ukážkové profily — nastavíš si presne svoju rodinu.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NordicMuted,
-                    )
-                    Column(
+                OnboardingStep.SELECT_DEVICE_ROLE -> {
+                    Surface(
+                        color = NordicSurface,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(NordicSurface, RoundedCornerShape(16.dp))
-                            .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .border(1.dp, NordicSuccess.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                onClearError()
-                                onParentGoogleSignIn { step = OnboardingStep.CREATE_FAMILY }
-                            },
-                            enabled = !isLoading,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                        ) {
-                            Text(
-                                text = "Pokračovať cez Google",
-                                fontWeight = FontWeight.Bold,
-                                color = NordicCream,
-                            )
-                        }
-
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
-                            Text(
-                                text = "alebo e-mailom",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NordicMuted,
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = NordicSuccess,
+                                modifier = Modifier.size(18.dp),
                             )
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
-                        }
-
-                        OutlinedTextField(
-                            value = familyName,
-                            onValueChange = { familyName = it },
-                            label = { Text("Názov rodiny") },
-                            placeholder = { Text("napr. Naša rodina") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = childName,
-                            onValueChange = { childName = it },
-                            label = { Text("Meno dieťaťa") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = childAge,
-                            onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
-                            label = { Text("Vek dieťaťa") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            text = "Zabezpečené tvojím rodičovským účtom + 5-min offline kódom (bez slabého PINu).",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NordicSuccess,
-                        )
-                        Button(
-                            onClick = {
-                                onCreateFamily(
-                                    familyName.trim().ifBlank { "Moja rodina" },
-                                    childName.trim(),
-                                    childAge.toIntOrNull()?.coerceIn(3, 18) ?: 10,
-                                )
-                            },
-                            enabled = childName.trim().isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NordicGold,
-                                contentColor = NordicCarbon,
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                        ) {
-                            Text("Dokončiť a otvoriť prehľad", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (signedInEmail.isNotBlank()) {
+                                    "Prihlásený rodič: $signedInEmail"
+                                } else {
+                                    "Lokálny rodičovský účet"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NordicCream,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
-                }
 
-                OnboardingStep.CHILD_PAIR -> {
                     Text(
-                        text = "Pripojiť detský mobil",
+                        text = "Komu patrí toto zariadenie?",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = NordicCream,
                     )
                     Text(
-                        text = "Opýtaj sa rodiča na 6-miestny kód a napíš ho sem.",
+                        text = "Vyber, či toto zariadenie používaš ty ako rodič, alebo tvoje dieťa.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = NordicMuted,
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(NordicSurface, RoundedCornerShape(16.dp))
-                            .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                onClearError()
-                                onParentGoogleSignIn { step = OnboardingStep.CREATE_FAMILY }
-                            },
-                            enabled = !isLoading,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                        ) {
-                            Text(
-                                text = "Pokračovať cez Google",
-                                fontWeight = FontWeight.Bold,
-                                color = NordicCream,
-                            )
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
-                            Text(
-                                text = "alebo e-mailom",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NordicMuted,
-                            )
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = NordicBorder)
-                        }
+                    Spacer(Modifier.height(4.dp))
 
-                        OutlinedTextField(
-                            value = pairCode,
-                            onValueChange = { pairCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(16) },
-                            label = { Text("Párovací kód") },
-                            placeholder = { Text("napr. AEG-7F3A9C1B alebo 482910") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                    RoleCard(
+                        title = "Rodičovské zariadenie",
+                        subtitle = "Spravuj rodinu, limity a odmeny na diaľku. Na tomto mobile sa NEPOČÍTA detský čas ani blokovanie.",
+                        icon = Icons.Rounded.AdminPanelSettings,
+                        accent = NordicGold,
+                        onClick = {
+                            onClearError()
+                            val decision = OnboardingFlowHelper.onSelectDeviceRole(
+                                selectedRole = DeviceRole.PARENT_ONLY_DEVICE,
+                                existingFamilyName = existingFamilyName,
+                                existingChildCount = existingChildren.size,
+                            )
+                            when (decision) {
+                                is OnboardingDecision.Finish -> onFinishAsParentDevice()
+                                is OnboardingDecision.Advance -> {
+                                    selectedTargetRole = decision.targetRole
+                                    step = decision.nextStep
+                                }
+                            }
+                        },
+                    )
+
+                    RoleCard(
+                        title = "Detské zariadenie",
+                        subtitle = "Aktivuj detský režim, limity aplikácií a úlohy. Do rodičovského režimu sa prepneš heslom alebo 5-min kódom.",
+                        icon = Icons.Rounded.ChildCare,
+                        accent = NordicPurple,
+                        onClick = {
+                            onClearError()
+                            val decision = OnboardingFlowHelper.onSelectDeviceRole(
+                                selectedRole = DeviceRole.CHILD_DEVICE,
+                                existingFamilyName = existingFamilyName,
+                                existingChildCount = existingChildren.size,
+                            )
+                            if (decision is OnboardingDecision.Advance) {
+                                selectedTargetRole = decision.targetRole
+                                addingNewChild = false
+                                step = decision.nextStep
+                            }
+                        },
+                    )
+                }
+
+                OnboardingStep.SETUP_FAMILY_OR_CHILD -> {
+                    val isPickingExistingChild =
+                        selectedTargetRole == DeviceRole.CHILD_DEVICE && existingChildren.isNotEmpty()
+
+                    if (isPickingExistingChild) {
+                        Text(
+                            text = "Vyber profil dieťaťa",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = NordicCream,
                         )
-                        if (!errorMessage.isNullOrBlank()) {
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NordicOrange,
-                            )
+                        Text(
+                            text = "Vyber existujúci profil dieťaťa alebo pridaj nový pre toto zariadenie.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NordicMuted,
+                        )
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            existingChildren.forEach { child ->
+                                val selected = !addingNewChild && selectedChildId == child.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(NordicSurface)
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) NordicPurple else NordicBorder,
+                                            shape = RoundedCornerShape(14.dp),
+                                        )
+                                        .clickable {
+                                            addingNewChild = false
+                                            selectedChildId = child.id
+                                        }
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Face,
+                                        contentDescription = null,
+                                        tint = if (selected) NordicPurple else NordicMuted,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = child.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NordicCream,
+                                        )
+                                        Text(
+                                            text = "${child.age} rokov",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = NordicMuted,
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = NordicPurple,
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { addingNewChild = !addingNewChild },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = NordicGold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    text = if (addingNewChild) "Vybrať existujúce dieťa" else "+ Pridať nové dieťa",
+                                    color = NordicGold,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
+
+                        if (addingNewChild) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(NordicSurface, RoundedCornerShape(16.dp))
+                                    .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = childName,
+                                    onValueChange = { childName = it },
+                                    label = { Text("Meno dieťaťa") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = childAge,
+                                    onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
+                                    label = { Text("Vek dieťaťa") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+
+                        val canActivate = if (addingNewChild) {
+                            childName.trim().isNotEmpty()
+                        } else {
+                            !selectedChildId.isNullOrBlank()
+                        }
+
                         Button(
-                            onClick = { onPairChildCode(pairCode.trim()) },
-                            enabled = !isLoading && pairCode.trim().length >= 4,
+                            onClick = {
+                                if (addingNewChild) {
+                                    onFinishAsChildDevice(
+                                        null,
+                                        childName.trim(),
+                                        childAge.toIntOrNull()?.coerceIn(3, 18) ?: 10,
+                                    )
+                                } else {
+                                    onFinishAsChildDevice(selectedChildId, "", 10)
+                                }
+                            },
+                            enabled = !isLoading && canActivate,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NordicPurple,
                                 contentColor = NordicCarbon,
                             ),
                             modifier = Modifier.fillMaxWidth().height(50.dp),
                         ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = NordicCarbon,
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Text("Pripojiť mobil", fontWeight = FontWeight.Bold)
-                            }
+                            Text("Aktivovať detský režim", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
-                            onClick = { step = OnboardingStep.WELCOME },
-                            modifier = Modifier.fillMaxWidth(),
+                    } else {
+                        val isChildTarget = selectedTargetRole == DeviceRole.CHILD_DEVICE
+                        Text(
+                            text = if (isChildTarget) "Vytvor rodinu a profil dieťaťa" else "Vytvor svoju rodinu",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = NordicCream,
+                        )
+                        Text(
+                            text = "Žiadne ukážkové profily — nastavíš si presne svoju rodinu.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NordicMuted,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NordicSurface, RoundedCornerShape(16.dp))
+                                .border(1.dp, NordicBorder, RoundedCornerShape(16.dp))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("Späť", color = NordicCream)
+                            OutlinedTextField(
+                                value = familyName,
+                                onValueChange = { familyName = it },
+                                label = { Text("Názov rodiny") },
+                                placeholder = { Text("napr. Naša rodina") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = childName,
+                                onValueChange = { childName = it },
+                                label = { Text("Meno dieťaťa") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = childAge,
+                                onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Vek dieťaťa") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = "Zabezpečené tvojím rodičovským účtom + 5-min offline kódom (bez slabého PINu).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NordicSuccess,
+                            )
+                            Button(
+                                onClick = {
+                                    onCreateFamilyAndFinish(
+                                        selectedTargetRole,
+                                        familyName.trim().ifBlank { "Moja rodina" },
+                                        childName.trim(),
+                                        childAge.toIntOrNull()?.coerceIn(3, 18) ?: 10,
+                                    )
+                                },
+                                enabled = !isLoading && childName.trim().isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isChildTarget) NordicPurple else NordicGold,
+                                    contentColor = NordicCarbon,
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                            ) {
+                                Text(
+                                    text = if (isChildTarget) {
+                                        "Dokončiť a spustiť detský režim"
+                                    } else {
+                                        "Dokončiť a otvoriť prehľad"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AuthModeToggle(
+    isRegisterMode: Boolean,
+    onSelect: (register: Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(NordicCarbon)
+            .border(1.dp, NordicBorder, RoundedCornerShape(12.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val loginBg = if (!isRegisterMode) NordicGold else Color.Transparent
+        val loginFg = if (!isRegisterMode) NordicCarbon else NordicMuted
+        val regBg = if (isRegisterMode) NordicGold else Color.Transparent
+        val regFg = if (isRegisterMode) NordicCarbon else NordicMuted
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(9.dp))
+                .background(loginBg)
+                .clickable { onSelect(false) }
+                .padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Prihlásiť sa",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = loginFg,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(9.dp))
+                .background(regBg)
+                .clickable { onSelect(true) }
+                .padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Vytvoriť účet",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = regFg,
+            )
         }
     }
 }

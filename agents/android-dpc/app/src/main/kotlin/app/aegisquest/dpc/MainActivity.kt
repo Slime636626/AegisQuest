@@ -68,6 +68,7 @@ import app.aegisquest.dpc.sync.SyncStateStore
 import app.aegisquest.dpc.sync.SyncStatus
 import app.aegisquest.dpc.ui.screens.ChildLauncherScreen
 import app.aegisquest.dpc.ui.screens.EnrollmentWizardScreen
+import app.aegisquest.dpc.ui.screens.OnboardingFlowHelper
 import app.aegisquest.dpc.ui.screens.OnboardingScreen
 import app.aegisquest.dpc.ui.screens.ParentDashboardScreen
 import app.aegisquest.dpc.ui.theme.AegisQuestTheme
@@ -168,14 +169,16 @@ class MainActivity : ComponentActivity() {
 
                 // Real-time Firebase Firestore listener (zero local server needed!)
                 val activeDocId = familyState.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
-                DisposableEffect(activeDocId) {
-                    val reg = firebaseClient.observeFamilyState(activeDocId) { remote ->
-                        if (remote.isConfigured) {
-                            familyState = remote
-                            localStore.saveFamilyState(remote)
-                            syncEnginesWithState(remote, enforcer, startVpnIfEnabled = false)
+                DisposableEffect(activeDocId, appMode) {
+                    val reg = if (appMode != AppMode.ONBOARDING && activeDocId.isNotBlank()) {
+                        firebaseClient.observeFamilyState(activeDocId) { remote ->
+                            if (remote.isConfigured) {
+                                familyState = remote
+                                localStore.saveFamilyState(remote)
+                                syncEnginesWithState(remote, enforcer, startVpnIfEnabled = false)
+                            }
                         }
-                    }
+                    } else null
                     onDispose { reg?.remove() }
                 }
 
@@ -375,10 +378,18 @@ class MainActivity : ComponentActivity() {
                     } else {
                         when (appMode) {
                             AppMode.ONBOARDING, AppMode.SHIELD_WIZARD -> {
+                                fun saveDraftFamily(draft: FamilyState) {
+                                    familyState = draft
+                                    localStore.saveFamilyState(draft)
+                                }
+
                                 OnboardingScreen(
                                     firebaseAvailable = firebaseClient.isAvailable(),
                                     isLoading = authLoading,
                                     errorMessage = authError,
+                                    signedInEmail = firebaseClient.currentUserEmail() ?: familyState.parentEmail,
+                                    existingFamilyName = familyState.familyName,
+                                    existingChildren = familyState.children,
                                     onClearError = { authError = null },
                                     onOpenShieldWizard = { openWizardState.value = true },
                                     onParentGoogleSignIn = { onSuccess ->
@@ -388,16 +399,27 @@ class MainActivity : ComponentActivity() {
                                             val res = firebaseClient.signInWithGoogle(this@MainActivity)
                                             authLoading = false
                                             if (res.ok && res.uid != null) {
-                                                deviceRole = DeviceRole.PARENT_ONLY_DEVICE
-                                                localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
+                                                deviceRole = DeviceRole.UNCONFIGURED
+                                                localStore.saveDeviceRole(DeviceRole.UNCONFIGURED)
                                                 val found = firebaseClient.findFamilyForParent(res.uid, res.email.orEmpty())
                                                 if (found != null) {
-                                                    persistFamily(found.second.copy(familyId = found.first, parentEmail = res.email.orEmpty()))
-                                                    switchMode(AppMode.PARENT_DASHBOARD)
+                                                    saveDraftFamily(
+                                                        found.second.copy(
+                                                            familyId = found.first,
+                                                            parentEmail = res.email.orEmpty(),
+                                                        ),
+                                                    )
                                                 } else {
-                                                    persistFamily(familyState.copy(familyId = res.uid, parentEmail = res.email.orEmpty()))
-                                                    onSuccess()
+                                                    saveDraftFamily(
+                                                        FamilyState(
+                                                            familyId = res.uid,
+                                                            parentEmail = res.email.orEmpty(),
+                                                            countryCode = familyState.countryCode,
+                                                            holidays = familyState.holidays,
+                                                        ),
+                                                    )
                                                 }
+                                                onSuccess()
                                             } else {
                                                 authError = res.error
                                             }
@@ -410,16 +432,28 @@ class MainActivity : ComponentActivity() {
                                             val res = firebaseClient.signIn(email, password)
                                             authLoading = false
                                             if (res.ok && res.uid != null) {
-                                                deviceRole = DeviceRole.PARENT_ONLY_DEVICE
-                                                localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
-                                                val found = firebaseClient.findFamilyForParent(res.uid, res.email ?: email)
+                                                deviceRole = DeviceRole.UNCONFIGURED
+                                                localStore.saveDeviceRole(DeviceRole.UNCONFIGURED)
+                                                val resolvedEmail = res.email ?: email
+                                                val found = firebaseClient.findFamilyForParent(res.uid, resolvedEmail)
                                                 if (found != null) {
-                                                    persistFamily(found.second.copy(familyId = found.first, parentEmail = res.email ?: email))
-                                                    switchMode(AppMode.PARENT_DASHBOARD)
+                                                    saveDraftFamily(
+                                                        found.second.copy(
+                                                            familyId = found.first,
+                                                            parentEmail = resolvedEmail,
+                                                        ),
+                                                    )
                                                 } else {
-                                                    persistFamily(familyState.copy(familyId = res.uid, parentEmail = res.email ?: email))
-                                                    onSuccess()
+                                                    saveDraftFamily(
+                                                        FamilyState(
+                                                            familyId = res.uid,
+                                                            parentEmail = resolvedEmail,
+                                                            countryCode = familyState.countryCode,
+                                                            holidays = familyState.holidays,
+                                                        ),
+                                                    )
                                                 }
+                                                onSuccess()
                                             } else {
                                                 authError = res.error
                                             }
@@ -432,27 +466,72 @@ class MainActivity : ComponentActivity() {
                                             val res = firebaseClient.register(email, password)
                                             authLoading = false
                                             if (res.ok && res.uid != null) {
-                                                deviceRole = DeviceRole.PARENT_ONLY_DEVICE
-                                                localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
-                                                persistFamily(familyState.copy(familyId = res.uid, parentEmail = res.email ?: email))
+                                                deviceRole = DeviceRole.UNCONFIGURED
+                                                localStore.saveDeviceRole(DeviceRole.UNCONFIGURED)
+                                                saveDraftFamily(
+                                                    FamilyState(
+                                                        familyId = res.uid,
+                                                        parentEmail = res.email ?: email,
+                                                        countryCode = familyState.countryCode,
+                                                        holidays = familyState.holidays,
+                                                    ),
+                                                )
                                                 onSuccess()
                                             } else {
                                                 authError = res.error
                                             }
                                         }
                                     },
-                                    onCreateFamily = { familyName, childName, childAge ->
-                                        val code = generatePairingCode()
-                                        val famId = firebaseClient.currentUid() ?: familyState.familyId.ifBlank { UUID.randomUUID().toString() }
+                                    onFinishAsParentDevice = {
+                                        deviceRole = DeviceRole.PARENT_ONLY_DEVICE
+                                        localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
+                                        persistFamily(familyState, pushVpnUpdate = false)
+                                        switchMode(AppMode.PARENT_DASHBOARD)
+                                    },
+                                    onFinishAsChildDevice = { existingChildId, newChildName, newChildAge ->
+                                        deviceRole = DeviceRole.CHILD_DEVICE
+                                        localStore.saveDeviceRole(DeviceRole.CHILD_DEVICE)
+                                        val updated = if (newChildName.trim().isNotEmpty()) {
+                                            val child = ChildProfile(
+                                                id = UUID.randomUUID().toString(),
+                                                name = newChildName.trim(),
+                                                age = newChildAge.coerceIn(3, 18),
+                                                pairingCode = generatePairingCode(),
+                                                cosmeticGems = 50,
+                                            )
+                                            familyState.copy(
+                                                children = familyState.children + child,
+                                                selectedChildId = child.id,
+                                                categoryLimits = familyState.categoryLimits.ifEmpty { AppCategorizer.defaultCategoryLimits() },
+                                            )
+                                        } else {
+                                            val targetId = existingChildId
+                                                ?: familyState.children.firstOrNull()?.id.orEmpty()
+                                            familyState.copy(
+                                                selectedChildId = targetId,
+                                                categoryLimits = familyState.categoryLimits.ifEmpty { AppCategorizer.defaultCategoryLimits() },
+                                            )
+                                        }
+                                        persistFamily(updated)
+                                        switchMode(AppMode.CHILD_LAUNCHER)
+                                    },
+                                    onCreateFamilyAndFinish = { targetRole, familyName, childName, childAge ->
+                                        val resolvedRole = if (targetRole == DeviceRole.CHILD_DEVICE) {
+                                            DeviceRole.CHILD_DEVICE
+                                        } else {
+                                            DeviceRole.PARENT_ONLY_DEVICE
+                                        }
+                                        val famId = firebaseClient.currentUid()
+                                            ?: familyState.familyId.ifBlank { UUID.randomUUID().toString() }
                                         val child = ChildProfile(
                                             id = UUID.randomUUID().toString(),
                                             name = childName,
-                                            age = childAge,
-                                            pairingCode = code,
+                                            age = childAge.coerceIn(3, 18),
+                                            pairingCode = generatePairingCode(),
                                             cosmeticGems = 50,
                                         )
-                                        deviceRole = DeviceRole.PARENT_ONLY_DEVICE
-                                        localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
+                                        deviceRole = resolvedRole
+                                        localStore.saveDeviceRole(resolvedRole)
                                         persistFamily(
                                             familyState.copy(
                                                 familyId = famId,
@@ -463,57 +542,19 @@ class MainActivity : ComponentActivity() {
                                                 categoryLimits = familyState.categoryLimits.ifEmpty { AppCategorizer.defaultCategoryLimits() },
                                             ),
                                         )
-                                        if (firebaseClient.currentUid() != null) {
-                                            scope.launch(Dispatchers.IO) {
-                                                firebaseClient.publishPairingCode(code, famId, child.id, familyName)
-                                            }
-                                        }
-                                        switchMode(AppMode.PARENT_DASHBOARD)
+                                        switchMode(OnboardingFlowHelper.targetModeForRole(resolvedRole))
                                     },
-                                    onPairChildCode = { code ->
-                                        authLoading = true
+                                    onSignOutToAuth = {
+                                        firebaseClient.signOut()
                                         authError = null
-                                        scope.launch {
-                                            val localMatch = familyState.children.firstOrNull {
-                                                it.pairingCode.equals(code, ignoreCase = true)
-                                            }
-                                            if (localMatch != null) {
-                                                authLoading = false
-                                                deviceRole = DeviceRole.CHILD_DEVICE
-                                                localStore.saveDeviceRole(DeviceRole.CHILD_DEVICE)
-                                                persistFamily(familyState.copy(selectedChildId = localMatch.id))
-                                                switchMode(AppMode.CHILD_LAUNCHER)
-                                            } else {
-                                                // 100% Direct Firebase Firestore Pairing!
-                                                val redeem = firebaseClient.redeemPairingCode(code)
-                                                if (redeem.ok && !redeem.familyId.isNullOrBlank()) {
-                                                    val remote = firebaseClient.loadFamilyState(redeem.familyId)
-                                                    authLoading = false
-                                                    deviceRole = DeviceRole.CHILD_DEVICE
-                                                    localStore.saveDeviceRole(DeviceRole.CHILD_DEVICE)
-                                                    if (remote != null) {
-                                                        persistFamily(
-                                                            remote.copy(
-                                                                familyId = redeem.familyId,
-                                                                selectedChildId = redeem.childId ?: remote.selectedChildId,
-                                                            ),
-                                                        )
-                                                    } else {
-                                                        persistFamily(
-                                                            familyState.copy(
-                                                                familyId = redeem.familyId,
-                                                                familyName = redeem.familyName.orEmpty(),
-                                                                selectedChildId = redeem.childId.orEmpty(),
-                                                            ),
-                                                        )
-                                                    }
-                                                    switchMode(AppMode.CHILD_LAUNCHER)
-                                                } else {
-                                                    authLoading = false
-                                                    authError = redeem.error ?: "Kód nebol nájdený vo Firebase."
-                                                }
-                                            }
-                                        }
+                                        deviceRole = DeviceRole.UNCONFIGURED
+                                        localStore.saveDeviceRole(DeviceRole.UNCONFIGURED)
+                                        saveDraftFamily(
+                                            FamilyState(
+                                                countryCode = familyState.countryCode,
+                                                holidays = familyState.holidays,
+                                            ),
+                                        )
                                     },
                                 )
                             }

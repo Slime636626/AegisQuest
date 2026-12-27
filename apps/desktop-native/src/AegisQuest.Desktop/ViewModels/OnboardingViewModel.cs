@@ -8,19 +8,19 @@ using AegisQuest.Desktop.Services;
 namespace AegisQuest.Desktop.ViewModels;
 
 /// <summary>
-/// Onboarding steps for initial unconfigured startup (zero fake/mock families).
+/// Account-first onboarding steps for initial unconfigured startup (zero fake/mock families, no 6-digit pairing step).
 /// </summary>
 public enum OnboardingStep
 {
     Auth,
+    SelectDeviceRole,
     CreateFamily,
-    AddFirstChild,
-    PairChildDevice
+    AddFirstChild
 }
 
 /// <summary>
-/// ViewModel guiding parents through Firebase Auth sign-in/registration, family creation,
-/// adding their first child, or pairing a child device.
+/// ViewModel guiding parents through Account-First onboarding:
+/// Auth (Google or Email/Password) → SelectDeviceRole (Parent vs Child device) → CreateFamily → AddFirstChild.
 /// </summary>
 public sealed partial class OnboardingViewModel(
     IFirebaseAuthClient authClient,
@@ -38,6 +38,7 @@ public sealed partial class OnboardingViewModel(
     public partial OnboardingStep CurrentStep { get; set; } = OnboardingStep.Auth;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AuthSubmitButtonText))]
     public partial bool IsRegisterMode { get; set; }
 
     [ObservableProperty]
@@ -47,10 +48,14 @@ public sealed partial class OnboardingViewModel(
     public partial string Password { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial string FamilyName { get; set; } = string.Empty;
+    public partial string SignedInEmail { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial string ParentPin { get; set; } = string.Empty;
+    [NotifyPropertyChangedFor(nameof(IsParentDeviceSelected), nameof(IsChildDeviceSelected), nameof(FinishButtonText))]
+    public partial DeviceRole SelectedDeviceRole { get; set; } = DeviceRole.ParentOnlyDevice;
+
+    [ObservableProperty]
+    public partial string FamilyName { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string FirstChildName { get; set; } = string.Empty;
@@ -60,12 +65,6 @@ public sealed partial class OnboardingViewModel(
 
     [ObservableProperty]
     public partial int FirstChildDailyLimitMinutes { get; set; } = 90;
-
-    [ObservableProperty]
-    public partial string PairingCodeInput { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial string ChildDeviceNickname { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string StatusMessage { get; set; } = string.Empty;
@@ -80,16 +79,24 @@ public sealed partial class OnboardingViewModel(
     public bool IsFirebaseConfigured => _authClient.IsConfigured;
 
     public bool IsAuthStep => CurrentStep == OnboardingStep.Auth;
+    public bool IsSelectDeviceRoleStep => CurrentStep == OnboardingStep.SelectDeviceRole;
     public bool IsCreateFamilyStep => CurrentStep == OnboardingStep.CreateFamily;
     public bool IsAddFirstChildStep => CurrentStep == OnboardingStep.AddFirstChild;
-    public bool IsPairChildDeviceStep => CurrentStep == OnboardingStep.PairChildDevice;
+
+    public bool IsParentDeviceSelected => SelectedDeviceRole == DeviceRole.ParentOnlyDevice;
+    public bool IsChildDeviceSelected => SelectedDeviceRole == DeviceRole.ChildDevice;
+
+    public string AuthSubmitButtonText => IsRegisterMode ? "Vytvoriť účet" : "Prihlásiť sa";
+    public string FinishButtonText => IsChildDeviceSelected
+        ? "Dokončiť a spustiť detský režim"
+        : "Dokončiť a otvoriť prehľad";
 
     partial void OnCurrentStepChanged(OnboardingStep value)
     {
         OnPropertyChanged(nameof(IsAuthStep));
+        OnPropertyChanged(nameof(IsSelectDeviceRoleStep));
         OnPropertyChanged(nameof(IsCreateFamilyStep));
         OnPropertyChanged(nameof(IsAddFirstChildStep));
-        OnPropertyChanged(nameof(IsPairChildDeviceStep));
         ErrorMessage = string.Empty;
     }
 
@@ -102,10 +109,29 @@ public sealed partial class OnboardingViewModel(
     }
 
     [RelayCommand]
-    private void ShowPairDeviceStep() => CurrentStep = OnboardingStep.PairChildDevice;
+    private void BackToAuthStep()
+    {
+        _currentSession = null;
+        SignedInEmail = string.Empty;
+        CurrentStep = OnboardingStep.Auth;
+    }
 
     [RelayCommand]
-    private void BackToAuthStep() => CurrentStep = OnboardingStep.Auth;
+    private void SelectParentDevice()
+    {
+        SelectedDeviceRole = DeviceRole.ParentOnlyDevice;
+        CurrentStep = OnboardingStep.CreateFamily;
+    }
+
+    [RelayCommand]
+    private void SelectChildDevice()
+    {
+        SelectedDeviceRole = DeviceRole.ChildDevice;
+        CurrentStep = OnboardingStep.CreateFamily;
+    }
+
+    [RelayCommand]
+    private void BackToSelectRoleStep() => CurrentStep = OnboardingStep.SelectDeviceRole;
 
     [RelayCommand]
     private async Task SubmitAuthAsync(CancellationToken ct)
@@ -127,8 +153,9 @@ public sealed partial class OnboardingViewModel(
             }
 
             _currentSession = result.Session;
-            StatusMessage = "Prihlásenie úspešné. Vytvorte svoju rodinu.";
-            CurrentStep = OnboardingStep.CreateFamily;
+            SignedInEmail = result.Session.Email;
+            StatusMessage = string.Empty;
+            CurrentStep = OnboardingStep.SelectDeviceRole;
         }
         finally
         {
@@ -154,8 +181,9 @@ public sealed partial class OnboardingViewModel(
 
             _currentSession = result.Session;
             Email = result.Session.Email;
-            StatusMessage = "Prihlásenie cez Google úspešné. Vytvorte svoju rodinu.";
-            CurrentStep = OnboardingStep.CreateFamily;
+            SignedInEmail = result.Session.Email;
+            StatusMessage = string.Empty;
+            CurrentStep = OnboardingStep.SelectDeviceRole;
         }
         finally
         {
@@ -174,22 +202,18 @@ public sealed partial class OnboardingViewModel(
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(ParentPin) && ParentPin.Trim().Length < 4)
-        {
-            ErrorMessage = "Rodičovský PIN musí mať aspoň 4 znaky.";
-            return;
-        }
-
         CurrentStep = OnboardingStep.AddFirstChild;
     }
 
     [RelayCommand]
-    private void FinishWithFirstChild()
+    private async Task FinishWithFirstChildAsync(CancellationToken ct)
     {
         ErrorMessage = string.Empty;
         if (string.IsNullOrWhiteSpace(FirstChildName))
         {
-            ErrorMessage = "Zadajte meno dieťaťa alebo pokračujte bez neho.";
+            ErrorMessage = IsChildDeviceSelected
+                ? "Zadajte meno dieťaťa pre detské zariadenie."
+                : "Zadajte meno dieťaťa alebo pokračujte bez neho.";
             return;
         }
 
@@ -203,70 +227,31 @@ public sealed partial class OnboardingViewModel(
             RemainingMinutesToday = Math.Clamp(FirstChildDailyLimitMinutes, 15, 600)
         });
 
+        if (IsChildDeviceSelected)
+        {
+            _ = await _agentBridge.CheckHealthAsync(ct);
+            _onOnboardingComplete(state, AppMode.ChildMode);
+            return;
+        }
+
         _onOnboardingComplete(state, AppMode.ParentCenter);
     }
 
     [RelayCommand]
     private void SkipFirstChildAndOpenParent()
     {
+        if (IsChildDeviceSelected)
+        {
+            ErrorMessage = "Zadajte meno dieťaťa pre detské zariadenie.";
+            return;
+        }
+
         var state = BuildNewFamilyState();
         _onOnboardingComplete(state, AppMode.ParentCenter);
     }
 
-    [RelayCommand]
-    private async Task PairChildDeviceAsync(CancellationToken ct)
-    {
-        ErrorMessage = string.Empty;
-        StatusMessage = string.Empty;
-
-        var code = PairingCodeInput.Trim().ToUpperInvariant();
-        if (code.Length < 6)
-        {
-            ErrorMessage = "Zadajte párovací kód (aspoň 6 znakov).";
-            return;
-        }
-
-        IsBusy = true;
-        try
-        {
-            var bridgeStatus = await _agentBridge.CheckHealthAsync(ct);
-            StatusMessage = bridgeStatus.IsReachable
-                ? "Zariadenie je pripravené a spárované."
-                : "Kód uložený. Ochrana sa pripojí hneď po spustení.";
-
-            var state = new FamilyWorkspaceState
-            {
-                FamilyId = $"paired-{code}",
-                FamilyName = string.Empty,
-                TotpSecret = TotpAuthenticator.GenerateSecretBase32(),
-                DeviceRole = DeviceRole.ChildDevice,
-                PairingCode = code,
-                IsPairedChildDevice = true,
-                Children = string.IsNullOrWhiteSpace(ChildDeviceNickname)
-                    ? []
-                    :
-                    [
-                        new ChildProfile
-                        {
-                            Id = Guid.NewGuid().ToString("N"),
-                            DisplayName = ChildDeviceNickname.Trim(),
-                            Age = 10,
-                            DailyLimitMinutes = 90,
-                            RemainingMinutesToday = 90
-                        }
-                    ]
-            };
-
-            _onOnboardingComplete(state, AppMode.ChildMode);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
     /// <summary>
-    /// Computes a deterministic SHA-256 hex digest for the optional parent PIN.
+    /// Computes a deterministic SHA-256 hex digest (kept for backward compatibility with legacy state checks).
     /// </summary>
     public static string HashPin(string pin)
     {
@@ -278,10 +263,11 @@ public sealed partial class OnboardingViewModel(
     {
         FamilyId = Guid.NewGuid().ToString("N"),
         FamilyName = FamilyName.Trim(),
-        ParentEmail = _currentSession?.Email ?? (string.IsNullOrWhiteSpace(Email) ? null : Email.Trim()),
-        ParentPinHash = string.IsNullOrWhiteSpace(ParentPin) ? null : HashPin(ParentPin),
+        ParentEmail = _currentSession?.Email ?? (string.IsNullOrWhiteSpace(SignedInEmail) ? (string.IsNullOrWhiteSpace(Email) ? null : Email.Trim()) : SignedInEmail.Trim()),
+        TotpSecret = TotpAuthenticator.GenerateSecretBase32(),
+        DeviceRole = SelectedDeviceRole,
         PairingCode = GeneratePairingCode(),
-        IsPairedChildDevice = false
+        IsPairedChildDevice = SelectedDeviceRole == DeviceRole.ChildDevice
     };
 
     private static string GeneratePairingCode()

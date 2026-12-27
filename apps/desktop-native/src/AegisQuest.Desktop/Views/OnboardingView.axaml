@@ -5,22 +5,19 @@
              x:DataType="vm:OnboardingViewModel"
              Background="{StaticResource AqCanvasBrush}">
 
-  <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520" Margin="24">
+  <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="540" Margin="24">
     <Border Classes="card" Padding="32">
       <StackPanel Spacing="18">
         <!-- Brand Header -->
         <StackPanel Spacing="6">
-          <Border Width="48" Height="48" CornerRadius="12"
+          <Border Width="52" Height="52" CornerRadius="14"
                   Background="{StaticResource AqElevatedBrush}"
                   BorderBrush="{StaticResource AqGoldBrush}"
                   BorderThickness="2"
                   HorizontalAlignment="Left">
-            <TextBlock Text="AQ"
-                       FontWeight="Bold"
-                       FontSize="18"
-                       Foreground="{StaticResource AqGoldBrightBrush}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center" />
+            <Image Source="avares://AegisQuest.Desktop/Assets/aegisquest-icon.png"
+                   Width="44" Height="44"
+                   Stretch="Uniform" />
           </Border>
           <TextBlock Text="AegisQuest"
                      FontSize="28"
@@ -31,7 +28,7 @@
                      Foreground="{StaticResource AqInkMutedBrush}" />
         </StackPanel>
 
-        <!-- Step 1: Parent Login / Register -->
+        <!-- Step 1: Parent Account Auth (Initial Step — no 6-digit pairing step) -->
         <StackPanel Spacing="12" IsVisible="{Binding IsAuthStep}">
           <TextBlock Text="Prihlásenie rodiča"
                      FontSize="18"
@@ -68,7 +65,7 @@
           <Button Classes="gold"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
-                  Content="Prihlásiť sa / Vytvoriť účet"
+                  Content="{Binding AuthSubmitButtonText}"
                   Command="{Binding SubmitAuthCommand}"
                   IsEnabled="{Binding !IsBusy}" />
 
@@ -77,26 +74,69 @@
                   HorizontalContentAlignment="Center"
                   Content="Prepnúť prihlásenie / registrácia"
                   Command="{Binding ToggleAuthModeCommand}" />
+        </StackPanel>
 
-          <Border Height="1" Background="{StaticResource AqBorderBrush}" Margin="0,4" />
+        <!-- Step 2: Select Device Role -->
+        <StackPanel Spacing="12" IsVisible="{Binding IsSelectDeviceRoleStep}">
+          <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,6">
+            <TextBlock Text="{Binding SignedInEmail, StringFormat='Prihlásený rodič: {0}'}"
+                       FontSize="12"
+                       Foreground="{StaticResource AqGreenBrush}" />
+          </Border>
+          <TextBlock Text="Komu patrí toto zariadenie?"
+                     FontSize="20"
+                     FontWeight="Bold"
+                     Foreground="{StaticResource AqGoldBrightBrush}" />
+          <TextBlock Text="Vyber, či toto zariadenie používaš ty ako rodič, alebo tvoje dieťa."
+                     Foreground="{StaticResource AqInkMutedBrush}"
+                     TextWrapping="Wrap" />
+
+          <Button Classes="gold"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Left"
+                  Padding="16,14"
+                  Command="{Binding SelectParentDeviceCommand}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="Rodičovské zariadenie" FontSize="16" FontWeight="Bold" />
+              <TextBlock Text="Spravuj rodinu, limity a odmeny na diaľku. Nepočíta sa detský čas."
+                         FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </Button>
+
+          <Button Classes="secondary"
+                  BorderBrush="{StaticResource AqPurpleBrush}"
+                  BorderThickness="1"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Left"
+                  Padding="16,14"
+                  Command="{Binding SelectChildDeviceCommand}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="Detské zariadenie" FontSize="16" FontWeight="Bold"
+                         Foreground="{StaticResource AqPurpleBrush}" />
+              <TextBlock Text="Aktivuj detský režim, limity aplikácií a úlohy."
+                         FontSize="12" Foreground="{StaticResource AqInkMutedBrush}"
+                         TextWrapping="Wrap" />
+            </StackPanel>
+          </Button>
 
           <Button Classes="secondary"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
-                  Content="Spárovať detské zariadenie"
-                  Command="{Binding ShowPairDeviceStepCommand}" />
+                  Content="Späť na prihlásenie"
+                  Command="{Binding BackToAuthStepCommand}" />
         </StackPanel>
 
-        <!-- Step 2: Create Family -->
+        <!-- Step 3: Create Family -->
         <StackPanel Spacing="12" IsVisible="{Binding IsCreateFamilyStep}">
           <TextBlock Text="Vytvorte svoju rodinu"
                      FontSize="18"
                      FontWeight="SemiBold"
                      Foreground="{StaticResource AqGoldBrightBrush}" />
           <TextBox Watermark="Názov rodiny" Text="{Binding FamilyName}" />
-          <TextBox Watermark="Rodičovský PIN (voliteľný, min. 4 znaky)"
-                   PasswordChar="•"
-                   Text="{Binding ParentPin}" />
+          <TextBlock Text="Zabezpečené tvojím rodičovským účtom + 5-min offline kódom."
+                     FontSize="12"
+                     Foreground="{StaticResource AqInkMutedBrush}"
+                     TextWrapping="Wrap" />
           <TextBlock Text="{Binding ErrorMessage}"
                      Foreground="{StaticResource AqDangerBrush}"
                      TextWrapping="Wrap"
@@ -106,9 +146,14 @@
                   HorizontalContentAlignment="Center"
                   Content="Pokračovať"
                   Command="{Binding CreateFamilyCommand}" />
+          <Button Classes="secondary"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Content="Späť na výber zariadenia"
+                  Command="{Binding BackToSelectRoleStepCommand}" />
         </StackPanel>
 
-        <!-- Step 3: Add First Child -->
+        <!-- Step 4: Add First Child -->
         <StackPanel Spacing="12" IsVisible="{Binding IsAddFirstChildStep}">
           <TextBlock Text="Pridajte prvé dieťa"
                      FontSize="18"
@@ -132,39 +177,14 @@
           <Button Classes="gold"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
-                  Content="Vstúpiť do Centra rodiča"
+                  Content="{Binding FinishButtonText}"
                   Command="{Binding FinishWithFirstChildCommand}" />
           <Button Classes="secondary"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
+                  IsVisible="{Binding IsParentDeviceSelected}"
                   Content="Preskočiť a pridať dieťa neskôr"
                   Command="{Binding SkipFirstChildAndOpenParentCommand}" />
-        </StackPanel>
-
-        <!-- Alternative Flow: Pair Child Device -->
-        <StackPanel Spacing="12" IsVisible="{Binding IsPairChildDeviceStep}">
-          <TextBlock Text="Spárovať detské zariadenie"
-                     FontSize="18"
-                     FontWeight="SemiBold"
-                     Foreground="{StaticResource AqGoldBrightBrush}" />
-          <TextBlock Text="Zadajte párovací kód z aplikácie rodiča."
-                     Foreground="{StaticResource AqInkMutedBrush}" />
-          <TextBox Watermark="Párovací kód (napr. AB12CD)" Text="{Binding PairingCodeInput}" />
-          <TextBox Watermark="Meno alebo prezývka dieťaťa" Text="{Binding ChildDeviceNickname}" />
-          <TextBlock Text="{Binding ErrorMessage}"
-                     Foreground="{StaticResource AqDangerBrush}"
-                     TextWrapping="Wrap"
-                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          <Button Classes="gold"
-                  HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center"
-                  Content="Spárovať a spustiť detský režim"
-                  Command="{Binding PairChildDeviceCommand}" />
-          <Button Classes="secondary"
-                  HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center"
-                  Content="Späť na prihlásenie rodiča"
-                  Command="{Binding BackToAuthStepCommand}" />
         </StackPanel>
       </StackPanel>
     </Border>
