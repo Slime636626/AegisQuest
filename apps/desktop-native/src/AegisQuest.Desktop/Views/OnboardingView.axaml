@@ -3,7 +3,7 @@
              xmlns:vm="using:AegisQuest.Desktop.ViewModels"
              x:Class="AegisQuest.Desktop.Views.OnboardingView"
              x:DataType="vm:OnboardingViewModel"
-             Background="{StaticResource AqCanvasBrush}">
+             Background="{DynamicResource AqCanvasBrush}">
 
   <Grid HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="540" Margin="24">
     <Border Classes="card" Padding="32">
@@ -11,8 +11,8 @@
         <!-- Brand Header -->
         <StackPanel Spacing="6">
           <Border Width="52" Height="52" CornerRadius="14"
-                  Background="{StaticResource AqElevatedBrush}"
-                  BorderBrush="{StaticResource AqGoldBrush}"
+                  Background="{DynamicResource AqElevatedBrush}"
+                  BorderBrush="{DynamicResource AqGoldBrush}"
                   BorderThickness="2"
                   HorizontalAlignment="Left">
             <Image Source="avares://AegisQuest.Desktop/Assets/aegisquest-icon.png"
@@ -22,10 +22,10 @@
           <TextBlock Text="AegisQuest"
                      FontSize="28"
                      FontWeight="Bold"
-                     Foreground="{StaticResource AqInkBrush}" />
+                     Foreground="{DynamicResource AqInkBrush}" />
           <TextBlock Text="Štít pre rodičov, dobrodružstvo pre deti."
                      FontSize="14"
-                     Foreground="{StaticResource AqInkMutedBrush}" />
+                     Foreground="{DynamicResource AqInkMutedBrush}" />
         </StackPanel>
 
         <!-- Step 1: Parent Account Auth (Initial Step — no 6-digit pairing step) -->
@@ -33,7 +33,7 @@
           <TextBlock Text="Prihlásenie rodiča"
                      FontSize="18"
                      FontWeight="SemiBold"
-                     Foreground="{StaticResource AqGoldBrightBrush}" />
+                     Foreground="{DynamicResource AqGoldBrightBrush}" />
 
           <Button Classes="gold"
                   HorizontalAlignment="Stretch"
@@ -45,7 +45,7 @@
           <TextBlock Text="alebo e-mailom"
                      FontSize="12"
                      HorizontalAlignment="Center"
-                     Foreground="{StaticResource AqInkMutedBrush}" />
+                     Foreground="{DynamicResource AqInkMutedBrush}" />
 
           <TextBox Watermark="E-mail rodiča"
                    Text="{Binding Email}" />
@@ -54,11 +54,11 @@
                    Text="{Binding Password}" />
 
           <TextBlock Text="{Binding ErrorMessage}"
-                     Foreground="{StaticResource AqDangerBrush}"
+                     Foreground="{DynamicResource AqDangerBrush}"
                      TextWrapping="Wrap"
                      IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <TextBlock Text="{Binding StatusMessage}"
-                     Foreground="{StaticResource AqGreenBrush}"
+                     Foreground="{DynamicResource AqGreenBrush}"
                      TextWrapping="Wrap"
                      IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
@@ -78,17 +78,17 @@
 
         <!-- Step 2: Select Device Role -->
         <StackPanel Spacing="12" IsVisible="{Binding IsSelectDeviceRoleStep}">
-          <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,6">
+          <Border Background="{DynamicResource AqElevatedBrush}" CornerRadius="8" Padding="10,6">
             <TextBlock Text="{Binding SignedInEmail, StringFormat='Prihlásený rodič: {0}'}"
                        FontSize="12"
-                       Foreground="{StaticResource AqGreenBrush}" />
+                       Foreground="{DynamicResource AqGreenBrush}" />
           </Border>
           <TextBlock Text="Komu patrí toto zariadenie?"
                      FontSize="20"
                      FontWeight="Bold"
-                     Foreground="{StaticResource AqGoldBrightBrush}" />
+                     Foreground="{DynamicResource AqGoldBrightBrush}" />
           <TextBlock Text="Vyber, či toto zariadenie používaš ty ako rodič, alebo tvoje dieťa."
-                     Foreground="{StaticResource AqInkMutedBrush}"
+                     Foreground="{DynamicResource AqInkMutedBrush}"
                      TextWrapping="Wrap" />
 
           <Button Classes="gold"
@@ -104,7 +104,7 @@
           </Button>
 
           <Button Classes="secondary"
-                  BorderBrush="{StaticResource AqPurpleBrush}"
+                  BorderBrush="{DynamicResource AqPurpleBrush}"
                   BorderThickness="1"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Left"
@@ -112,9 +112,9 @@
                   Command="{Binding SelectChildDeviceCommand}">
             <StackPanel Spacing="2">
               <TextBlock Text="Detské zariadenie" FontSize="16" FontWeight="Bold"
-                         Foreground="{StaticResource AqPurpleBrush}" />
+                         Foreground="{DynamicResource AqPurpleBrush}" />
               <TextBlock Text="Aktivuj detský režim, limity aplikácií a úlohy."
-                         FontSize="12" Foreground="{StaticResource AqInkMutedBrush}"
+                         FontSize="12" Foreground="{DynamicResource AqInkMutedBrush}"
                          TextWrapping="Wrap" />
             </StackPanel>
           </Button>
@@ -131,14 +131,14 @@
           <TextBlock Text="Vytvorte svoju rodinu"
                      FontSize="18"
                      FontWeight="SemiBold"
-                     Foreground="{StaticResource AqGoldBrightBrush}" />
+                     Foreground="{DynamicResource AqGoldBrightBrush}" />
           <TextBox Watermark="Názov rodiny" Text="{Binding FamilyName}" />
           <TextBlock Text="Zabezpečené tvojím rodičovským účtom + 5-min offline kódom."
                      FontSize="12"
-                     Foreground="{StaticResource AqInkMutedBrush}"
+                     Foreground="{DynamicResource AqInkMutedBrush}"
                      TextWrapping="Wrap" />
           <TextBlock Text="{Binding ErrorMessage}"
-                     Foreground="{StaticResource AqDangerBrush}"
+                     Foreground="{DynamicResource AqDangerBrush}"
                      TextWrapping="Wrap"
                      IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <Button Classes="gold"
@@ -158,20 +158,20 @@
           <TextBlock Text="Pridajte prvé dieťa"
                      FontSize="18"
                      FontWeight="SemiBold"
-                     Foreground="{StaticResource AqGoldBrightBrush}" />
+                     Foreground="{DynamicResource AqGoldBrightBrush}" />
           <TextBox Watermark="Meno dieťaťa" Text="{Binding FirstChildName}" />
           <Grid ColumnDefinitions="*,12,*">
             <StackPanel Grid.Column="0" Spacing="4">
-              <TextBlock Text="Vek" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+              <TextBlock Text="Vek" FontSize="12" Foreground="{DynamicResource AqInkMutedBrush}" />
               <NumericUpDown Minimum="3" Maximum="18" Value="{Binding FirstChildAge}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="4">
-              <TextBlock Text="Denný limit (min)" FontSize="12" Foreground="{StaticResource AqInkMutedBrush}" />
+              <TextBlock Text="Denný limit (min)" FontSize="12" Foreground="{DynamicResource AqInkMutedBrush}" />
               <NumericUpDown Minimum="15" Maximum="600" Increment="15" Value="{Binding FirstChildDailyLimitMinutes}" />
             </StackPanel>
           </Grid>
           <TextBlock Text="{Binding ErrorMessage}"
-                     Foreground="{StaticResource AqDangerBrush}"
+                     Foreground="{DynamicResource AqDangerBrush}"
                      TextWrapping="Wrap"
                      IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <Button Classes="gold"

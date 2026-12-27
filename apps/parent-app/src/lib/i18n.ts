@@ -241,6 +241,11 @@ export const GUARD_LABELS: Record<Locale, Record<string, string>> = {
     devPasskeyPlaceholder: 'Zadajte vývojársky kľúč',
     devUnlockBtn: 'Odomknúť',
     devLockHideBtn: 'Uzamknúť a skryť vývojársky režim',
+    appearanceTitle: 'Vzhľad',
+    appearanceDesc: 'Predvolene sa aplikácia prispôsobí režimu vášho systému. Výber sa uloží natrvalo.',
+    themeSystem: 'Systém',
+    themeLight: 'Svetlý',
+    themeDark: 'Tmavý',
   },
   en: {
     inbox: 'Approval Inbox',
@@ -479,6 +484,11 @@ export const GUARD_LABELS: Record<Locale, Record<string, string>> = {
     devPasskeyPlaceholder: 'Enter developer passkey',
     devUnlockBtn: 'Unlock',
     devLockHideBtn: 'Lock and hide developer mode',
+    appearanceTitle: 'Appearance',
+    appearanceDesc: 'Follows your system theme by default. Your choice is saved permanently.',
+    themeSystem: 'System',
+    themeLight: 'Light',
+    themeDark: 'Dark',
   },
 };
 

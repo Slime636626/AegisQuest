@@ -64,6 +64,12 @@ import {
   readExpectedDevKeyHash,
 } from './lib/developer-gate';
 import {
+  type ThemePreference,
+  loadThemePreference,
+  saveThemePreference,
+  applyThemeToDocument,
+} from './lib/theme';
+import {
   type GuardState,
   type ChildProfile,
   type QuestProofItem,
@@ -289,6 +295,8 @@ export function mountParentApp(root: HTMLElement): void {
   let unsubFirestore: (() => void) | null = null;
 
   let developerMode = false;
+  let themePreference: ThemePreference = loadThemePreference();
+  applyThemeToDocument(themePreference);
   try {
     developerMode = globalThis.localStorage?.getItem('aegisquest_dev_mode') === '1';
   } catch {
@@ -2197,6 +2205,20 @@ export function mountParentApp(root: HTMLElement): void {
   const renderSettings = (): string => {
     const L = state.locale;
     return `
+      <section class="card" aria-label="${esc(gl(L, 'appearanceTitle'))}">
+        <div class="row" style="flex-wrap:wrap">
+          <div>
+            <h2 class="card-title">${esc(gl(L, 'appearanceTitle'))}</h2>
+            <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted)">${esc(gl(L, 'appearanceDesc'))}</p>
+          </div>
+          <div class="segmented-control" role="radiogroup" aria-label="${esc(gl(L, 'appearanceTitle'))}">
+            <button class="seg-btn ${themePreference === 'system' ? 'active' : ''}" data-action="set-theme" data-theme="system" role="radio" aria-checked="${themePreference === 'system'}" style="min-height:40px">${esc(gl(L, 'themeSystem'))}</button>
+            <button class="seg-btn ${themePreference === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light" role="radio" aria-checked="${themePreference === 'light'}" style="min-height:40px">${esc(gl(L, 'themeLight'))}</button>
+            <button class="seg-btn ${themePreference === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark" role="radio" aria-checked="${themePreference === 'dark'}" style="min-height:40px">${esc(gl(L, 'themeDark'))}</button>
+          </div>
+        </div>
+      </section>
+
       ${
         developerMode
           ? `<section class="card">
@@ -3676,6 +3698,14 @@ export function mountParentApp(root: HTMLElement): void {
         } else if (action === 'set-locale') {
           state = { ...state, locale: btn.dataset.locale as Locale };
           render();
+        } else if (action === 'set-theme') {
+          const next = btn.dataset.theme;
+          if (next === 'system' || next === 'light' || next === 'dark') {
+            themePreference = next;
+            saveThemePreference(next);
+            applyThemeToDocument(next);
+            render();
+          }
         } else if (action === 'open-auth') {
           authError = null;
           authMode = 'login';

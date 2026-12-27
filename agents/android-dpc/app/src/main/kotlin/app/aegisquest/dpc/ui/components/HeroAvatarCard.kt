@@ -97,6 +97,10 @@ fun HeroAvatarCard(
                     )
                     .border(1.dp, auraColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp)),
             ) {
+                val canvasGoldBright = NordicGoldBright
+                val canvasPurple = NordicPurple
+                val canvasCarbon = NordicCarbon
+                val canvasCream = NordicCream
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
@@ -104,9 +108,9 @@ fun HeroAvatarCard(
                     // Sparkles & layered aura rings
                     drawCircle(color = auraColor.copy(alpha = 0.16f), radius = w * 0.46f, center = Offset(w * 0.44f, h * 0.50f))
                     drawCircle(color = auraColor.copy(alpha = 0.24f), radius = w * 0.34f, center = Offset(w * 0.44f, h * 0.50f))
-                    drawCircle(color = NordicGoldBright.copy(alpha = 0.8f), radius = 3f, center = Offset(w * 0.15f, h * 0.22f))
-                    drawCircle(color = NordicPurple.copy(alpha = 0.8f), radius = 3.5f, center = Offset(w * 0.82f, h * 0.20f))
-                    drawCircle(color = NordicGoldBright.copy(alpha = 0.7f), radius = 2.5f, center = Offset(w * 0.75f, h * 0.40f))
+                    drawCircle(color = canvasGoldBright.copy(alpha = 0.8f), radius = 3f, center = Offset(w * 0.15f, h * 0.22f))
+                    drawCircle(color = canvasPurple.copy(alpha = 0.8f), radius = 3.5f, center = Offset(w * 0.82f, h * 0.20f))
+                    drawCircle(color = canvasGoldBright.copy(alpha = 0.7f), radius = 2.5f, center = Offset(w * 0.75f, h * 0.40f))
 
                     // Cape behind hero
                     val capePath = Path().apply {
@@ -126,7 +130,7 @@ fun HeroAvatarCard(
                         cornerRadius = CornerRadius(14f, 14f),
                     )
                     drawRect(
-                        color = NordicGoldBright.copy(alpha = 0.85f),
+                        color = canvasGoldBright.copy(alpha = 0.85f),
                         topLeft = Offset(w * 0.31f, h * 0.67f),
                         size = Size(w * 0.26f, h * 0.045f),
                     )
@@ -135,12 +139,12 @@ fun HeroAvatarCard(
                     drawCircle(color = Color(0xFFF3D2B3), radius = w * 0.15f, center = Offset(w * 0.44f, h * 0.39f))
                     drawCircle(color = Color(0xFFF9A8D4).copy(alpha = 0.4f), radius = w * 0.028f, center = Offset(w * 0.36f, h * 0.42f))
                     drawCircle(color = Color(0xFFF9A8D4).copy(alpha = 0.4f), radius = w * 0.028f, center = Offset(w * 0.52f, h * 0.42f))
-                    drawCircle(color = NordicCarbon, radius = w * 0.021f, center = Offset(w * 0.395f, h * 0.38f))
-                    drawCircle(color = NordicCarbon, radius = w * 0.021f, center = Offset(w * 0.485f, h * 0.38f))
-                    drawCircle(color = NordicCream, radius = w * 0.008f, center = Offset(w * 0.401f, h * 0.372f))
-                    drawCircle(color = NordicCream, radius = w * 0.008f, center = Offset(w * 0.491f, h * 0.372f))
+                    drawCircle(color = canvasCarbon, radius = w * 0.021f, center = Offset(w * 0.395f, h * 0.38f))
+                    drawCircle(color = canvasCarbon, radius = w * 0.021f, center = Offset(w * 0.485f, h * 0.38f))
+                    drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(w * 0.401f, h * 0.372f))
+                    drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(w * 0.491f, h * 0.372f))
                     drawArc(
-                        color = NordicCarbon,
+                        color = canvasCarbon,
                         startAngle = 15f,
                         sweepAngle = 150f,
                         useCenter = false,
@@ -191,10 +195,10 @@ fun HeroAvatarCard(
                         drawCircle(color = petColor, radius = w * 0.056f, center = Offset(px - w * 0.072f, py - w * 0.095f))
                         drawCircle(color = petColor, radius = w * 0.056f, center = Offset(px + w * 0.072f, py - w * 0.095f))
                         drawCircle(color = petColor, radius = w * 0.12f, center = Offset(px, py))
-                        drawCircle(color = NordicCarbon, radius = w * 0.018f, center = Offset(px - w * 0.04f, py - w * 0.015f))
-                        drawCircle(color = NordicCarbon, radius = w * 0.018f, center = Offset(px + w * 0.04f, py - w * 0.015f))
-                        drawCircle(color = NordicCream, radius = w * 0.008f, center = Offset(px - w * 0.036f, py - w * 0.022f))
-                        drawCircle(color = NordicCream, radius = w * 0.008f, center = Offset(px + w * 0.044f, py - w * 0.022f))
+                        drawCircle(color = canvasCarbon, radius = w * 0.018f, center = Offset(px - w * 0.04f, py - w * 0.015f))
+                        drawCircle(color = canvasCarbon, radius = w * 0.018f, center = Offset(px + w * 0.04f, py - w * 0.015f))
+                        drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(px - w * 0.036f, py - w * 0.022f))
+                        drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(px + w * 0.044f, py - w * 0.022f))
                     }
                 }
             }

@@ -32,6 +32,7 @@ import app.aegisquest.dpc.domain.RoutineCondition
 import app.aegisquest.dpc.domain.ScheduleRule
 import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.domain.WebFilterPolicy
+import app.aegisquest.dpc.ui.theme.ThemePreference
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,6 +70,16 @@ class AegisLocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_DEVELOPER_MODE, enabled).apply()
     }
 
+    fun loadThemePreference(): ThemePreference {
+        val raw = prefs.getString(KEY_THEME_PREFERENCE, ThemePreference.SYSTEM.name)
+        return runCatching { ThemePreference.valueOf(raw ?: ThemePreference.SYSTEM.name) }
+            .getOrDefault(ThemePreference.SYSTEM)
+    }
+
+    fun saveThemePreference(preference: ThemePreference) {
+        prefs.edit().putString(KEY_THEME_PREFERENCE, preference.name).apply()
+    }
+
     fun loadFamilyState(): FamilyState {
         val raw = prefs.getString(KEY_FAMILY_JSON, null) ?: return FamilyState()
         return fromJsonString(raw)
@@ -87,6 +98,7 @@ class AegisLocalStore(context: Context) {
         private const val KEY_APP_MODE = "app_mode"
         private const val KEY_DEVICE_ROLE = "device_role"
         private const val KEY_DEVELOPER_MODE = "developer_mode"
+        private const val KEY_THEME_PREFERENCE = "theme_preference"
         private const val KEY_FAMILY_JSON = "family_state_json"
 
         fun toJsonString(state: FamilyState): String {

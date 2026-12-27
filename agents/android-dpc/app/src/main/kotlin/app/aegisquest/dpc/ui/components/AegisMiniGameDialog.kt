@@ -227,12 +227,13 @@ fun AegisMiniGameDialog(
                                     }
                                 },
                         ) {
+                            val starColor = NordicGoldBright
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 orbs.forEach { orb ->
                                     val c = Offset(orb.xFrac * size.width, orb.yFrac * size.height)
                                     if (orb.isStar) {
-                                        drawCircle(color = NordicGoldBright.copy(alpha = 0.25f), radius = 34f, center = c)
-                                        drawCircle(color = NordicGoldBright, radius = 22f, center = c)
+                                        drawCircle(color = starColor.copy(alpha = 0.25f), radius = 34f, center = c)
+                                        drawCircle(color = starColor, radius = 22f, center = c)
                                     } else {
                                         drawCircle(color = Color(0xFF64748B), radius = 26f, center = c)
                                     }

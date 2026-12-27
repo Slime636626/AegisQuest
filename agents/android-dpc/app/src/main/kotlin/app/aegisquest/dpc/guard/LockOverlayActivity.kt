@@ -77,7 +77,7 @@ class LockOverlayActivity : ComponentActivity() {
         val familyState = localStore.loadFamilyState()
 
         setContent {
-            AegisQuestTheme {
+            AegisQuestTheme(themePreference = localStore.loadThemePreference()) {
                 var askParentSent by remember { mutableStateOf(false) }
                 var breakGlassNonce by remember { mutableStateOf<String?>(null) }
                 var showAuthGate by remember { mutableStateOf(false) }

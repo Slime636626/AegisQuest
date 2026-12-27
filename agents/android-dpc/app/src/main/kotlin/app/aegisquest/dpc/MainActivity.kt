@@ -79,6 +79,7 @@ import app.aegisquest.dpc.ui.screens.OnboardingScreen
 import app.aegisquest.dpc.ui.screens.ParentDashboardScreen
 import app.aegisquest.dpc.ui.theme.AegisQuestTheme
 import app.aegisquest.dpc.ui.theme.NordicCarbon
+import app.aegisquest.dpc.ui.theme.ThemePreference
 import app.aegisquest.dpc.vpn.AegisQuestVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -133,7 +134,8 @@ class MainActivity : ComponentActivity() {
         syncEnginesWithState(localStore.loadFamilyState(), enforcer, startVpnIfEnabled = false)
 
         setContent {
-            AegisQuestTheme {
+            var themePreference by remember { mutableStateOf(localStore.loadThemePreference()) }
+            AegisQuestTheme(themePreference = themePreference) {
                 val scope = rememberCoroutineScope()
                 val showWizard by openWizardState
 
@@ -1222,6 +1224,11 @@ class MainActivity : ComponentActivity() {
                                     onToggleDeveloperMode = { enabled ->
                                         developerMode = enabled
                                         localStore.saveDeveloperMode(enabled)
+                                    },
+                                    themePreference = themePreference,
+                                    onChangeThemePreference = { pref ->
+                                        themePreference = pref
+                                        localStore.saveThemePreference(pref)
                                     },
                                     devAuthUid = firebaseClient.currentUid().orEmpty(),
                                     devAuthEmail = firebaseClient.currentUserEmail().orEmpty(),

@@ -125,6 +125,7 @@ import app.aegisquest.dpc.ui.theme.NordicPurple
 import app.aegisquest.dpc.ui.theme.NordicSuccess
 import app.aegisquest.dpc.ui.theme.NordicSurface
 import app.aegisquest.dpc.ui.theme.NordicSurfaceElevated
+import app.aegisquest.dpc.ui.theme.ThemePreference
 
 private val WEB_SERVICE_PRESETS = listOf(
     "tiktok" to "TikTok",
@@ -189,6 +190,8 @@ fun ParentDashboardScreen(
     onDeleteReward: (rewardId: String) -> Unit = {},
     developerMode: Boolean = false,
     onToggleDeveloperMode: (Boolean) -> Unit = {},
+    themePreference: ThemePreference = ThemePreference.SYSTEM,
+    onChangeThemePreference: (ThemePreference) -> Unit = {},
     devAuthUid: String = "",
     devAuthEmail: String = "",
     devFirestoreStatus: String = "IDLE",
@@ -447,6 +450,8 @@ fun ParentDashboardScreen(
                             tamperEvents = tamperEvents,
                             developerMode = developerMode,
                             onToggleDeveloperMode = onToggleDeveloperMode,
+                            themePreference = themePreference,
+                            onChangeThemePreference = onChangeThemePreference,
                             devAuthUid = devAuthUid,
                             devAuthEmail = devAuthEmail,
                             devFirestoreStatus = devFirestoreStatus,
@@ -1447,6 +1452,8 @@ private fun ParentSettingsTab(
     tamperEvents: List<String>,
     developerMode: Boolean,
     onToggleDeveloperMode: (Boolean) -> Unit,
+    themePreference: ThemePreference,
+    onChangeThemePreference: (ThemePreference) -> Unit,
     devAuthUid: String,
     devAuthEmail: String,
     devFirestoreStatus: String,
@@ -1471,6 +1478,44 @@ private fun ParentSettingsTab(
     var devUnlockError by remember { mutableStateOf<String?>(null) }
 
     Text("Nastavenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
+
+    // 3-way Theme Preference Selector (Systém · Svetlý · Tmavý)
+    ParentCard {
+        Text("Vzhľad", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+        val options = listOf(
+            ThemePreference.SYSTEM to "Systém",
+            ThemePreference.LIGHT to "Svetlý",
+            ThemePreference.DARK to "Tmavý",
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NordicSurfaceElevated, RoundedCornerShape(14.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { (pref, label) ->
+                val selected = themePreference == pref
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) NordicGold else Color.Transparent)
+                        .clickable { onChangeThemePreference(pref) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) NordicCarbon else NordicMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
 
     // Live Rotating 5-Minute Offline TOTP Code Card (ticks every 1 second!)
     if (totpSecret.isNotBlank()) {

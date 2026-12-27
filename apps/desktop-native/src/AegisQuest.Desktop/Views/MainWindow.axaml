@@ -11,7 +11,7 @@
         MinWidth="900"
         MinHeight="640"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource AqCanvasBrush}">
+        Background="{DynamicResource AqCanvasBrush}">
 
   <Grid>
     <views:OnboardingView DataContext="{Binding Onboarding}"
@@ -37,14 +37,14 @@
           <TextBlock Text="Rodičovská zóna"
                      FontSize="20"
                      FontWeight="Bold"
-                     Foreground="{StaticResource AqGoldBrightBrush}" />
+                     Foreground="{DynamicResource AqGoldBrightBrush}" />
           <TextBlock Text="Zadajte 5-min offline kód rodiča."
-                     Foreground="{StaticResource AqInkMutedBrush}" />
+                     Foreground="{DynamicResource AqInkMutedBrush}" />
           <TextBox PasswordChar="•"
                    Watermark="6-miestny kód"
                    Text="{Binding PinPromptInput}" />
           <TextBlock Text="{Binding PinPromptError}"
-                     Foreground="{StaticResource AqDangerBrush}"
+                     Foreground="{DynamicResource AqDangerBrush}"
                      IsVisible="{Binding PinPromptError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
             <Button Classes="secondary" Content="Zrušiť" Command="{Binding CancelParentPinCommand}" />

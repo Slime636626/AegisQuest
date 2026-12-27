@@ -24,6 +24,8 @@ fun AegisBrandCrest(
     size: Dp = 64.dp,
     accentColor: Color = NordicGold,
 ) {
+    val carbon = NordicCarbon
+    val goldBright = NordicGoldBright
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -40,13 +42,13 @@ fun AegisBrandCrest(
         drawPath(
             path = shield,
             brush = Brush.verticalGradient(
-                colors = listOf(accentColor.copy(alpha = 0.28f), NordicCarbon),
+                colors = listOf(accentColor.copy(alpha = 0.28f), carbon),
             ),
         )
         drawPath(
             path = shield,
             brush = Brush.linearGradient(
-                colors = listOf(NordicGoldBright, accentColor),
+                colors = listOf(goldBright, accentColor),
                 start = Offset(0f, 0f),
                 end = Offset(w, h),
             ),
@@ -63,7 +65,7 @@ fun AegisBrandCrest(
             lineTo(w * 0.32f, h * 0.66f)
             close()
         }
-        drawPath(path = inner, color = NordicGoldBright)
+        drawPath(path = inner, color = goldBright)
         drawCircle(
             color = accentColor,
             radius = w * 0.05f,

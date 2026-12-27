@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
+using AegisQuest.Desktop.Models;
 using AegisQuest.Desktop.Services;
 using AegisQuest.Desktop.ViewModels;
 using AegisQuest.Desktop.Views;
@@ -10,13 +12,29 @@ using AegisQuest.Desktop.Views;
 namespace AegisQuest.Desktop;
 
 /// <summary>
-/// Root Avalonia application class configuring DI services and creating the native main window.
+/// Root Avalonia application class configuring DI services, live theme switching, and the native main window.
 /// </summary>
 public sealed partial class App : Application
 {
     private ServiceProvider? _services;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    /// <summary>
+    /// Applies the selected <see cref="ThemePreference"/> live across the entire Avalonia application.
+    /// </summary>
+    public static void ApplyTheme(ThemePreference preference)
+    {
+        if (Current is null)
+            return;
+
+        Current.RequestedThemeVariant = preference switch
+        {
+            ThemePreference.Light => ThemeVariant.Light,
+            ThemePreference.Dark => ThemeVariant.Dark,
+            _ => ThemeVariant.Default
+        };
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -39,7 +57,9 @@ public sealed partial class App : Application
 
             _services = services.BuildServiceProvider();
 
-            mainWindow.DataContext = _services.GetRequiredService<MainWindowViewModel>();
+            var mainVm = _services.GetRequiredService<MainWindowViewModel>();
+            ApplyTheme(mainVm.ParentCenter.ThemePreference);
+            mainWindow.DataContext = mainVm;
             desktop.MainWindow = mainWindow;
             desktop.Exit += (_, _) => _services.Dispose();
         }

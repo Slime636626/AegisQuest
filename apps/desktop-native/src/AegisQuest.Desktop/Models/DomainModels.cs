@@ -3,6 +3,16 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace AegisQuest.Desktop.Models;
 
 /// <summary>
+/// Theme preference: follows system OS theme by default, or locks Light / Dark.
+/// </summary>
+public enum ThemePreference
+{
+    System,
+    Light,
+    Dark
+}
+
+/// <summary>
 /// Device role selected during the install wizard.
 /// </summary>
 public enum DeviceRole
@@ -822,6 +832,7 @@ public sealed class FamilyWorkspaceState
     public string? PairingCode { get; set; }
     public bool IsPairedChildDevice { get; set; }
     public AppLanguage Language { get; set; } = AppLanguage.Sk;
+    public ThemePreference ThemePreference { get; set; } = ThemePreference.System;
     public int GlobalDailyBudgetMinutes { get; set; } = 120;
     public string BedtimeStart { get; set; } = "21:00";
     public string BedtimeEnd { get; set; } = "07:00";

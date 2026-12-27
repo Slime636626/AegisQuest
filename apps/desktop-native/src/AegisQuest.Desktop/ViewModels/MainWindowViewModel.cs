@@ -173,6 +173,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void ApplyWorkspaceToViewModels()
     {
         ParentCenter.Language = _workspaceState.Language;
+        ParentCenter.ThemePreference = _workspaceState.ThemePreference;
         ParentCenter.FamilyName = _workspaceState.FamilyName ?? string.Empty;
         ParentCenter.ParentEmail = _workspaceState.ParentEmail ?? string.Empty;
         ParentCenter.PairingCode = _workspaceState.PairingCode ?? string.Empty;
@@ -288,6 +289,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void PersistState()
     {
         _workspaceState.Language = ParentCenter.Language;
+        _workspaceState.ThemePreference = ParentCenter.ThemePreference;
         _workspaceState.FamilyName = ParentCenter.FamilyName;
         _workspaceState.ParentEmail = ParentCenter.ParentEmail;
         _workspaceState.PairingCode = ParentCenter.PairingCode;

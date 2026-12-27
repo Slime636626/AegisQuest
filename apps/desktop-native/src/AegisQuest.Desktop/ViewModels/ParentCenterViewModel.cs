@@ -56,6 +56,31 @@ public sealed partial class ParentCenterViewModel(
     public partial AppLanguage Language { get; set; } = AppLanguage.Sk;
 
     [ObservableProperty]
+    public partial ThemePreference ThemePreference { get; set; } = ThemePreference.System;
+
+    [RelayCommand]
+    private void SetThemeSystem() => ApplyThemePreference(ThemePreference.System);
+
+    [RelayCommand]
+    private void SetThemeLight() => ApplyThemePreference(ThemePreference.Light);
+
+    [RelayCommand]
+    private void SetThemeDark() => ApplyThemePreference(ThemePreference.Dark);
+
+    private void ApplyThemePreference(ThemePreference preference)
+    {
+        ThemePreference = preference;
+        App.ApplyTheme(preference);
+        StatusMessage = preference switch
+        {
+            ThemePreference.Light => "Vzhľad: Svetlý",
+            ThemePreference.Dark => "Vzhľad: Tmavý",
+            _ => "Vzhľad: Systém"
+        };
+        _onStateChanged();
+    }
+
+    [ObservableProperty]
     public partial string FamilyName { get; set; } = string.Empty;
 
     [ObservableProperty]
