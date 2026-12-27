@@ -235,11 +235,14 @@ service cloud.firestore {
     function isDirectFamilyOwner(familyId) {
       return isAuthenticated() &&
              (request.auth.uid == familyId ||
-              ('ownerUid' in resource.data && resource.data.ownerUid == request.auth.uid));
+              (resource != null &&
+               'ownerUid' in resource.data &&
+               resource.data.ownerUid == request.auth.uid));
     }
 
     function isCoParent(familyId) {
       return isAuthenticated() &&
+             resource != null &&
              request.auth.token.email is string &&
              ('coParentEmails' in resource.data) &&
              (request.auth.token.email in resource.data.coParentEmails);
@@ -247,8 +250,19 @@ service cloud.firestore {
 
     function isPairedChildUid(familyId) {
       return isAuthenticated() &&
+             resource != null &&
              ('pairedChildUids' in resource.data) &&
              (request.auth.uid in resource.data.pairedChildUids);
+    }
+
+    function isRedeemingValidPairingCode(familyId) {
+      return isAuthenticated() &&
+             resource != null &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pairedChildUids', 'lastPairingCode', 'updatedAtMs']) &&
+             ('lastPairingCode' in request.resource.data) &&
+             request.resource.data.lastPairingCode is string &&
+             exists(/databases/$(database)/documents/pairingCodes/$(request.resource.data.lastPairingCode)) &&
+             get(/databases/$(database)/documents/pairingCodes/$(request.resource.data.lastPairingCode)).data.familyId == familyId;
     }
 
     function isFamilyParentAccess(familyId) {
@@ -532,7 +546,9 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
                        (request.auth.uid == familyId ||
                         request.resource.data.ownerUid == request.auth.uid);
-      allow update: if isFamilyParentAccess(familyId) || isPairedChildUid(familyId);
+      allow update: if isFamilyParentAccess(familyId) ||
+                       isPairedChildUid(familyId) ||
+                       isRedeemingValidPairingCode(familyId);
       allow delete: if isDirectFamilyOwner(familyId);
 
       // Children profiles
@@ -659,9 +675,8 @@ service cloud.firestore {
     // ---------------------------------------------------------------
     match /pairingCodes/{code} {
       allow read: if isAuthenticated();
-      allow create, update, delete: if isAuthenticated() &&
-                                       (request.resource.data.ownerUid == request.auth.uid ||
-                                        (resource != null && resource.data.ownerUid == request.auth.uid));
+      allow create, update: if isAuthenticated() && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.ownerUid == request.auth.uid;
     }
 
     // ---------------------------------------------------------------

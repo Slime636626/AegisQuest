@@ -291,10 +291,16 @@ class FirebaseClient(private val context: Context) {
                 ?: return PairingRedeemResult(ok = false, error = "Párovací kód je neplatný.")
             val childId = snap.getString("childId").orEmpty()
             val familyName = snap.getString("familyName").orEmpty()
-            // Best-effort register child UID for direct Firestore rules
+            // Register child UID + pairing code proof for strict direct Firestore rules
             runCatching {
                 db.collection(COLLECTION_FAMILIES).document(familyDocId)
-                    .update("pairedChildUids", FieldValue.arrayUnion(uid))
+                    .update(
+                        mapOf(
+                            "pairedChildUids" to FieldValue.arrayUnion(uid),
+                            "lastPairingCode" to normalized,
+                            "updatedAtMs" to System.currentTimeMillis(),
+                        ),
+                    )
                     .await()
             }
             PairingRedeemResult(
