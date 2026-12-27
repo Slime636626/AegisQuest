@@ -5,6 +5,7 @@
         x:Class="AegisQuest.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="AegisQuest"
+        Icon="avares://AegisQuest.Desktop/Assets/aegisquest-icon.png"
         Width="1180"
         Height="780"
         MinWidth="900"

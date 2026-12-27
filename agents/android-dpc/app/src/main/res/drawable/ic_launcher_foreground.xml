@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer AegisQuest Shield (60x60 centered inside 66dp safe zone) -->
+    <path
+        android:fillColor="#221F16"
+        android:pathData="M54,27.6 L76.8,37.2 C76.8,58.8 67.2,73.2 54,80.4 C40.8,73.2 31.2,58.8 31.2,37.2 Z"
+        android:strokeColor="#EAB308"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.3" />
+    <!-- Inner geometric A-diamond emblem -->
+    <path
+        android:fillColor="#FACC15"
+        android:pathData="M54,38.4 L64.8,63.6 L58.8,63.6 L54,51 L49.2,63.6 L43.2,63.6 Z" />
+    <!-- Center gold orb -->
+    <path
+        android:fillColor="#EAB308"
+        android:pathData="M54,58.2 A3,3 0 1,1 54,64.2 A3,3 0 1,1 54,58.2 Z" />
+</vector>

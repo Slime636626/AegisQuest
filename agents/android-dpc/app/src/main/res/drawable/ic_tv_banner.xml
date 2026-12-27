@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Nordic Carbon backdrop -->
+    <path
+        android:fillColor="#141413"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle elevated card with thin border -->
+    <path
+        android:fillColor="#20201E"
+        android:pathData="M24,18 H296 A14,14 0 0,1 310,32 V148 A14,14 0 0,1 296,162 H24 A14,14 0 0,1 10,148 V32 A14,14 0 0,1 24,18 Z"
+        android:strokeColor="#34342F"
+        android:strokeWidth="2" />
+    <!-- Centered AegisQuest Shield (~100dp tall, centered at 160,90) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.85"
+        android:scaleY="1.85"
+        android:translateX="106"
+        android:translateY="36">
+        <path
+            android:fillColor="#221F16"
+            android:pathData="M54,27.6 L76.8,37.2 C76.8,58.8 67.2,73.2 54,80.4 C40.8,73.2 31.2,58.8 31.2,37.2 Z"
+            android:strokeColor="#EAB308"
+            android:strokeLineJoin="round"
+            android:strokeWidth="3.3" />
+        <path
+            android:fillColor="#FACC15"
+            android:pathData="M54,38.4 L64.8,63.6 L58.8,63.6 L54,51 L49.2,63.6 L43.2,63.6 Z" />
+        <path
+            android:fillColor="#EAB308"
+            android:pathData="M54,58.2 A3,3 0 1,1 54,64.2 A3,3 0 1,1 54,58.2 Z" />
+    </group>
+</vector>

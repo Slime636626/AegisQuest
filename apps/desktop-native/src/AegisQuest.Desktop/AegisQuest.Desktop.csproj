@@ -10,7 +10,12 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <RootNamespace>AegisQuest.Desktop</RootNamespace>
     <AssemblyName>AegisQuest.Desktop</AssemblyName>
+    <ApplicationIcon>Assets/aegisquest-icon.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/**" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.5" />
