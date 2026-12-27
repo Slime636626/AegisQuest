@@ -12,6 +12,7 @@ val localProperties = Properties().apply {
     }
 }
 val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "").trim()
+val devModeKeyHash: String = localProperties.getProperty("DEV_MODE_KEY_HASH", "").trim()
 
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
@@ -45,12 +46,13 @@ android {
         applicationId = "app.aegisquest.dpc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotBlank().toString())
+        buildConfigField("String", "DEV_MODE_KEY_HASH", "\"${devModeKeyHash.replace("\"", "\\\"")}\"")
     }
 
     signingConfigs {

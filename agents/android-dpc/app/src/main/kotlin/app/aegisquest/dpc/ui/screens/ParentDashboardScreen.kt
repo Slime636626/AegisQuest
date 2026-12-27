@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,10 +80,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.aegisquest.dpc.BuildConfig
+import app.aegisquest.dpc.crypto.DeveloperModeGate
+import app.aegisquest.dpc.crypto.TapUnlockDetector
 import app.aegisquest.dpc.crypto.TotpAuthenticator
+import app.aegisquest.dpc.crypto.UnlockAttemptGuard
+import app.aegisquest.dpc.crypto.UnlockResult
 import app.aegisquest.dpc.domain.AppCategory
 import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.CategoryLimit
@@ -1430,6 +1437,12 @@ private fun ParentSettingsTab(
 ) {
     var coParentDraft by remember { mutableStateOf("") }
 
+    val tapDetector = remember { TapUnlockDetector() }
+    val attemptGuard = remember { UnlockAttemptGuard() }
+    var showDevUnlockDialog by remember { mutableStateOf(false) }
+    var devPasskeyInput by remember { mutableStateOf("") }
+    var devUnlockError by remember { mutableStateOf<String?>(null) }
+
     Text("Nastavenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
 
     // Live Rotating 5-Minute Offline TOTP Code Card (ticks every 1 second!)
@@ -1488,27 +1501,6 @@ private fun ParentSettingsTab(
         }
     }
 
-    ParentCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Vývojársky režim", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
-                Text(
-                    text = "Diagnostika Firebase, synchronizácie a udalostí.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NordicMuted,
-                )
-            }
-            Switch(
-                checked = developerMode,
-                onCheckedChange = onToggleDeveloperMode,
-                colors = SwitchDefaults.colors(checkedThumbColor = NordicCarbon, checkedTrackColor = NordicGold),
-            )
-        }
-    }
     AnimatedVisibility(visible = developerMode) {
         ParentCard {
             Text("Diagnostika (Developer)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicGoldBright)
@@ -1536,6 +1528,12 @@ private fun ParentSettingsTab(
                 tamperEvents.takeLast(8).forEach { ev ->
                     Text("• $ev", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicOrange)
                 }
+            }
+            OutlinedButton(
+                onClick = { onToggleDeveloperMode(false) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Uzamknúť a skryť vývojársky režim", color = NordicOrange, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1572,6 +1570,84 @@ private fun ParentSettingsTab(
             Spacer(Modifier.width(8.dp))
             Text("Odhlásiť sa", color = NordicMuted)
         }
+    }
+
+    Text(
+        text = "AegisQuest v${BuildConfig.VERSION_NAME}",
+        style = MaterialTheme.typography.labelSmall,
+        color = NordicMuted.copy(alpha = 0.65f),
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 8.dp)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
+                if (!developerMode && tapDetector.registerTap(System.currentTimeMillis())) {
+                    devPasskeyInput = ""
+                    devUnlockError = null
+                    showDevUnlockDialog = true
+                }
+            },
+    )
+
+    if (showDevUnlockDialog) {
+        AlertDialog(
+            onDismissRequest = { showDevUnlockDialog = false },
+            containerColor = NordicSurface,
+            title = { Text("Vývojársky prístup", color = NordicCream, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = devPasskeyInput,
+                        onValueChange = {
+                            devPasskeyInput = it
+                            devUnlockError = null
+                        },
+                        label = { Text("Prístupový kľúč") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!devUnlockError.isNullOrBlank()) {
+                        Text(
+                            text = devUnlockError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NordicOrange,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val expectedHash = DeveloperModeGate.resolveExpectedHash(BuildConfig.DEV_MODE_KEY_HASH)
+                        when (val result = attemptGuard.verify(devPasskeyInput, expectedHash)) {
+                            UnlockResult.Unlocked -> {
+                                showDevUnlockDialog = false
+                                devPasskeyInput = ""
+                                devUnlockError = null
+                                onToggleDeveloperMode(true)
+                            }
+                            is UnlockResult.Invalid -> {
+                                devUnlockError = "Nesprávny kľúč. Zostáva pokusov: ${result.attemptsRemaining}."
+                            }
+                            is UnlockResult.LockedOut -> {
+                                devUnlockError = "Príliš veľa pokusov. Skús znova o ${result.remainingSeconds} s."
+                            }
+                        }
+                    },
+                    enabled = devPasskeyInput.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                ) { Text("Odomknúť", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDevUnlockDialog = false }) {
+                    Text("Zrušiť", color = NordicMuted)
+                }
+            },
+        )
     }
 }
 

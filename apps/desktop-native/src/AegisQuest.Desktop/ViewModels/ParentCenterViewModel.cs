@@ -150,9 +150,78 @@ public sealed partial class ParentCenterViewModel(
         OnPropertyChanged(nameof(RewardSubmitButtonText));
     }
 
-    // Developer Mode toggle (OFF by default; hides technical diagnostics until toggled ON)
+    // Developer Mode toggle (OFF by default; unlocked only via hidden 7-tap passkey gate)
+    private readonly DeveloperModeGate.TapUnlockDetector _devTapDetector = new();
+    private readonly DeveloperModeGate.UnlockAttemptGuard _devAttemptGuard = new();
+
     [ObservableProperty]
     public partial bool IsDeveloperMode { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsDevUnlockPromptVisible { get; set; }
+
+    [ObservableProperty]
+    public partial string DevPasskeyInput { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string DevPasskeyError { get; set; } = string.Empty;
+
+    [RelayCommand]
+    private void RegisterVersionTap()
+    {
+        if (IsDeveloperMode)
+            return;
+
+        if (_devTapDetector.RegisterTap(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+        {
+            DevPasskeyInput = string.Empty;
+            DevPasskeyError = string.Empty;
+            IsDevUnlockPromptVisible = true;
+        }
+    }
+
+    [RelayCommand]
+    private void SubmitDevPasskey()
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var expected = DeveloperModeGate.ResolveExpectedHash();
+        var result = _devAttemptGuard.Verify(DevPasskeyInput, expected, nowMs);
+
+        switch (result)
+        {
+            case DevUnlockResult.Unlocked:
+                IsDeveloperMode = true;
+                IsDevUnlockPromptVisible = false;
+                DevPasskeyInput = string.Empty;
+                DevPasskeyError = string.Empty;
+                _onStateChanged();
+                break;
+            case DevUnlockResult.Invalid inv:
+                DevPasskeyError = $"Nesprávny kľúč. Zostáva pokusov: {inv.AttemptsRemaining}.";
+                break;
+            case DevUnlockResult.LockedOut lockOut:
+                DevPasskeyError = $"Príliš veľa pokusov. Skúste to znova o {lockOut.RemainingSeconds} s.";
+                break;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelDevUnlock()
+    {
+        IsDevUnlockPromptVisible = false;
+        DevPasskeyInput = string.Empty;
+        DevPasskeyError = string.Empty;
+    }
+
+    [RelayCommand]
+    private void LockDeveloperMode()
+    {
+        IsDeveloperMode = false;
+        IsDevUnlockPromptVisible = false;
+        DevPasskeyInput = string.Empty;
+        DevPasskeyError = string.Empty;
+        _onStateChanged();
+    }
 
     // Parent-to-child note & parent habits
     [ObservableProperty]

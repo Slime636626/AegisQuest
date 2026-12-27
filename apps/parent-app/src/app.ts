@@ -57,6 +57,12 @@ import {
   buildOtpAuthUri,
 } from './lib/totp';
 import {
+  APP_VERSION,
+  TapUnlockDetector,
+  UnlockAttemptGuard,
+  readExpectedDevKeyHash,
+} from './lib/developer-gate';
+import {
   type GuardState,
   type ChildProfile,
   type QuestProofItem,
@@ -294,6 +300,21 @@ export function mountParentApp(root: HTMLElement): void {
   let lastSyncError = '';
   const syncLogs: string[] = [];
   let editingReward: RewardShopItem | null = null;
+  const devTapDetector = new TapUnlockDetector();
+  const devAttemptGuard = new UnlockAttemptGuard();
+  let devUnlockModalOpen = false;
+  let devUnlockError: string | null = null;
+
+  const lockDeveloperMode = (): void => {
+    developerMode = false;
+    devUnlockModalOpen = false;
+    devUnlockError = null;
+    try {
+      globalThis.localStorage?.removeItem('aegisquest_dev_mode');
+    } catch {
+      // ignore
+    }
+  };
   let selectedChildScope = 'ALL';
   let addChildFormOpen = false;
   let editingChildId: string | null = null;
@@ -1991,28 +2012,15 @@ export function mountParentApp(root: HTMLElement): void {
   const renderSettings = (): string => {
     const L = state.locale;
     return `
-      <section class="card">
-        <div class="row" style="flex-wrap:wrap">
-          <div>
-            <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'devModeLabel'))}</h2>
-            <div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'devModeDesc'))}</div>
-          </div>
-          <button
-            class="toggle ${developerMode ? 'on' : ''}"
-            data-action="toggle-dev-mode"
-            role="switch"
-            aria-checked="${developerMode}"
-            aria-label="${esc(gl(L, 'devModeLabel'))}"
-          ></button>
-        </div>
-      </section>
-
       ${
         developerMode
           ? `<section class="card">
                <div class="row" style="flex-wrap:wrap">
                  <h2 class="card-title">Developer Diagnostics</h2>
-                 <button class="btn btn-primary" data-action="dev-test-ping">Test Sync Ping</button>
+                 <div class="row-wrap">
+                   <button class="btn btn-primary" data-action="dev-test-ping">Test Sync Ping</button>
+                   <button class="btn btn-danger" data-action="lock-dev-mode">${esc(gl(L, 'devLockHideBtn'))}</button>
+                 </div>
                </div>
                <div class="grid-2" style="font-size:13px">
                  <div><strong>Auth UID:</strong> ${esc(activeUserUid ?? '—')}</div>
@@ -2045,6 +2053,13 @@ export function mountParentApp(root: HTMLElement): void {
           </button>
         </div>
       </section>
+
+      <div style="text-align:center;padding:8px 0">
+        <button
+          data-action="version-tap"
+          style="background:transparent;border:none;color:var(--text-muted);font-size:12px;opacity:0.65;cursor:default;padding:4px 8px"
+        >AegisQuest v${APP_VERSION}</button>
+      </div>
     `;
   };
 
@@ -2646,6 +2661,22 @@ export function mountParentApp(root: HTMLElement): void {
           : ''
       }
 
+      ${
+        devUnlockModalOpen
+          ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
+               <div class="modal">
+                 <h2 class="card-title">${esc(gl(L, 'devAccessTitle'))}</h2>
+                 <input id="dev-passkey-input" class="input" type="password" placeholder="${esc(gl(L, 'devPasskeyPlaceholder'))}" autocomplete="off" />
+                 ${devUnlockError ? `<div class="status-pill pill-danger">${esc(devUnlockError)}</div>` : ''}
+                 <div class="row-wrap" style="justify-content:flex-end">
+                   <button class="btn" data-action="dev-unlock-cancel">${esc(t(L, 'common.cancel'))}</button>
+                   <button class="btn btn-primary" data-action="dev-unlock-submit">${esc(gl(L, 'devUnlockBtn'))}</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
+
       ${state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : ''}
     `;
 
@@ -2951,13 +2982,42 @@ export function mountParentApp(root: HTMLElement): void {
             if (input) input.value = '';
             showToast('Message sent');
           }
-        } else if (action === 'toggle-dev-mode') {
-          developerMode = !developerMode;
-          try {
-            globalThis.localStorage?.setItem('aegisquest_dev_mode', developerMode ? '1' : '0');
-          } catch {
-            // ignore
+        } else if (action === 'version-tap') {
+          if (devTapDetector.registerTap(Date.now())) {
+            devUnlockError = null;
+            devUnlockModalOpen = true;
+            render();
           }
+        } else if (action === 'dev-unlock-cancel') {
+          devUnlockModalOpen = false;
+          devUnlockError = null;
+          render();
+        } else if (action === 'dev-unlock-submit') {
+          const val = root.querySelector<HTMLInputElement>('#dev-passkey-input')?.value ?? '';
+          void devAttemptGuard.verify(val, readExpectedDevKeyHash(), Date.now()).then((res) => {
+            if (res.status === 'UNLOCKED') {
+              developerMode = true;
+              devUnlockModalOpen = false;
+              devUnlockError = null;
+              try {
+                globalThis.localStorage?.setItem('aegisquest_dev_mode', '1');
+              } catch {
+                // ignore
+              }
+              showToast('Developer mode enabled');
+            } else if (res.status === 'LOCKED_OUT') {
+              devUnlockError = `Locked out (${res.remainingSeconds}s)`;
+              render();
+            } else {
+              devUnlockError = `Invalid passkey (${res.attemptsRemaining} left)`;
+              render();
+            }
+          });
+        } else if (action === 'lock-dev-mode') {
+          lockDeveloperMode();
+          render();
+        } else if (action === 'toggle-dev-mode') {
+          lockDeveloperMode();
           render();
         } else if (action === 'dev-test-ping') {
           if (!rawFamilyState || !firebaseReady || !activeFamilyId) {
@@ -3666,6 +3726,7 @@ export function mountParentApp(root: HTMLElement): void {
             unsubFirestore = null;
           }
           if (firebaseReady) void signOutFirebaseSdk(firebaseConfig);
+          lockDeveloperMode();
           activeFamilyId = null;
           activeUserUid = null;
           activeUserEmail = '';
@@ -3885,6 +3946,7 @@ export function mountParentApp(root: HTMLElement): void {
               disconnectSse();
               isLive = false;
             }
+            lockDeveloperMode();
             state = { ...createEmptyGuardState(), gdprEraseCompleted: true };
             showToast('GDPR erase request queued');
           })();
@@ -3895,6 +3957,17 @@ export function mountParentApp(root: HTMLElement): void {
 
   render();
   void refreshTotpCode().then(() => render());
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey && ev.shiftKey && ev.altKey && ev.key.toLowerCase() === 'd') {
+      if (api.getToken() || activeUserUid) {
+        ev.preventDefault();
+        devUnlockError = null;
+        devUnlockModalOpen = true;
+        render();
+      }
+    }
+  });
 
   window.setInterval(() => {
     totpSecondsLeft = secondsRemainingInWindow();

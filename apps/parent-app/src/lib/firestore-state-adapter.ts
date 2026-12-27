@@ -37,6 +37,13 @@ function asObj(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
+function generateChildId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `child-${globalThis.crypto.randomUUID()}`;
+  }
+  return `child-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 export function createInitialAndroidFamily(
   uid: string,
   email: string,
@@ -45,7 +52,7 @@ export function createInitialAndroidFamily(
   childAge = 10,
 ): RawAndroidFamilyState {
   const now = Date.now();
-  const childId = childName?.trim() ? `child-${now}` : '';
+  const childId = childName?.trim() ? generateChildId() : '';
   const children = childName?.trim()
     ? [
         {
@@ -590,7 +597,7 @@ export function applyAddChild(
   actorEmail: string,
 ): RawAndroidFamilyState {
   const child = {
-    id: `child-${Date.now()}`,
+    id: generateChildId(),
     name: name.trim(),
     age: Math.max(1, Math.min(21, age)),
     dailyLimitMinutes: 120,

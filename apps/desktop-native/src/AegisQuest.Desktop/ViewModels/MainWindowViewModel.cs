@@ -163,6 +163,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void SignOutAndReset()
     {
+        ParentCenter.LockDeveloperModeCommand.Execute(null);
         _stateStore.Clear();
         _workspaceState = new FamilyWorkspaceState();
         ApplyWorkspaceToViewModels();

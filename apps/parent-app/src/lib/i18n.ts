@@ -231,6 +231,10 @@ export const GUARD_LABELS: Record<Locale, Record<string, string>> = {
     saveChildBtn: 'Uložiť',
     noChildrenAddedYet: 'Zatiaľ nie sú pridané žiadne deti.',
     noAppsForChildYet: 'Zatiaľ žiadne detekované aplikácie zo zariadenia dieťaťa.',
+    devAccessTitle: 'Vývojársky prístup',
+    devPasskeyPlaceholder: 'Zadajte vývojársky kľúč',
+    devUnlockBtn: 'Odomknúť',
+    devLockHideBtn: 'Uzamknúť a skryť vývojársky režim',
   },
   en: {
     inbox: 'Approval Inbox',
@@ -459,6 +463,10 @@ export const GUARD_LABELS: Record<Locale, Record<string, string>> = {
     saveChildBtn: 'Save',
     noChildrenAddedYet: 'No children added yet.',
     noAppsForChildYet: 'No apps detected from the child device yet.',
+    devAccessTitle: 'Developer Access',
+    devPasskeyPlaceholder: 'Enter developer passkey',
+    devUnlockBtn: 'Unlock',
+    devLockHideBtn: 'Lock and hide developer mode',
   },
 };
 

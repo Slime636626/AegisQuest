@@ -1316,12 +1316,16 @@ class MainActivity : ComponentActivity() {
                                             scope.launch(Dispatchers.IO) { firebaseClient.deleteFamilyData(uid) }
                                         }
                                         localStore.clearAll()
+                                        developerMode = false
+                                        localStore.saveDeveloperMode(false)
                                         familyState = FamilyState()
                                         stopVpnService()
                                         switchMode(AppMode.ONBOARDING)
                                     },
                                     onSignOut = {
                                         firebaseClient.signOut()
+                                        developerMode = false
+                                        localStore.saveDeveloperMode(false)
                                         switchMode(AppMode.ONBOARDING)
                                     },
                                 )
