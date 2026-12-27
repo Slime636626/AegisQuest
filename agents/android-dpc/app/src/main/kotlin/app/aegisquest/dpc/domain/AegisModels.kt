@@ -199,6 +199,11 @@ data class FamilyAlert(
     val timestampMs: Long = 0L,
     val severity: AlertSeverity = AlertSeverity.INFO,
     val resolved: Boolean = false,
+    val kind: String = "GENERAL", // "GENERAL" | "TIME_REQUEST"
+    val childId: String = "",
+    val targetPackageName: String? = null, // null = Denný limit
+    val targetAppLabel: String? = null,
+    val requestedMinutes: Int = 0,
 )
 
 /**

@@ -172,11 +172,11 @@ fun EnrollmentWizardScreen(
                     color = NordicCream,
                 )
                 WizardStatusRow("Enrollment", if (isEnrolled) "ENROLLED" else "PENDING", isEnrolled)
-                WizardStatusRow("Device ID", deviceId, true)
+                WizardStatusRow("Family ID", deviceId, true)
                 WizardStatusRow("Policy Version", "v$policyVersion", true)
                 WizardStatusRow("Time Remaining", formatWizardRemaining(remainingPoolSec), remainingPoolSec > 0L)
                 WizardStatusRow("Active Quests", activeQuestCount.toString(), true)
-                WizardStatusRow("Backend Sync", if (syncInProgress) "SYNCING..." else syncStatus, syncStatus == "OK")
+                WizardStatusRow("Cloud Sync", if (syncInProgress) "SYNCING..." else syncStatus, syncStatus == "FIREBASE LIVE" || syncStatus == "OK")
                 Text(
                     text = backendUrl,
                     style = MaterialTheme.typography.bodySmall,

@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -173,6 +174,8 @@ fun ParentDashboardScreen(
     onCreateQuest: (title: String, description: String, rewardXp: Int, rewardCoins: Int, rewardMinutes: Int, requiresPhotoProof: Boolean) -> Unit,
     onApproveQuest: (questId: String) -> Unit,
     onRejectQuest: (questId: String) -> Unit,
+    onApproveTimeRequest: (alertId: String) -> Unit = {},
+    onRejectTimeRequest: (alertId: String) -> Unit = {},
     onCreateReward: (title: String, costCoins: Int, bonusMinutes: Int) -> Unit,
     onSendParentMessage: (childId: String, text: String) -> Unit = { _, _ -> },
     onGrantCoins: (childId: String, amount: Int) -> Unit = { _, _ -> },
@@ -202,7 +205,8 @@ fun ParentDashboardScreen(
     val selectedChild = state.selectedChild
     val pendingQuests = state.quests.filter { it.status == QuestStatus.PENDING_APPROVAL }
     val pendingValuations = state.habits.filter { it.valuationStatus == ValuationStatus.PENDING_PARENT_VALUATION }
-    val totalPending = pendingQuests.size + pendingValuations.size
+    val pendingTimeRequests = state.alerts.filter { it.kind == "TIME_REQUEST" && !it.resolved }
+    val totalPending = pendingQuests.size + pendingValuations.size + pendingTimeRequests.size
 
     Scaffold(
         containerColor = NordicCarbon,
@@ -319,10 +323,13 @@ fun ParentDashboardScreen(
                             child = selectedChild,
                             deviceRole = deviceRole,
                             pendingCount = pendingQuests.size,
+                            pendingTimeRequests = pendingTimeRequests,
                             activeRoutinesCount = activeRoutinesCount,
                             webShieldEnabled = state.webFilter.enabled && vpnActive,
                             vpnBlockedCount = vpnBlockedCount,
                             auditLog = state.auditLog,
+                            onApproveTimeRequest = onApproveTimeRequest,
+                            onRejectTimeRequest = onRejectTimeRequest,
                             onToggleWebShield = onToggleWebShield,
                             onAdjustLimit = { delta -> selectedChild?.let { onAdjustDailyLimit(it.id, delta) } },
                             onGrantCoins = { amt -> selectedChild?.let { onGrantCoins(it.id, amt) } },
@@ -396,6 +403,8 @@ fun ParentDashboardScreen(
                                     alerts = state.alerts,
                                     onApprove = onApproveQuest,
                                     onReject = onRejectQuest,
+                                    onApproveTimeRequest = onApproveTimeRequest,
+                                    onRejectTimeRequest = onRejectTimeRequest,
                                     onValuateHabit = onValuateHabit,
                                 ) { zoomedPhotoUri = it }
                                 3 -> RewardsListSubTab(state.rewards) { showAddRewardDialog = true }
@@ -609,10 +618,13 @@ private fun ParentOverviewTab(
     child: ChildProfile?,
     deviceRole: DeviceRole,
     pendingCount: Int,
+    pendingTimeRequests: List<FamilyAlert>,
     activeRoutinesCount: Int,
     webShieldEnabled: Boolean,
     vpnBlockedCount: Long,
     auditLog: List<ParentAuditEntry>,
+    onApproveTimeRequest: (String) -> Unit,
+    onRejectTimeRequest: (String) -> Unit,
     onToggleWebShield: (Boolean) -> Unit,
     onAdjustLimit: (Int) -> Unit,
     onGrantCoins: (Int) -> Unit,
@@ -623,6 +635,48 @@ private fun ParentOverviewTab(
     onSwitchToChild: () -> Unit,
 ) {
     var quickMessage by remember { mutableStateOf("") }
+
+    // Live Time-Request Notification Banner — STRICTLY only on PARENT_ONLY_DEVICE!
+    if (deviceRole == DeviceRole.PARENT_ONLY_DEVICE && pendingTimeRequests.isNotEmpty()) {
+        pendingTimeRequests.forEach { req ->
+            val targetLabel = req.targetAppLabel?.takeIf { it.isNotBlank() } ?: "Denný limit"
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NordicGold.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .border(1.dp, NordicGold.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "${req.title} žiada o +${req.requestedMinutes} min ($targetLabel)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = NordicGoldBright,
+                )
+                if (req.message.isNotBlank()) {
+                    Text(req.message, style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { onRejectTimeRequest(req.id) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Zamietnuť", color = NordicOrange) }
+                    Button(
+                        onClick = { onApproveTimeRequest(req.id) },
+                        colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "Schváliť (+${req.requestedMinutes} min)",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
     if (child == null) {
         ParentCard {
             Text("Zatiaľ nemáš pridané žiadne dieťa", style = MaterialTheme.typography.titleMedium, color = NordicCream, fontWeight = FontWeight.Bold)
@@ -669,6 +723,8 @@ private fun ParentOverviewTab(
             progress = { ratio },
             color = gaugeColor,
             trackColor = NordicBorder,
+            drawStopIndicator = {},
+            gapSize = 0.dp,
             modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -965,6 +1021,8 @@ private fun ParentAppsSubTab(
                     progress = { ratio },
                     color = barColor,
                     trackColor = NordicBorder,
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
                 )
 
@@ -1159,6 +1217,8 @@ private fun ApprovalsSubTab(
     alerts: List<FamilyAlert>,
     onApprove: (String) -> Unit,
     onReject: (String) -> Unit,
+    onApproveTimeRequest: (String) -> Unit,
+    onRejectTimeRequest: (String) -> Unit,
     onValuateHabit: (habitId: String, rewardCoins: Int, trackingOnly: Boolean) -> Unit,
     onPreviewPhoto: (String) -> Unit,
 ) {
@@ -1226,11 +1286,36 @@ private fun ApprovalsSubTab(
         }
     }
     if (alerts.isNotEmpty()) {
-        Text("Správy od dieťaťa", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+        Text("Správy a žiadosti od dieťaťa", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
         alerts.take(8).forEach { a ->
             ParentCard {
-                Text(a.title, style = MaterialTheme.typography.titleSmall, color = NordicGoldBright)
-                Text(a.message, style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                val isTimeReq = a.kind == "TIME_REQUEST"
+                val targetLabel = a.targetAppLabel?.takeIf { it.isNotBlank() } ?: "Denný limit"
+                Text(
+                    text = if (isTimeReq) "${a.title} · +${a.requestedMinutes} min ($targetLabel)" else a.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = NordicGoldBright,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (a.message.isNotBlank()) {
+                    Text(a.message, style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                }
+                if (isTimeReq && !a.resolved) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { onRejectTimeRequest(a.id) }, modifier = Modifier.weight(1f)) {
+                            Text("Zamietnuť", color = NordicOrange)
+                        }
+                        Button(
+                            onClick = { onApproveTimeRequest(a.id) },
+                            colors = ButtonDefaults.buttonColors(containerColor = NordicSuccess, contentColor = NordicCarbon),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Schváliť (+${a.requestedMinutes} min)", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                } else if (isTimeReq && a.resolved) {
+                    Text("Vybavené", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
+                }
             }
         }
     }
@@ -1255,14 +1340,17 @@ private fun ParentSettingsTab(
 
     Text("Nastavenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
 
-    // Live Rotating 5-Minute Offline TOTP Code Card (replaces static Family PIN!)
+    // Live Rotating 5-Minute Offline TOTP Code Card (ticks every 1 second!)
     if (totpSecret.isNotBlank()) {
-        val code = remember(totpSecret, System.currentTimeMillis() / 5_000L) {
-            TotpAuthenticator.generateCode(totpSecret)
+        var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(totpSecret) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                kotlinx.coroutines.delay(1_000L)
+            }
         }
-        val secsLeft = remember(System.currentTimeMillis() / 5_000L) {
-            TotpAuthenticator.secondsRemainingInWindow()
-        }
+        val code = TotpAuthenticator.generateCode(totpSecret, timeMillis = nowMs)
+        val secsLeft = TotpAuthenticator.secondsRemainingInWindow(timeMillis = nowMs)
         ParentCard {
             Text("Offline kód rodiča (5 min)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
             Text(
@@ -1276,6 +1364,8 @@ private fun ParentSettingsTab(
                 progress = { (secsLeft.toFloat() / 300f).coerceIn(0f, 1f) },
                 color = NordicGold,
                 trackColor = NordicBorder,
+                drawStopIndicator = {},
+                gapSize = 0.dp,
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
             )
             Text("Platný ešte ${secsLeft}s · Funguje 100% bez internetu", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
@@ -1303,6 +1393,22 @@ private fun ParentSettingsTab(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
             ) { Text("Pridať", fontWeight = FontWeight.Bold) }
+        }
+    }
+
+    TextButton(onClick = { showAdvanced = !showAdvanced }) {
+        Text(if (showAdvanced) "Skryť pokročilé" else "Pokročilé", color = NordicMuted)
+    }
+    AnimatedVisibility(visible = showAdvanced) {
+        ParentCard {
+            Text("Záznam udalostí (${tamperEvents.size})", style = MaterialTheme.typography.titleSmall, color = NordicCream)
+            if (tamperEvents.isEmpty()) {
+                Text("Žiadne neobvyklé udalosti.", style = MaterialTheme.typography.bodySmall, color = NordicSuccess)
+            } else {
+                tamperEvents.takeLast(8).forEach { ev ->
+                    Text("• $ev", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicOrange)
+                }
+            }
         }
     }
 
@@ -1337,22 +1443,6 @@ private fun ParentSettingsTab(
             Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = NordicMuted, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Odhlásiť sa", color = NordicMuted)
-        }
-    }
-
-    TextButton(onClick = { showAdvanced = !showAdvanced }) {
-        Text(if (showAdvanced) "Skryť pokročilé" else "Pokročilé", color = NordicMuted)
-    }
-    AnimatedVisibility(visible = showAdvanced) {
-        ParentCard {
-            Text("Záznam udalostí (${tamperEvents.size})", style = MaterialTheme.typography.titleSmall, color = NordicCream)
-            if (tamperEvents.isEmpty()) {
-                Text("Žiadne neobvyklé udalosti.", style = MaterialTheme.typography.bodySmall, color = NordicSuccess)
-            } else {
-                tamperEvents.takeLast(8).forEach { ev ->
-                    Text("• $ev", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicOrange)
-                }
-            }
         }
     }
 }

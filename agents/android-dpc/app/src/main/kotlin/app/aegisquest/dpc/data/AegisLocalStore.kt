@@ -264,6 +264,11 @@ class AegisLocalStore(context: Context) {
                             put("timestampMs", a.timestampMs)
                             put("severity", a.severity.name)
                             put("resolved", a.resolved)
+                            put("kind", a.kind)
+                            put("childId", a.childId)
+                            if (a.targetPackageName != null) put("targetPackageName", a.targetPackageName)
+                            if (a.targetAppLabel != null) put("targetAppLabel", a.targetAppLabel)
+                            put("requestedMinutes", a.requestedMinutes)
                         })
                     }
                 })
@@ -515,6 +520,11 @@ class AegisLocalStore(context: Context) {
                             timestampMs = o.optLong("timestampMs", 0L),
                             severity = sev,
                             resolved = o.optBoolean("resolved", false),
+                            kind = o.optString("kind", "GENERAL"),
+                            childId = o.optString("childId", ""),
+                            targetPackageName = o.optString("targetPackageName", "").takeIf { it.isNotBlank() },
+                            targetAppLabel = o.optString("targetAppLabel", "").takeIf { it.isNotBlank() },
+                            requestedMinutes = o.optInt("requestedMinutes", 0),
                         ),
                     )
                 }

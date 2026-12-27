@@ -784,6 +784,15 @@ public sealed class ParentRequestItem
     /// <summary>Name of the child who made the request.</summary>
     public required string ChildName { get; init; }
 
+    /// <summary>Optional target app executable/pattern (<c>null</c> means Daily Limit).</summary>
+    public string? TargetAppPattern { get; init; }
+
+    /// <summary>Optional human-friendly target app label (<c>null</c> means Daily Limit).</summary>
+    public string? TargetAppLabel { get; init; }
+
+    /// <summary>Number of extra minutes requested by the child.</summary>
+    public int RequestedMinutes { get; init; } = 15;
+
     /// <summary>Human-readable message describing what the child asked for.</summary>
     public required string Message { get; init; }
 
@@ -792,6 +801,9 @@ public sealed class ParentRequestItem
 
     /// <summary>Whether the request has already been handled by a parent.</summary>
     public bool IsResolved { get; set; }
+
+    /// <summary>Compact header showing child name, requested minutes, and target.</summary>
+    public string HeaderSummary => $"{ChildName} žiada o +{RequestedMinutes} min ({TargetAppLabel ?? "Denný limit"})";
 }
 
 /// <summary>

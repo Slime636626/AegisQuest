@@ -210,6 +210,8 @@ fun HeroAvatarCard(
                         progress = { xpProgress },
                         color = NordicPurple,
                         trackColor = NordicBorder,
+                        drawStopIndicator = {},
+                        gapSize = 0.dp,
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
                     )
                 }
@@ -220,6 +222,8 @@ fun HeroAvatarCard(
                         progress = { energyProgress },
                         color = NordicOrange,
                         trackColor = NordicBorder,
+                        drawStopIndicator = {},
+                        gapSize = 0.dp,
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
                     )
                 }

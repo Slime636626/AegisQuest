@@ -1,5 +1,6 @@
 package app.aegisquest.dpc.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -153,8 +155,10 @@ fun ChildLauncherScreen(
     onDeleteHabit: (habitId: String) -> Unit = {},
     onAckMessage: (messageId: String) -> Unit = {},
     onAskParent: (message: String) -> Unit,
+    onRequestMoreTime: (targetPackageName: String?, targetAppLabel: String?, requestedMinutes: Int, message: String) -> Unit = { _, _, _, _ -> },
     onEnterParentZone: (actorEmail: String, authMethod: String) -> Unit,
 ) {
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var questsSegment by remember { mutableIntStateOf(0) } // 0=Návyky a Ciele, 1=Úlohy
     var shopSegment by remember { mutableIntStateOf(0) }   // 0=Kozmetika, 1=Odmeny
@@ -163,6 +167,8 @@ fun ChildLauncherScreen(
     var showCreateHabit by remember { mutableStateOf(false) }
     var showMiniGame by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showTimeRequestDialog by remember { mutableStateOf(false) }
+    var timeRequestPreselectedPkg by remember { mutableStateOf<String?>(null) }
 
     val displayName = child?.name?.takeIf { it.isNotBlank() } ?: "Hrdina"
     val coins = child?.coins ?: 0               // 🪙 Mince od rodiča
@@ -308,7 +314,14 @@ fun ChildLauncherScreen(
                                 StatusPill("Bezpečný web", NordicSuccess)
                             }
                         }
-                        LinearProgressIndicator(progress = { ratio }, color = heroColor, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)))
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            color = heroColor,
+                            trackColor = NordicBorder,
+                            drawStopIndicator = {},
+                            gapSize = 0.dp,
+                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)),
+                        )
                         Text("Môj vlastný denný cieľ: ${selfSlider.toInt()} min (max od rodiča: $parentDailyMax min)", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                         Slider(
                             value = selfSlider,
@@ -336,8 +349,14 @@ fun ChildLauncherScreen(
                         }
                     }
 
-                    OutlinedButton(onClick = { onAskParent("Prosím o chvíľku času navyše.") }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Opýtať sa rodiča", color = NordicGold, fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(
+                        onClick = {
+                            timeRequestPreselectedPkg = null
+                            showTimeRequestDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Požiadať o viac času", color = NordicGold, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -404,8 +423,9 @@ fun ChildLauncherScreen(
                     selectedAppDetail = null
                 },
                 onAskParent = {
-                    onAskParent("Prosím o viac času na ${rule.label}.")
+                    timeRequestPreselectedPkg = rule.packageName
                     selectedAppDetail = null
+                    showTimeRequestDialog = true
                 },
                 onGoToQuests = {
                     selectedAppDetail = null
@@ -457,6 +477,23 @@ fun ChildLauncherScreen(
             onVerified = { actor, method ->
                 showPinDialog = false
                 onEnterParentZone(actor, method)
+            },
+        )
+    }
+
+    if (showTimeRequestDialog) {
+        RequestMoreTimeDialog(
+            appRules = appRules,
+            initialPackageName = timeRequestPreselectedPkg,
+            onDismiss = { showTimeRequestDialog = false },
+            onSubmit = { pkg, label, minutes, message ->
+                showTimeRequestDialog = false
+                onRequestMoreTime(pkg, label, minutes, message)
+                Toast.makeText(
+                    context,
+                    "Žiadosť o +${minutes} min odoslaná rodičovi!",
+                    Toast.LENGTH_SHORT,
+                ).show()
             },
         )
     }
@@ -581,7 +618,14 @@ private fun AppDetailSheetContent(
                 fontWeight = FontWeight.Bold,
                 color = accent,
             )
-            LinearProgressIndicator(progress = { ratio }, color = accent, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)))
+            LinearProgressIndicator(
+                progress = { ratio },
+                color = accent,
+                trackColor = NordicBorder,
+                drawStopIndicator = {},
+                gapSize = 0.dp,
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)),
+            )
         }
 
         // Strict Voluntary Child Self-Limit (NEVER exceeds parent limit!)
@@ -625,7 +669,7 @@ private fun AppDetailSheetContent(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onAskParent, modifier = Modifier.weight(1f)) { Text("Opýtať sa rodiča", color = NordicGold) }
+            OutlinedButton(onClick = onAskParent, modifier = Modifier.weight(1f)) { Text("Požiadať o viac času", color = NordicGold, maxLines = 1) }
             Button(onClick = onGoToQuests, colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon), modifier = Modifier.weight(1f)) { Text("Splniť úlohu", fontWeight = FontWeight.Bold) }
         }
         TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Zavrieť", color = NordicMuted) }
@@ -676,7 +720,14 @@ private fun ChildAppsTab(appRules: List<AppRule>, onInspectApp: (AppRule) -> Uni
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                LinearProgressIndicator(progress = { ratio }, color = barColor, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)))
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    color = barColor,
+                    trackColor = NordicBorder,
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+                )
             }
         }
     }
@@ -747,7 +798,14 @@ private fun ChildHabitsTab(
                     val ratio = (habit.progressToday.toFloat() / target.toFloat()).coerceIn(0f, 1f)
                     val unit = habit.unitLabel.ifBlank { if (habit.trackingMode == HabitTrackingMode.TIMER_MINUTES) "min" else "×" }
                     val step = if (habit.trackingMode == HabitTrackingMode.TIMER_MINUTES) 5 else 1
-                    LinearProgressIndicator(progress = { ratio }, color = NordicGold, trackColor = NordicBorder, modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)))
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        color = NordicGold,
+                        trackColor = NordicBorder,
+                        drawStopIndicator = {},
+                        gapSize = 0.dp,
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("${habit.progressToday} / $target $unit", style = MaterialTheme.typography.labelMedium, color = NordicCream)
                         OutlinedButton(onClick = { onIncrementProgress(habit.id, step) }) {
@@ -1086,4 +1144,139 @@ private fun formatMinutesFriendly(minutes: Int): String {
         h > 0 -> "${h}h"
         else -> "$m min"
     }
+}
+
+@Composable
+private fun RequestMoreTimeDialog(
+    appRules: List<AppRule>,
+    initialPackageName: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (targetPackageName: String?, targetAppLabel: String?, requestedMinutes: Int, message: String) -> Unit,
+) {
+    var selectedPkg by remember(initialPackageName) { mutableStateOf(initialPackageName) }
+    var minutesText by remember { mutableStateOf("15") }
+    var message by remember { mutableStateOf("") }
+    val parsedMinutes = minutesText.toIntOrNull()?.coerceIn(1, 180)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NordicSurface,
+        title = {
+            Text(
+                text = "Požiadať o viac času",
+                color = NordicCream,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Na čo potrebuješ viac času?",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NordicGoldBright,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedPkg == null,
+                        onClick = { selectedPkg = null },
+                        label = { Text("Denný limit") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = NordicGold,
+                            selectedLabelColor = NordicCarbon,
+                            labelColor = NordicCream,
+                        ),
+                    )
+                    appRules.forEach { rule ->
+                        FilterChip(
+                            selected = selectedPkg == rule.packageName,
+                            onClick = { selectedPkg = rule.packageName },
+                            label = { Text(rule.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NordicGold,
+                                selectedLabelColor = NordicCarbon,
+                                labelColor = NordicCream,
+                            ),
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Koľko minút si prosíš?",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NordicGoldBright,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(15, 30, 45, 60).forEach { preset ->
+                        FilterChip(
+                            selected = parsedMinutes == preset,
+                            onClick = { minutesText = preset.toString() },
+                            label = { Text("+$preset min") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NordicPurple,
+                                selectedLabelColor = NordicCarbon,
+                                labelColor = NordicCream,
+                            ),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { minutesText = it.filter(Char::isDigit).take(3) },
+                    label = { Text("Koľko minút si prosíš?") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    label = { Text("Správa pre rodiča") },
+                    placeholder = { Text("napr. Chcem dokončiť úlohu") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val mins = (minutesText.toIntOrNull() ?: 15).coerceIn(1, 180)
+                    val targetLabel = if (selectedPkg == null) {
+                        "Denný limit"
+                    } else {
+                        appRules.firstOrNull { it.packageName == selectedPkg }?.label ?: "Aplikácia"
+                    }
+                    onSubmit(selectedPkg, targetLabel, mins, message.trim())
+                },
+                enabled = parsedMinutes != null && parsedMinutes in 1..180,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NordicGold,
+                    contentColor = NordicCarbon,
+                ),
+            ) {
+                Text("Odoslať žiadosť", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Zrušiť", color = NordicMuted)
+            }
+        },
+    )
 }

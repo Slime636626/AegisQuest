@@ -14,7 +14,8 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:acceptance": "vitest run tests/acceptance"
+    "test:acceptance": "vitest run tests/acceptance",
+    "deploy:web": "npm run build --workspace=@aegisquest/parent-app && npx -y firebase-tools deploy --only hosting --project aegisquest-1a37c"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

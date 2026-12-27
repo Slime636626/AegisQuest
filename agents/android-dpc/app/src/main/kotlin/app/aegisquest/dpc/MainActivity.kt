@@ -1,12 +1,16 @@
 package app.aegisquest.dpc
 
+import android.Manifest
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -60,6 +64,7 @@ import app.aegisquest.dpc.guard.AegisQuestAccessibilityService
 import app.aegisquest.dpc.guard.InstalledAppsScanner
 import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.guard.LockOverlayActivity
+import app.aegisquest.dpc.guard.ParentNotificationDispatcher
 import app.aegisquest.dpc.guard.ProtectionTier
 import app.aegisquest.dpc.guard.UsageStatsTracker
 import app.aegisquest.dpc.sync.BackendSyncClient
@@ -167,12 +172,48 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val notifiedAlertIds = remember { mutableSetOf<String>() }
+                val seededInitialAlerts = remember { mutableStateOf(false) }
+
+                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { /* User decision respected */ }
+
+                LaunchedEffect(deviceRole, appMode) {
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        deviceRole == DeviceRole.PARENT_ONLY_DEVICE &&
+                        appMode == AppMode.PARENT_DASHBOARD
+                    ) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+
                 // Real-time Firebase Firestore listener (zero local server needed!)
                 val activeDocId = familyState.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
                 DisposableEffect(activeDocId, appMode) {
                     val reg = if (appMode != AppMode.ONBOARDING && activeDocId.isNotBlank()) {
                         firebaseClient.observeFamilyState(activeDocId) { remote ->
                             if (remote.isConfigured) {
+                                if (!seededInitialAlerts.value) {
+                                    seededInitialAlerts.value = true
+                                    remote.alerts.forEach { notifiedAlertIds.add(it.id) }
+                                } else {
+                                    remote.alerts.forEach { alert ->
+                                        ParentNotificationDispatcher.notifyIfAllowed(
+                                            context = this@MainActivity,
+                                            deviceRole = deviceRole,
+                                            alert = alert,
+                                            notifiedIds = notifiedAlertIds,
+                                        )
+                                    }
+                                }
                                 familyState = remote
                                 localStore.saveFamilyState(remote)
                                 syncEnginesWithState(remote, enforcer, startVpnIfEnabled = false)
@@ -292,6 +333,12 @@ class MainActivity : ComponentActivity() {
                         .navigationBarsPadding(),
                 ) {
                     if (showWizard) {
+                        val wizardDocId = familyState.familyId.ifBlank { firebaseClient.currentUid() ?: "not-signed-in" }
+                        val wizardEnrolled = firebaseClient.currentUid() != null || familyState.isConfigured
+                        val wizardPolicyVersion = (familyState.appRules.size + familyState.routines.size + 1).toLong()
+                        val wizardRemainingSec = familyState.selectedChild?.remainingSeconds ?: remainingPoolSec
+                        val wizardSyncStatus = if (firebaseClient.currentUid() != null) "FIREBASE LIVE" else "OFFLINE"
+
                         EnrollmentWizardScreen(
                             activeTier = tierProvider(),
                             isDeviceOwner = enforcer.isDeviceOwner(),
@@ -299,19 +346,19 @@ class MainActivity : ComponentActivity() {
                             accessibilityEnabled = AegisQuestAccessibilityService.isServiceConnected.get(),
                             usageAccessEnabled = UsageStatsTracker.hasUsageAccess(this@MainActivity),
                             activeRestrictionCount = enforcer.activeRestrictionCount(),
-                            isEnrolled = leaseStore.currentState().enrolled,
-                            deviceId = leaseStore.currentState().deviceId.ifBlank { "unregistered" },
-                            policyVersion = policyVersion,
+                            isEnrolled = wizardEnrolled,
+                            deviceId = wizardDocId,
+                            policyVersion = wizardPolicyVersion,
                             clockIntegrityOk = leaseStore.checkClockDrift(),
                             tamperCount = leaseStore.currentState().tamperEvents.size,
                             vpnActive = vpnActive,
                             vpnBlockedCount = vpnBlockedCount,
                             vpnForwardedCount = AegisQuestVpnService.forwardedDnsCount.get(),
-                            backendUrl = initialConfig.backendUrl.ifBlank { SyncConfig.DEFAULT_BACKEND_URL },
-                            syncStatus = syncLabel,
+                            backendUrl = "Firebase Cloud · aegisquest-1a37c (eur3)",
+                            syncStatus = if (syncLabel == "FIREBASE LIVE" || syncLabel == "OFFLINE") syncLabel else wizardSyncStatus,
                             syncError = syncError,
                             syncInProgress = syncInProgress,
-                            remainingPoolSec = remainingPoolSec,
+                            remainingPoolSec = wizardRemainingSec,
                             activeQuestCount = familyState.quests.count { it.status == QuestStatus.ACTIVE },
                             challengeNonce = challengeNonce,
                             onBack = { openWizardState.value = false },
@@ -334,41 +381,28 @@ class MainActivity : ComponentActivity() {
                                     syncInProgress = true
                                     syncError = null
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            val cfg = syncStore.loadConfig()
-                                            val reachableUrl = BackendSyncClient.resolveReachableBackendUrl(cfg.backendUrl)
-                                            if (reachableUrl != cfg.backendUrl) {
-                                                syncStore.saveConfig(cfg.copy(backendUrl = reachableUrl))
+                                        val docId = familyState.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
+                                        val syncResult = withContext(Dispatchers.IO) {
+                                            if (docId.isBlank() || firebaseClient.currentUid() == null) {
+                                                Result.failure<FamilyState?>(IllegalStateException("Najprv sa prihlás do Firebase účtu."))
+                                            } else {
+                                                firebaseClient.syncFamilyState(docId, familyState)
+                                                    .map { firebaseClient.loadFamilyState(docId) }
                                             }
-                                            val pubKey = cfg.serverPublicKeySpki.takeIf { it.isNotBlank() }?.let {
-                                                runCatching { Es256Verifier.loadPublicKeyFromSpkiBase64(it) }.getOrNull()
-                                            }
-                                            BackendSyncClient(
-                                                backendUrl = reachableUrl,
-                                                deviceToken = cfg.deviceToken,
-                                                deviceId = cfg.deviceId.ifBlank { leaseStore.currentState().deviceId },
-                                                serverPublicKey = pubKey,
-                                            ).syncOfflineLedgerAndTamperEvents(leaseStore)
                                         }
                                         syncInProgress = false
-                                        if (result.ok) {
-                                            syncLabel = "OK"
-                                            policyVersion = result.policyVersion
-                                            remainingPoolSec = result.remainingPoolSec
-                                            syncStore.saveStatus(
-                                                SyncStatus(
-                                                    lastSyncAtMs = System.currentTimeMillis(),
-                                                    lastResult = "OK",
-                                                    lastError = null,
-                                                    remainingPoolSec = result.remainingPoolSec,
-                                                    activeQuestCount = familyState.quests.count { it.status == QuestStatus.ACTIVE },
-                                                    policyVersion = result.policyVersion,
-                                                    backendUrl = initialConfig.backendUrl,
-                                                ),
-                                            )
-                                        } else {
+                                        syncResult.onSuccess { remote ->
+                                            if (remote != null && remote.isConfigured) {
+                                                familyState = remote
+                                                localStore.saveFamilyState(remote)
+                                                syncEnginesWithState(remote, enforcer, startVpnIfEnabled = false)
+                                            }
+                                            syncLabel = "FIREBASE LIVE"
+                                            policyVersion = (familyState.appRules.size + familyState.routines.size + 1).toLong()
+                                            remainingPoolSec = familyState.selectedChild?.remainingSeconds ?: 0L
+                                        }.onFailure { err ->
                                             syncLabel = "OFFLINE"
-                                            syncError = result.error
+                                            syncError = err.localizedMessage ?: "Synchronizácia zlyhala."
                                         }
                                     }
                                 }
@@ -787,6 +821,22 @@ class MainActivity : ComponentActivity() {
                                         )
                                         persistFamily(familyState.copy(alerts = listOf(alert) + familyState.alerts))
                                     },
+                                    onRequestMoreTime = { targetPkg, targetLabel, requestedMinutes, message ->
+                                        val alert = FamilyAlert(
+                                            id = UUID.randomUUID().toString(),
+                                            title = currentChild?.name?.ifBlank { "Dieťa" } ?: "Dieťa",
+                                            message = message.trim().ifBlank { "Prosím o +$requestedMinutes min." },
+                                            timestampMs = System.currentTimeMillis(),
+                                            severity = AlertSeverity.WARNING,
+                                            resolved = false,
+                                            kind = "TIME_REQUEST",
+                                            childId = currentChild?.id.orEmpty(),
+                                            targetPackageName = targetPkg,
+                                            targetAppLabel = targetLabel ?: "Denný limit",
+                                            requestedMinutes = requestedMinutes.coerceIn(1, 180),
+                                        )
+                                        persistFamily(familyState.copy(alerts = listOf(alert) + familyState.alerts))
+                                    },
                                     onEnterParentZone = { actorEmail, authMethod ->
                                         persistFamily(appendAudit(familyState, "PARENT_UNLOCK", "Vstup do rodičovskej zóny", authMethod))
                                         switchMode(AppMode.PARENT_DASHBOARD)
@@ -1068,6 +1118,58 @@ class MainActivity : ComponentActivity() {
                                             if (q.id == questId) q.copy(status = QuestStatus.REJECTED, photoUri = null) else q
                                         }
                                         persistFamily(familyState.copy(quests = updatedQuests))
+                                    },
+                                    onApproveTimeRequest = { alertId ->
+                                        val req = familyState.alerts.firstOrNull { it.id == alertId && !it.resolved }
+                                            ?: return@ParentDashboardScreen
+                                        val mins = req.requestedMinutes.coerceAtLeast(1)
+                                        val updatedAlerts = familyState.alerts.map { a ->
+                                            if (a.id == alertId) a.copy(resolved = true) else a
+                                        }
+                                        val updatedState = if (req.targetPackageName.isNullOrBlank()) {
+                                            val targetChildId = req.childId.ifBlank { familyState.selectedChildId }
+                                            familyState.copy(
+                                                alerts = updatedAlerts,
+                                                children = familyState.children.map { c ->
+                                                    if (c.id == targetChildId) {
+                                                        c.copy(dailyLimitMinutes = (c.dailyLimitMinutes + mins).coerceIn(15, 720))
+                                                    } else c
+                                                },
+                                            )
+                                        } else {
+                                            familyState.copy(
+                                                alerts = updatedAlerts,
+                                                appRules = familyState.appRules.map { r ->
+                                                    if (r.packageName == req.targetPackageName) {
+                                                        r.copy(
+                                                            blocked = false,
+                                                            dailyCapMinutes = (r.dailyCapMinutes + mins).coerceIn(0, 480),
+                                                        )
+                                                    } else r
+                                                },
+                                            )
+                                        }
+                                        persistFamily(
+                                            appendAudit(
+                                                updatedState,
+                                                "APPROVE_TIME_REQUEST",
+                                                "Schválených +$mins min (${req.targetAppLabel ?: "Denný limit"})",
+                                            ),
+                                        )
+                                        Toast.makeText(this@MainActivity, "Schválené +$mins min!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onRejectTimeRequest = { alertId ->
+                                        val updatedAlerts = familyState.alerts.map { a ->
+                                            if (a.id == alertId) a.copy(resolved = true) else a
+                                        }
+                                        persistFamily(
+                                            appendAudit(
+                                                familyState.copy(alerts = updatedAlerts),
+                                                "REJECT_TIME_REQUEST",
+                                                "Žiadosť o čas zamietnutá",
+                                            ),
+                                        )
+                                        Toast.makeText(this@MainActivity, "Žiadosť bola zamietnutá.", Toast.LENGTH_SHORT).show()
                                     },
                                     onCreateReward = { title, cost, mins ->
                                         val r = RewardItem(

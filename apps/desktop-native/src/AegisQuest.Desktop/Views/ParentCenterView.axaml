@@ -61,9 +61,36 @@
           <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource AqGoldBrightBrush}" />
         </Border>
 
-        <!-- Tab 1: Prehľad dňa (Time Pools + Parent-to-Child Note) -->
+        <!-- Tab 1: Prehľad dňa (Time Pools + Parent-Only Notifications + Parent-to-Child Note) -->
         <StackPanel Spacing="16" IsVisible="{Binding IsTimePoolsTab}">
           <TextBlock Text="Prehľad dňa" FontSize="24" FontWeight="Bold" />
+          <Border Classes="card" BorderBrush="{StaticResource AqGoldBrush}"
+                  IsVisible="{Binding ShowParentNotificationBanner}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Žiadosti detí o viac času" FontSize="16" FontWeight="Bold"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+              <ItemsControl ItemsSource="{Binding PendingRequests}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:ParentRequestItem">
+                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="12" Margin="0,4">
+                      <StackPanel Spacing="6">
+                        <TextBlock Text="{Binding HeaderSummary}" FontWeight="Bold" Foreground="{StaticResource AqGoldBrightBrush}" />
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <Button Classes="gold" Content="Schváliť"
+                                  Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ResolveRequestCommand}"
+                                  CommandParameter="{Binding .}" />
+                          <Button Classes="secondary" Content="Zamietnuť"
+                                  Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).DismissRequestCommand}"
+                                  CommandParameter="{Binding .}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
           <Border Classes="card">
             <StackPanel Spacing="10">
               <TextBlock Text="Odkaz pre dieťa" FontSize="16" FontWeight="SemiBold"
@@ -606,13 +633,13 @@
               <DataTemplate x:DataType="models:ParentRequestItem">
                 <Border Classes="card" Margin="0,0,0,10">
                   <StackPanel Spacing="8">
-                    <TextBlock Text="{Binding ChildName}" FontWeight="Bold" Foreground="{StaticResource AqGoldBrightBrush}" />
+                    <TextBlock Text="{Binding HeaderSummary}" FontWeight="Bold" Foreground="{StaticResource AqGoldBrightBrush}" />
                     <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Classes="gold" Content="Pridať +15 min"
+                      <Button Classes="gold" Content="Schváliť"
                               Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).ResolveRequestCommand}"
                               CommandParameter="{Binding .}" />
-                      <Button Classes="secondary" Content="Odmietnuť"
+                      <Button Classes="secondary" Content="Zamietnuť"
                               Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).DismissRequestCommand}"
                               CommandParameter="{Binding .}" />
                     </StackPanel>

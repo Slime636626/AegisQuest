@@ -117,28 +117,51 @@
                      Foreground="{StaticResource AqGoldBrightBrush}" />
         </Border>
 
-        <!-- Today's Time Card -->
+        <!-- Today's Time Card & Request More Time -->
         <Border Classes="card"
                 BorderBrush="{StaticResource AqGoldDarkBrush}">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" Spacing="6">
-              <TextBlock Text="{Binding TimeTodayHeading}"
-                         FontSize="16"
-                         Foreground="{StaticResource AqInkMutedBrush}" />
-              <TextBlock Text="{Binding RemainingTimeDisplay}"
-                         FontSize="40"
-                         FontWeight="Bold"
-                         Foreground="{StaticResource AqGoldBrightBrush}" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-              <TextBox Width="280"
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="6">
+                <TextBlock Text="{Binding TimeTodayHeading}"
+                           FontSize="16"
+                           Foreground="{StaticResource AqInkMutedBrush}" />
+                <TextBlock Text="{Binding RemainingTimeDisplay}"
+                           FontSize="40"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource AqGoldBrightBrush}" />
+              </StackPanel>
+              <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                <Button Classes="secondary" Margin="0,0,6,6" Content="+15 min"
+                        Command="{Binding SetRequestedMinutesCommand}" CommandParameter="15" />
+                <Button Classes="secondary" Margin="0,0,6,6" Content="+30 min"
+                        Command="{Binding SetRequestedMinutesCommand}" CommandParameter="30" />
+                <Button Classes="secondary" Margin="0,0,6,6" Content="+45 min"
+                        Command="{Binding SetRequestedMinutesCommand}" CommandParameter="45" />
+                <Button Classes="secondary" Margin="0,0,0,6" Content="+60 min"
+                        Command="{Binding SetRequestedMinutesCommand}" CommandParameter="60" />
+              </WrapPanel>
+            </Grid>
+            <Grid ColumnDefinitions="180,10,100,10,*,10,Auto">
+              <ComboBox Grid.Column="0"
+                        ItemsSource="{Binding MyApps}"
+                        SelectedItem="{Binding SelectedTimeRequestApp}"
+                        PlaceholderText="Denný limit">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="models:AppAccessRule">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <NumericUpDown Grid.Column="2" Minimum="1" Maximum="180" Value="{Binding RequestedExtraMinutes}" />
+              <TextBox Grid.Column="4"
                        Watermark="{Binding AskParentPlaceholder}"
                        Text="{Binding AskParentMessage}" />
-              <Button Classes="gold"
+              <Button Grid.Column="6" Classes="gold"
                       Content="{Binding AskParentButtonText}"
                       Command="{Binding AskParentCommand}" />
-            </StackPanel>
-          </Grid>
+            </Grid>
+          </StackPanel>
         </Border>
 
         <!-- My Apps (all tracked apps with color-coded bars + detail click) & Quests -->

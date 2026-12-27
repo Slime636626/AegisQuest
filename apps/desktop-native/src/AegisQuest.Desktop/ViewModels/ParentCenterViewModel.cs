@@ -174,12 +174,17 @@ public sealed partial class ParentCenterViewModel(
     public ObservableCollection<ParentAuditEntry> AuditLog { get; } = [];
 
     public bool ShowChildModeButton => !IsParentOnlyDevice;
+    public bool ShowParentNotificationBanner => IsParentOnlyDevice && PendingRequests.Any(r => !r.IsResolved);
     public string TotpCountdownText => $"Platný ešte {TotpSecondsRemaining} s";
     public string TotpOtpAuthUri => TotpAuthenticator.BuildOtpAuthUri(
         TotpSecret,
         string.IsNullOrWhiteSpace(ParentEmail) ? "rodina" : ParentEmail);
 
-    partial void OnIsParentOnlyDeviceChanged(bool value) => OnPropertyChanged(nameof(ShowChildModeButton));
+    partial void OnIsParentOnlyDeviceChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowChildModeButton));
+        OnPropertyChanged(nameof(ShowParentNotificationBanner));
+    }
     partial void OnTotpSecondsRemainingChanged(long value) => OnPropertyChanged(nameof(TotpCountdownText));
     partial void OnTotpSecretChanged(string value) => RefreshTotp();
 
@@ -457,6 +462,7 @@ public sealed partial class ParentCenterViewModel(
 
         OnPropertyChanged(nameof(PendingApprovalsCount));
         OnPropertyChanged(nameof(HasNoPendingApprovals));
+        OnPropertyChanged(nameof(ShowParentNotificationBanner));
         OnPropertyChanged(nameof(HasNoRoutines));
     }
 
@@ -987,14 +993,31 @@ public sealed partial class ParentCenterViewModel(
             return;
 
         request.IsResolved = true;
-        var child = Children.FirstOrDefault();
-        if (child is not null)
-            child.RemainingMinutesToday += 15;
+        var minutes = Math.Clamp(request.RequestedMinutes, 1, 180);
+
+        if (!string.IsNullOrWhiteSpace(request.TargetAppPattern))
+        {
+            var appRule = AppRules.FirstOrDefault(r =>
+                string.Equals(r.TargetPattern, request.TargetAppPattern, StringComparison.OrdinalIgnoreCase));
+            if (appRule is not null)
+            {
+                appRule.IsAllowed = true;
+                appRule.DailyMinutes += minutes;
+            }
+        }
+        else
+        {
+            var child = Children.FirstOrDefault();
+            if (child is not null)
+                child.RemainingMinutesToday += minutes;
+        }
 
         PendingRequests.Remove(request);
+        RecordAudit("TIME_REQUEST_APPROVED", $"Schválené +{minutes} min ({request.TargetAppLabel ?? "Denný limit"}) pre {request.ChildName}.", childName: request.ChildName);
         OnPropertyChanged(nameof(PendingApprovalsCount));
         OnPropertyChanged(nameof(HasNoPendingApprovals));
-        StatusMessage = "Žiadosť vybavená (+15 min).";
+        OnPropertyChanged(nameof(ShowParentNotificationBanner));
+        StatusMessage = $"Žiadosť schválená (+{minutes} min).";
         _onStateChanged();
     }
 
@@ -1006,8 +1029,10 @@ public sealed partial class ParentCenterViewModel(
 
         request.IsResolved = true;
         PendingRequests.Remove(request);
+        RecordAudit("TIME_REQUEST_REJECTED", $"Zamietnutá žiadosť o +{request.RequestedMinutes} min ({request.TargetAppLabel ?? "Denný limit"}) pre {request.ChildName}.", childName: request.ChildName);
         OnPropertyChanged(nameof(PendingApprovalsCount));
         OnPropertyChanged(nameof(HasNoPendingApprovals));
+        OnPropertyChanged(nameof(ShowParentNotificationBanner));
         _onStateChanged();
     }
 

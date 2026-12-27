@@ -39,6 +39,12 @@ public sealed partial class ChildModeViewModel(
     public partial string AskParentMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
+    public partial AppAccessRule? SelectedTimeRequestApp { get; set; }
+
+    [ObservableProperty]
+    public partial int RequestedExtraMinutes { get; set; } = 15;
+
+    [ObservableProperty]
     public partial string FeedbackMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
@@ -107,7 +113,7 @@ public sealed partial class ChildModeViewModel(
     public string ChoosePhotoButtonText => Language == AppLanguage.Sk ? "Vybrať fotku" : "Choose photo";
     public string SubmitQuestButtonText => Language == AppLanguage.Sk ? "Odoslať úlohu" : "Send quest";
     public string PhotoRequiredLabel => Language == AppLanguage.Sk ? "Pridaj fotku" : "Photo needed";
-    public string AskParentButtonText => Language == AppLanguage.Sk ? "Opýtať sa rodiča" : "Ask parent";
+    public string AskParentButtonText => Language == AppLanguage.Sk ? "Požiadať o viac času" : "Ask for more time";
     public string AskParentPlaceholder => Language == AppLanguage.Sk
         ? "Napríklad: Môžem ešte 15 minút?"
         : "For example: Can I have 15 more minutes?";
@@ -502,14 +508,25 @@ public sealed partial class ChildModeViewModel(
     private void CloseAppDetail() => SelectedAppDetail = null;
 
     [RelayCommand]
+    private void SetRequestedMinutes(string minutesStr)
+    {
+        if (int.TryParse(minutesStr, out var minutes))
+            RequestedExtraMinutes = Math.Clamp(minutes, 1, 180);
+    }
+
+    [RelayCommand]
     private void AskParentAboutSelectedApp()
     {
         if (SelectedAppDetail is null)
             return;
 
-        AskParentMessage = Language == AppLanguage.Sk
-            ? $"Môžem prosím viac času na {SelectedAppDetail.Name}?"
-            : $"Can I please have more time for {SelectedAppDetail.Name}?";
+        SelectedTimeRequestApp = SelectedAppDetail;
+        if (string.IsNullOrWhiteSpace(AskParentMessage))
+        {
+            AskParentMessage = Language == AppLanguage.Sk
+                ? $"Môžem prosím viac času na {SelectedAppDetail.Name}?"
+                : $"Can I please have more time for {SelectedAppDetail.Name}?";
+        }
         AskParent();
         SelectedAppDetail = null;
     }
@@ -599,22 +616,29 @@ public sealed partial class ChildModeViewModel(
     [RelayCommand]
     private void AskParent()
     {
+        var minutes = Math.Clamp(RequestedExtraMinutes, 1, 180);
+        var targetApp = SelectedTimeRequestApp;
         var text = string.IsNullOrWhiteSpace(AskParentMessage)
-            ? (Language == AppLanguage.Sk ? "Môžem prosím ešte chvíľu času navyše?" : "Can I please have a little extra time?")
+            ? (Language == AppLanguage.Sk
+                ? $"Môžem prosím ešte +{minutes} min ({targetApp?.Name ?? "Denný limit"})?"
+                : $"Can I please have +{minutes} min ({targetApp?.Name ?? "Daily limit"})?")
             : AskParentMessage.Trim();
 
         _onAskParent(new ParentRequestItem
         {
             Id = Guid.NewGuid().ToString("N"),
             ChildName = ActiveChild?.DisplayName ?? (Language == AppLanguage.Sk ? "Dieťa" : "Child"),
+            TargetAppPattern = targetApp?.TargetPattern,
+            TargetAppLabel = targetApp?.Name,
+            RequestedMinutes = minutes,
             Message = text
         });
 
         AskParentMessage = string.Empty;
         IsFeedbackError = false;
         FeedbackMessage = Language == AppLanguage.Sk
-            ? "Správa bola odoslaná rodičovi."
-            : "Your message was sent to your parent.";
+            ? $"Žiadosť o +{minutes} min odoslaná rodičovi!"
+            : $"Request for +{minutes} min sent to your parent!";
         _onStateChanged();
     }
 
