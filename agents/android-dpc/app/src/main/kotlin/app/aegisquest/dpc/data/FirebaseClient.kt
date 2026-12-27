@@ -17,14 +17,18 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.OAuthProvider
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 
 /**
- * Production Firebase Auth & Firestore client.
- * Safely checks whether FirebaseApp is initialized (via google-services.json) so
- * offline environments and unit tests degrade gracefully without crashing.
+ * 100% Direct Firebase Auth & Cloud Firestore Client (zero local backend server needed!).
+ * - Supports Email/Password + Google Sign-In
+ * - Direct Firestore pairing codes (`pairingCodes/{code}`)
+ * - Real-time multi-parent & child sync via `addSnapshotListener`
+ * - Co-parent email lookup (`coParentEmails`)
  */
 class FirebaseClient(private val context: Context) {
 
@@ -32,6 +36,14 @@ class FirebaseClient(private val context: Context) {
         val ok: Boolean,
         val uid: String? = null,
         val email: String? = null,
+        val error: String? = null,
+    )
+
+    data class PairingRedeemResult(
+        val ok: Boolean,
+        val familyId: String? = null,
+        val childId: String? = null,
+        val familyName: String? = null,
         val error: String? = null,
     )
 
@@ -70,6 +82,19 @@ class FirebaseClient(private val context: Context) {
             Log.w(TAG, "signIn failed", e)
             AuthResult(ok = false, error = e.localizedMessage ?: "Prihlásenie zlyhalo.")
         }
+    }
+
+    suspend fun verifyParentPassword(
+        email: String,
+        password: String,
+        allowedParentEmails: Set<String>,
+    ): AuthResult {
+        val normalized = email.trim().lowercase()
+        val allowedLower = allowedParentEmails.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        if (allowedLower.isNotEmpty() && normalized !in allowedLower) {
+            return AuthResult(ok = false, error = "Tento e-mail nepatrí k rodičovskému účtu tejto rodiny.")
+        }
+        return signIn(email, password)
     }
 
     suspend fun register(email: String, password: String): AuthResult {
@@ -138,7 +163,6 @@ class FirebaseClient(private val context: Context) {
             }
         }
 
-        // Fallback: Firebase Auth web-based OAuth provider flow
         return runCatching {
             val provider = OAuthProvider.newBuilder("google.com").build()
             val result = firebaseAuth.startActivityForSignInWithProvider(activity, provider).await()
@@ -154,27 +178,33 @@ class FirebaseClient(private val context: Context) {
         runCatching { auth?.signOut() }
     }
 
-    suspend fun syncFamilyState(uid: String, state: FamilyState): Result<Unit> {
+    suspend fun syncFamilyState(docId: String, state: FamilyState): Result<Unit> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val uid = currentUid()
         return runCatching {
-            val payload = hashMapOf(
+            val payload = hashMapOf<String, Any>(
                 "stateJson" to AegisLocalStore.toJsonString(state),
                 "familyName" to state.familyName,
                 "parentEmail" to state.parentEmail,
+                "coParentEmails" to state.coParentEmails,
+                "totpSecret" to state.totpSecret,
                 "updatedAtMs" to System.currentTimeMillis(),
             )
+            if (uid != null && docId == uid) {
+                payload["ownerUid"] = uid
+            }
             db.collection(COLLECTION_FAMILIES)
-                .document(uid)
+                .document(docId)
                 .set(payload, SetOptions.merge())
                 .await()
             Unit
         }
     }
 
-    suspend fun loadFamilyState(uid: String): FamilyState? {
+    suspend fun loadFamilyState(docId: String): FamilyState? {
         val db = firestore ?: return null
         return runCatching {
-            val snap = db.collection(COLLECTION_FAMILIES).document(uid).get().await()
+            val snap = db.collection(COLLECTION_FAMILIES).document(docId).get().await()
             val raw = snap.getString("stateJson") ?: return null
             AegisLocalStore.fromJsonString(raw)
         }.onFailure { e ->
@@ -182,10 +212,107 @@ class FirebaseClient(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun deleteFamilyData(uid: String): Result<Unit> {
+    /**
+     * Finds the family doc for a parent: checks direct docId == uid first,
+     * then queries `coParentEmails` array-contains for multi-parent access.
+     */
+    suspend fun findFamilyForParent(uid: String, email: String): Pair<String, FamilyState>? {
+        loadFamilyState(uid)?.let { if (it.isConfigured) return uid to it }
+        val db = firestore ?: return null
+        val normalizedEmail = email.trim().lowercase()
+        if (normalizedEmail.isEmpty()) return null
+        return runCatching {
+            val q = db.collection(COLLECTION_FAMILIES)
+                .whereArrayContains("coParentEmails", normalizedEmail)
+                .limit(1)
+                .get()
+                .await()
+            val doc = q.documents.firstOrNull() ?: return null
+            val raw = doc.getString("stateJson") ?: return null
+            doc.id to AegisLocalStore.fromJsonString(raw)
+        }.onFailure { e ->
+            Log.w(TAG, "findFamilyForParent co-parent lookup failed", e)
+        }.getOrNull()
+    }
+
+    fun observeFamilyState(docId: String, onUpdate: (FamilyState) -> Unit): ListenerRegistration? {
+        val db = firestore ?: return null
+        if (docId.isBlank()) return null
+        return db.collection(COLLECTION_FAMILIES)
+            .document(docId)
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null || !snap.exists()) return@addSnapshotListener
+                val raw = snap.getString("stateJson") ?: return@addSnapshotListener
+                runCatching { onUpdate(AegisLocalStore.fromJsonString(raw)) }
+            }
+    }
+
+    suspend fun publishPairingCode(
+        code: String,
+        familyId: String,
+        childId: String,
+        familyName: String,
+    ): Result<Unit> {
+        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val uid = currentUid() ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val normalized = code.trim().uppercase()
+        return runCatching {
+            val payload = hashMapOf(
+                "code" to normalized,
+                "familyId" to familyId,
+                "ownerUid" to uid,
+                "childId" to childId,
+                "familyName" to familyName,
+                "createdAtMs" to System.currentTimeMillis(),
+            )
+            db.collection(COLLECTION_PAIRING_CODES)
+                .document(normalized)
+                .set(payload, SetOptions.merge())
+                .await()
+            Unit
+        }
+    }
+
+    suspend fun redeemPairingCode(code: String): PairingRedeemResult {
+        val firebaseAuth = auth ?: return PairingRedeemResult(ok = false, error = "Firebase nie je dostupný.")
+        val db = firestore ?: return PairingRedeemResult(ok = false, error = "Firestore nie je dostupný.")
+        val normalized = code.trim().uppercase()
+        return runCatching {
+            if (firebaseAuth.currentUser == null) {
+                firebaseAuth.signInAnonymously().await()
+            }
+            val uid = firebaseAuth.currentUser?.uid
+                ?: return PairingRedeemResult(ok = false, error = "Nepodarilo sa overiť zariadenie.")
+            val snap = db.collection(COLLECTION_PAIRING_CODES).document(normalized).get().await()
+            if (!snap.exists()) {
+                return PairingRedeemResult(ok = false, error = "Párovací kód nebol nájdený.")
+            }
+            val familyDocId = snap.getString("familyId")?.ifBlank { snap.getString("ownerUid") }
+                ?: return PairingRedeemResult(ok = false, error = "Párovací kód je neplatný.")
+            val childId = snap.getString("childId").orEmpty()
+            val familyName = snap.getString("familyName").orEmpty()
+            // Best-effort register child UID for direct Firestore rules
+            runCatching {
+                db.collection(COLLECTION_FAMILIES).document(familyDocId)
+                    .update("pairedChildUids", FieldValue.arrayUnion(uid))
+                    .await()
+            }
+            PairingRedeemResult(
+                ok = true,
+                familyId = familyDocId,
+                childId = childId.ifBlank { null },
+                familyName = familyName.ifBlank { null },
+            )
+        }.getOrElse { e ->
+            Log.w(TAG, "redeemPairingCode failed", e)
+            PairingRedeemResult(ok = false, error = e.localizedMessage ?: "Párovanie zlyhalo.")
+        }
+    }
+
+    suspend fun deleteFamilyData(docId: String): Result<Unit> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         return runCatching {
-            db.collection(COLLECTION_FAMILIES).document(uid).delete().await()
+            db.collection(COLLECTION_FAMILIES).document(docId).delete().await()
             Unit
         }
     }
@@ -195,5 +322,6 @@ class FirebaseClient(private val context: Context) {
     companion object {
         private const val TAG = "AegisFirebaseClient"
         private const val COLLECTION_FAMILIES = "families"
+        private const val COLLECTION_PAIRING_CODES = "pairingCodes"
     }
 }

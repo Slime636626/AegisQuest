@@ -101,6 +101,7 @@ import app.aegisquest.dpc.domain.computeRemainingTimeTier
 import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.ui.components.AegisMiniGameDialog
 import app.aegisquest.dpc.ui.components.HeroAvatarCard
+import app.aegisquest.dpc.ui.components.ParentAuthGateDialog
 import app.aegisquest.dpc.ui.components.PhotoProofPicker
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
@@ -134,7 +135,9 @@ fun ChildLauncherScreen(
     parentMessages: List<ParentMessage> = emptyList(),
     activeRoutines: List<Routine> = emptyList(),
     webSafetyActive: Boolean = false,
-    parentPin: String,
+    parentEmail: String = "",
+    coParentEmails: List<String> = emptyList(),
+    totpSecret: String = "",
     onSubmitQuest: (questId: String, photoUri: String?) -> Unit,
     onRedeemReward: (rewardId: String) -> Unit,
     onBuyCosmetic: (itemId: String) -> Unit = {},
@@ -150,7 +153,7 @@ fun ChildLauncherScreen(
     onDeleteHabit: (habitId: String) -> Unit = {},
     onAckMessage: (messageId: String) -> Unit = {},
     onAskParent: (message: String) -> Unit,
-    onEnterParentZone: () -> Unit,
+    onEnterParentZone: (actorEmail: String, authMethod: String) -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var questsSegment by remember { mutableIntStateOf(0) } // 0=Návyky a Ciele, 1=Úlohy
@@ -162,7 +165,8 @@ fun ChildLauncherScreen(
     var showPinDialog by remember { mutableStateOf(false) }
 
     val displayName = child?.name?.takeIf { it.isNotBlank() } ?: "Hrdina"
-    val coins = child?.coins ?: 0
+    val coins = child?.coins ?: 0               // 🪙 Mince od rodiča
+    val cosmeticGems = child?.cosmeticGems ?: 50 // ✨ Hviezdy
     val xp = child?.xp ?: 0
     val level = child?.level ?: 1
     val streak = child?.streakDays ?: 0
@@ -195,16 +199,29 @@ fun ChildLauncherScreen(
                     Text("Úroveň $level · $xp XP", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // ✨ Cosmetic Gems (habits/mini-game)
+                    Row(
+                        modifier = Modifier
+                            .background(NordicSurface, RoundedCornerShape(999.dp))
+                            .border(1.dp, NordicPurple.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("✨", fontSize = 12.sp)
+                        Text(cosmeticGems.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicPurple)
+                    }
+                    // 🪙 Parent Coins (quests / valued habits / parent grant)
                     Row(
                         modifier = Modifier
                             .background(NordicSurface, RoundedCornerShape(999.dp))
                             .border(1.dp, NordicGold.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = NordicGoldBright, modifier = Modifier.size(16.dp))
-                        Text(coins.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NordicCream)
+                        Text("🪙", fontSize = 12.sp)
+                        Text(coins.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = NordicGoldBright)
                     }
                     IconButton(onClick = { showPinDialog = true }) {
                         Icon(Icons.Rounded.Lock, contentDescription = "Rodičovská zóna", tint = NordicMuted)
@@ -347,14 +364,14 @@ fun ChildLauncherScreen(
                 }
 
                 3 -> {
-                    ChildSegmentedPill(listOf("Kozmetika", "Odmeny"), shopSegment) { shopSegment = it }
+                    ChildSegmentedPill(listOf("Kozmetika (✨)", "Odmeny (🪙)"), shopSegment) { shopSegment = it }
                     if (shopSegment == 0) {
                         ChildCosmeticsShopTab(
                             avatar = avatar,
                             heroName = displayName,
                             level = level,
                             streakDays = streak,
-                            coins = coins,
+                            cosmeticGems = cosmeticGems,
                             onSelectClass = onSelectHeroClass,
                             onBuy = onBuyCosmetic,
                             onEquip = onEquipCosmetic,
@@ -431,10 +448,16 @@ fun ChildLauncherScreen(
     }
 
     if (showPinDialog) {
-        ParentPinDialog(
-            expectedPin = parentPin,
+        ParentAuthGateDialog(
+            title = "Rodičovská zóna",
+            parentEmail = parentEmail,
+            coParentEmails = coParentEmails,
+            totpSecret = totpSecret,
             onDismiss = { showPinDialog = false },
-            onVerified = { showPinDialog = false; onEnterParentZone() },
+            onVerified = { actor, method ->
+                showPinDialog = false
+                onEnterParentZone(actor, method)
+            },
         )
     }
 }
@@ -781,7 +804,7 @@ private fun ChildCosmeticsShopTab(
     heroName: String,
     level: Int,
     streakDays: Int,
-    coins: Int,
+    cosmeticGems: Int,
     onSelectClass: (HeroClass) -> Unit,
     onBuy: (String) -> Unit,
     onEquip: (CosmeticItem) -> Unit,
@@ -824,7 +847,7 @@ private fun ChildCosmeticsShopTab(
             CosmeticSlot.PET -> avatar.equippedPet == item.id
             CosmeticSlot.AURA -> avatar.equippedAura == item.id
         }
-        val canAfford = coins >= item.costCoins
+        val canAfford = cosmeticGems >= item.costCoins
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -839,9 +862,9 @@ private fun ChildCosmeticsShopTab(
                 Column {
                     Text(item.nameSk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
                     Text(
-                        text = if (owned) item.slot.labelSk else "${item.costCoins} mincí",
+                        text = if (owned) item.perkLabelSk.ifBlank { item.slot.labelSk } else "✨ ${item.costCoins} · ${item.perkLabelSk}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (owned) NordicSuccess else NordicGoldBright,
+                        color = if (owned) NordicSuccess else NordicPurple,
                     )
                 }
             }

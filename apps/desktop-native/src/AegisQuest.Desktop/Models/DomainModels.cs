@@ -3,6 +3,29 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace AegisQuest.Desktop.Models;
 
 /// <summary>
+/// Device role selected during the install wizard.
+/// </summary>
+public enum DeviceRole
+{
+    Unconfigured,
+    ParentOnlyDevice,
+    ChildDevice
+}
+
+/// <summary>
+/// Audit trail entry recording which parent performed an approval or policy change.
+/// </summary>
+public sealed record ParentAuditEntry(
+    string Id,
+    string ActorEmail,
+    string ChildId,
+    string ChildName,
+    string ActionType,
+    string SummarySk,
+    string AuthMethod,
+    DateTimeOffset TimestampUtc);
+
+/// <summary>
 /// Top-level workspace modes supported by the native AegisQuest desktop app.
 /// </summary>
 public enum AppMode
@@ -324,9 +347,13 @@ public sealed partial class ChildProfile : ObservableObject
     [ObservableProperty]
     public partial int Xp { get; set; }
 
-    /// <summary>Current spendable coins for the reward shop.</summary>
+    /// <summary>Current spendable parent-granted coins for real rewards & bonus time.</summary>
     [ObservableProperty]
     public partial int Coins { get; set; }
+
+    /// <summary>Cosmetic gems (✨ Hviezdy) earned freely from habits & mini-game, spent ONLY on cosmetics.</summary>
+    [ObservableProperty]
+    public partial int CosmeticGems { get; set; } = 50;
 
     /// <summary>Hero energy spent on interactive mini-games (default 2, max 10).</summary>
     [ObservableProperty]
@@ -776,6 +803,10 @@ public sealed class FamilyWorkspaceState
     public string? FamilyName { get; set; }
     public string? ParentEmail { get; set; }
     public string? ParentPinHash { get; set; }
+    public string? TotpSecret { get; set; }
+    public DeviceRole DeviceRole { get; set; } = DeviceRole.Unconfigured;
+    public List<string> CoParentEmails { get; set; } = [];
+    public List<ParentAuditEntry> AuditLog { get; set; } = [];
     public string? PairingCode { get; set; }
     public bool IsPairedChildDevice { get; set; }
     public AppLanguage Language { get; set; } = AppLanguage.Sk;

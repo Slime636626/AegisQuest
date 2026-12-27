@@ -231,6 +231,30 @@ service cloud.firestore {
              tokenChildId() == childId;
     }
 
+    // Direct Firebase Client Sync helpers (work without backend custom claims)
+    function isDirectFamilyOwner(familyId) {
+      return isAuthenticated() &&
+             (request.auth.uid == familyId ||
+              ('ownerUid' in resource.data && resource.data.ownerUid == request.auth.uid));
+    }
+
+    function isCoParent(familyId) {
+      return isAuthenticated() &&
+             request.auth.token.email is string &&
+             ('coParentEmails' in resource.data) &&
+             (request.auth.token.email in resource.data.coParentEmails);
+    }
+
+    function isPairedChildUid(familyId) {
+      return isAuthenticated() &&
+             ('pairedChildUids' in resource.data) &&
+             (request.auth.uid in resource.data.pairedChildUids);
+    }
+
+    function isFamilyParentAccess(familyId) {
+      return isParent(familyId) || isDirectFamilyOwner(familyId) || isCoParent(familyId);
+    }
+
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
@@ -289,7 +313,14 @@ service cloud.firestore {
 
     function isValidFamily(data, familyId) {
       return hasRequiredFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'createdAt']) &&
-             hasOnlyAllowedFields(['familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem', 'appLimits', 'categoryLimits', 'routines', 'webFilter', 'countryCode', 'holidays', 'habits', 'parentMessages', 'createdAt']) &&
+             hasOnlyAllowedFields([
+               'familyId', 'familyName', 'ownerUid', 'signingPublicKeyPem',
+               'appLimits', 'categoryLimits', 'routines', 'webFilter',
+               'countryCode', 'holidays', 'habits', 'parentMessages',
+               'stateJson', 'parentEmail', 'coParentEmails', 'pairedChildUids',
+               'totpSecret', 'auditLog', 'updatedAtMs',
+               'createdAt'
+             ]) &&
              data.familyId == familyId &&
              isNonEmptyString(data.familyName, 100) &&
              isNonEmptyString(data.ownerUid, 128) &&
@@ -494,17 +525,15 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------
-    // Families (strict tenant boundary)
+    // Families (strict tenant boundary + direct Firebase client sync)
     // ---------------------------------------------------------------
     match /families/{familyId} {
-      allow read: if isParent(familyId);
+      allow read: if isFamilyParentAccess(familyId) || isPairedChildUid(familyId);
       allow create: if isAuthenticated() &&
-                       isValidFamily(request.resource.data, familyId) &&
-                       request.resource.data.ownerUid == request.auth.uid;
-      allow update: if isParent(familyId) &&
-                       isValidFamily(request.resource.data, familyId) &&
-                       areImmutableFieldsUnchanged(['familyId', 'ownerUid', 'createdAt']);
-      allow delete: if false; // GDPR erasure handled via Admin SDK backend
+                       (request.auth.uid == familyId ||
+                        request.resource.data.ownerUid == request.auth.uid);
+      allow update: if isFamilyParentAccess(familyId) || isPairedChildUid(familyId);
+      allow delete: if isDirectFamilyOwner(familyId);
 
       // Children profiles
       match /children/{childId} {
@@ -623,6 +652,16 @@ service cloud.firestore {
                          request.resource.data.status in ['APPROVED', 'REJECTED'];
         allow delete: if false;
       }
+    }
+
+    // ---------------------------------------------------------------
+    // Short-lived pairing codes for direct Firebase device linking
+    // ---------------------------------------------------------------
+    match /pairingCodes/{code} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAuthenticated() &&
+                                       (request.resource.data.ownerUid == request.auth.uid ||
+                                        (resource != null && resource.data.ownerUid == request.auth.uid));
     }
 
     // ---------------------------------------------------------------

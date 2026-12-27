@@ -1,11 +1,28 @@
 package app.aegisquest.dpc.domain
 
+enum class DeviceRole {
+    UNCONFIGURED,
+    PARENT_ONLY_DEVICE,
+    CHILD_DEVICE,
+}
+
 enum class AppMode {
     ONBOARDING,
     PARENT_DASHBOARD,
     CHILD_LAUNCHER,
     SHIELD_WIZARD,
 }
+
+data class ParentAuditEntry(
+    val id: String,
+    val actorEmail: String,
+    val childId: String = "",
+    val childName: String = "",
+    val actionType: String,
+    val summarySk: String,
+    val authMethod: String = "PASSWORD", // PASSWORD, GOOGLE, OFFLINE_TOTP
+    val timestampMs: Long = 0L,
+)
 
 enum class QuestStatus {
     ACTIVE,
@@ -25,7 +42,8 @@ data class ChildProfile(
     val name: String,
     val age: Int = 10,
     val xp: Int = 0,
-    val coins: Int = 0,
+    val coins: Int = 0,            // 🪙 Parent-only currency (quests, valued habits, direct parent grant)
+    val cosmeticGems: Int = 50,    // ✨ Cosmetic currency (habits, goals, streaks, mini-game)
     val level: Int = 1,
     val streakDays: Int = 0,
     val dailyLimitMinutes: Int = 120,
@@ -191,7 +209,10 @@ data class FamilyState(
     val familyId: String = "",
     val familyName: String = "",
     val parentEmail: String = "",
-    val parentPin: String = "2580",
+    val coParentEmails: List<String> = emptyList(),
+    val totpSecret: String = "",
+    val auditLog: List<ParentAuditEntry> = emptyList(),
+    val parentPin: String = "2580", // Deprecated legacy field; replaced by Parent Account Auth + 5-min TOTP
     val children: List<ChildProfile> = emptyList(),
     val selectedChildId: String = "",
     val quests: List<QuestItem> = emptyList(),

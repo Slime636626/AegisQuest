@@ -102,7 +102,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void RequestParentZone()
     {
-        if (string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash))
+        if (string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash) && string.IsNullOrWhiteSpace(_workspaceState.TotpSecret))
         {
             ParentCenter.SyncPendingQuests();
             CurrentMode = AppMode.ParentCenter;
@@ -117,18 +117,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void ConfirmParentPin()
     {
-        if (string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash) ||
-            string.Equals(OnboardingViewModel.HashPin(PinPromptInput), _workspaceState.ParentPinHash, StringComparison.Ordinal))
+        var input = PinPromptInput.Trim();
+        var totpValid = !string.IsNullOrWhiteSpace(_workspaceState.TotpSecret) &&
+                        TotpAuthenticator.VerifyCode(_workspaceState.TotpSecret, input);
+        var legacyPinValid = !string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash) &&
+                             string.Equals(OnboardingViewModel.HashPin(input), _workspaceState.ParentPinHash, StringComparison.Ordinal);
+
+        if (totpValid || legacyPinValid || (string.IsNullOrWhiteSpace(_workspaceState.TotpSecret) && string.IsNullOrWhiteSpace(_workspaceState.ParentPinHash)))
         {
             IsPinPromptVisible = false;
             PinPromptInput = string.Empty;
             PinPromptError = string.Empty;
             ParentCenter.SyncPendingQuests();
+            if (totpValid)
+                ParentCenter.RecordAudit("PARENT_UNLOCK", "Odomknutie rodičovskej zóny cez 5-min offline kód.", authMethod: "OFFLINE_TOTP");
             CurrentMode = AppMode.ParentCenter;
             return;
         }
 
-        PinPromptError = "Nesprávny PIN.";
+        PinPromptError = "Neplatný 5-min offline kód rodiča.";
     }
 
     [RelayCommand]
@@ -168,6 +175,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ParentCenter.FamilyName = _workspaceState.FamilyName ?? string.Empty;
         ParentCenter.ParentEmail = _workspaceState.ParentEmail ?? string.Empty;
         ParentCenter.PairingCode = _workspaceState.PairingCode ?? string.Empty;
+        ParentCenter.IsParentOnlyDevice = _workspaceState.DeviceRole == DeviceRole.ParentOnlyDevice;
+        ParentCenter.TotpSecret = string.IsNullOrWhiteSpace(_workspaceState.TotpSecret)
+            ? TotpAuthenticator.GenerateSecretBase32()
+            : _workspaceState.TotpSecret;
+        ParentCenter.RefreshTotpCommand.Execute(null);
+        ParentCenter.CoParentEmails.Clear();
+        foreach (var email in _workspaceState.CoParentEmails)
+            ParentCenter.CoParentEmails.Add(email);
+        ParentCenter.AuditLog.Clear();
+        foreach (var entry in _workspaceState.AuditLog)
+            ParentCenter.AuditLog.Add(entry);
         ParentCenter.GlobalDailyBudgetMinutes = _workspaceState.GlobalDailyBudgetMinutes;
         ParentCenter.BedtimeStart = _workspaceState.BedtimeStart;
         ParentCenter.BedtimeEnd = _workspaceState.BedtimeEnd;
@@ -271,6 +289,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _workspaceState.FamilyName = ParentCenter.FamilyName;
         _workspaceState.ParentEmail = ParentCenter.ParentEmail;
         _workspaceState.PairingCode = ParentCenter.PairingCode;
+        _workspaceState.TotpSecret = ParentCenter.TotpSecret;
+        _workspaceState.DeviceRole = ParentCenter.IsParentOnlyDevice ? DeviceRole.ParentOnlyDevice : _workspaceState.DeviceRole;
+        _workspaceState.CoParentEmails = [.. ParentCenter.CoParentEmails];
+        _workspaceState.AuditLog = [.. ParentCenter.AuditLog];
         _workspaceState.GlobalDailyBudgetMinutes = ParentCenter.GlobalDailyBudgetMinutes;
         _workspaceState.BedtimeStart = ParentCenter.BedtimeStart;
         _workspaceState.BedtimeEnd = ParentCenter.BedtimeEnd;

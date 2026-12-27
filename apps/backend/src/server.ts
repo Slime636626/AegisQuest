@@ -59,6 +59,11 @@ import {
   validateChildSelfLimit,
   type HeroBaseClass,
 } from './lib/habitica-and-self-limits.js';
+import {
+  buildOtpAuthUri,
+  generateTotpSecretBase32,
+  verifyTotpCode,
+} from './lib/totp.js';
 import type { BindingMode } from './db/schema.js';
 import type { PgStore } from './db/pg-store.js';
 
@@ -1280,6 +1285,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       rules.updatedAt = nowIso;
 
       persist();
+      store.appendAuditEntry(principal.familyId, {
+        actorEmail: principal.email ?? principal.userId,
+        actionType: 'APP_RULES_UPDATED',
+        summarySk: `Upravené pravidlá aplikácií (${rules.appLimits.length})`,
+        authMethod: 'TOKEN',
+      });
       await broadcast(principal.familyId, {
         type: 'APP_RULES_UPDATED',
         appLimits: rules.appLimits,
@@ -1421,6 +1432,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       rules.updatedAt = nowIso;
 
       persist();
+      store.appendAuditEntry(principal.familyId, {
+        actorEmail: principal.email ?? principal.userId,
+        actionType: 'WEB_FILTER_UPDATED',
+        summarySk: `Upravený webový filter (${next.browserMode})`,
+        authMethod: 'TOKEN',
+      });
       await broadcast(principal.familyId, {
         type: 'WEB_FILTER_UPDATED',
         webFilter: next,
@@ -1473,6 +1490,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       };
       store.routines.set(routine.routineId, routine);
       persist();
+      store.appendAuditEntry(principal.familyId, {
+        actorEmail: principal.email ?? principal.userId,
+        actionType: existing ? 'ROUTINE_UPDATED' : 'ROUTINE_CREATED',
+        summarySk: `${existing ? 'Upravená' : 'Vytvorená'} rutina: ${routine.name}`,
+        authMethod: 'TOKEN',
+      });
       await broadcast(principal.familyId, {
         type: existing ? 'ROUTINE_UPDATED' : 'ROUTINE_SAVED',
         routine,
@@ -1561,11 +1584,67 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       }
       store.routines.delete(routineParams.id);
       persist();
+      store.appendAuditEntry(principal.familyId, {
+        actorEmail: principal.email ?? principal.userId,
+        actionType: 'ROUTINE_DELETED',
+        summarySk: `Zmazaná rutina: ${existing.name}`,
+        authMethod: 'TOKEN',
+      });
       await broadcast(principal.familyId, {
         type: 'ROUTINE_DELETED',
         routineId: routineParams.id,
       });
       return { statusCode: 200, headers: cors, body: { ok: true, routineId: routineParams.id } };
+    }
+
+    // Multi-parent audit log (parent only)
+    if (method === 'GET' && pathname === '/api/families/audit') {
+      if (principal.role !== 'PARENT') {
+        return { statusCode: 403, headers: cors, body: { error: 'FORBIDDEN' } };
+      }
+      const family = store.families.get(principal.familyId);
+      if (!family) {
+        return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
+      }
+      return {
+        statusCode: 200,
+        headers: cors,
+        body: { auditLog: family.auditLog ?? [] },
+      };
+    }
+
+    // 5-minute offline RFC 6238 TOTP verification
+    if (method === 'POST' && pathname === '/api/families/totp/verify') {
+      const family = store.families.get(principal.familyId);
+      if (!family) {
+        return { statusCode: 404, headers: cors, body: { error: 'FAMILY_NOT_FOUND' } };
+      }
+      if (!family.totpSecret) {
+        family.totpSecret = generateTotpSecretBase32();
+        persist();
+      }
+      const code = String(body.code ?? '').trim();
+      const valid = verifyTotpCode(family.totpSecret, code);
+      if (valid) {
+        store.appendAuditEntry(principal.familyId, {
+          actorEmail: principal.email ?? principal.userId,
+          actionType: 'TOTP_VERIFIED',
+          summarySk: 'Overený 5-minútový TOTP kód rodiča',
+          authMethod: 'TOTP',
+        });
+        persist();
+      }
+      return {
+        statusCode: valid ? 200 : 401,
+        headers: cors,
+        body: {
+          ok: valid,
+          valid,
+          ...(principal.role === 'PARENT'
+            ? { otpAuthUri: buildOtpAuthUri(family.totpSecret, family.familyName) }
+            : {}),
+        },
+      };
     }
 
     // Cosmetics catalog
@@ -1593,29 +1672,36 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         return {
           statusCode: 200,
           headers: cors,
-          body: { ok: true, alreadyOwned: true, coins: child.coins, avatar: child.avatar },
+          body: {
+            ok: true,
+            alreadyOwned: true,
+            cosmeticGems: child.cosmeticGems ?? 50,
+            coins: child.coins,
+            avatar: child.avatar,
+          },
         };
       }
-      if (child.coins < item.costCoins) {
+      const currentGems = child.cosmeticGems ?? 50;
+      if (currentGems < item.costCoins) {
         return {
           statusCode: 400,
           headers: cors,
-          body: { error: 'INSUFFICIENT_COINS', coins: child.coins, required: item.costCoins },
+          body: { error: 'INSUFFICIENT_GEMS', cosmeticGems: currentGems, required: item.costCoins },
         };
       }
-      child.coins -= item.costCoins;
+      child.cosmeticGems = currentGems - item.costCoins;
       child.avatar.ownedCosmeticIds.push(item.id);
       persist();
       await broadcast(principal.familyId, {
         type: 'COSMETIC_PURCHASED',
         childId: child.childId,
         itemId: item.id,
-        coins: child.coins,
+        cosmeticGems: child.cosmeticGems,
       });
       return {
         statusCode: 200,
         headers: cors,
-        body: { ok: true, coins: child.coins, avatar: child.avatar, item },
+        body: { ok: true, cosmeticGems: child.cosmeticGems, coins: child.coins, avatar: child.avatar, item },
       };
     }
 
@@ -1892,6 +1978,15 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         habit.parentNote = body.parentNote.trim();
       }
       persist();
+      const valChild = store.children.get(habit.childId);
+      store.appendAuditEntry(principal.familyId, {
+        actorEmail: principal.email ?? principal.userId,
+        childId: habit.childId,
+        childName: valChild?.name,
+        actionType: 'HABIT_VALUATED',
+        summarySk: `Ohodnotený návyk „${habit.title}“ (${finalCoins} mincí, ${habit.valuationStatus})`,
+        authMethod: 'TOKEN',
+      });
       await broadcast(principal.familyId, { type: 'HABIT_VALUATED', habit });
       return { statusCode: 200, headers: cors, body: { ok: true, habit } };
     }
@@ -1967,6 +2062,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           child.streakDays = res.profile.streakDays;
           child.lastQuestDate = res.profile.lastQuestDate;
           child.badges = res.profile.badges;
+          child.cosmeticGems = (child.cosmeticGems ?? 50) + Math.round(Math.max(5, Math.round(habit.rewardXp * 0.5)) * mult.coinMultiplier);
           child.heroEnergy = Math.min(10, (child.heroEnergy ?? 2) + 1);
           leveledUp = res.leveledUp;
         }
@@ -2011,17 +2107,19 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
       }
       const score = Math.max(0, Math.min(100, Math.round(Number(body.score ?? 0) || 0)));
       const baseXp = gameMode === 'QUIZ' ? 10 + Math.round(score * 0.3) : 8 + Math.round(score * 0.25);
-      const baseCoins = gameMode === 'QUIZ' ? 5 + Math.round(score * 0.15) : 4 + Math.round(score * 0.12);
+      const baseGems = gameMode === 'QUIZ' ? 8 + Math.round(score * 0.2) : 6 + Math.round(score * 0.16);
       const mult = computeAvatarBonusMultipliers(child.avatar);
       const xpAwarded = Math.round(baseXp * mult.xpMultiplier);
-      const coinsAwarded = Math.round(baseCoins * mult.coinMultiplier);
+      const gemsAwarded = Math.round(baseGems * mult.coinMultiplier);
+      const coinsAwarded = 0; // Parent coins are strictly parent-granted only!
 
       child.heroEnergy = currentEnergy - 1;
       child.lastMiniGameDate = today;
       child.miniGamePlaysToday = playsToday + 1;
+      child.cosmeticGems = (child.cosmeticGems ?? 50) + gemsAwarded;
       const res = applyQuestReward(child, {
         xpDelta: xpAwarded,
-        coinsDelta: coinsAwarded,
+        coinsDelta: 0,
         completedAtIso: new Date().toISOString(),
       });
       child.xp = res.profile.xp;
@@ -2035,6 +2133,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
         childId: child.childId,
         gameMode,
         xpAwarded,
+        gemsAwarded,
         coinsAwarded,
         heroEnergy: child.heroEnergy,
       });
@@ -2046,7 +2145,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
           gameMode,
           score,
           xpAwarded,
+          gemsAwarded,
           coinsAwarded,
+          cosmeticGems: child.cosmeticGems,
           multipliers: mult,
           heroEnergy: child.heroEnergy,
           miniGamePlaysToday: child.miniGamePlaysToday,
@@ -2443,6 +2544,14 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<AegisS
 
       if (pgStore) await pgStore.upsertChild(result.child);
       persist();
+      store.appendAuditEntry(principal.familyId, {
+        actorEmail: principal.email ?? principal.userId,
+        childId: result.child.childId,
+        childName: result.child.name,
+        actionType: 'QUEST_REVIEWED',
+        summarySk: `Úloha ${result.submission.status === 'APPROVED' ? 'schválená' : 'zamietnutá'}`,
+        authMethod: 'TOKEN',
+      });
       await broadcast(principal.familyId, {
         type: 'QUEST_REVIEWED',
         submissionId: result.submission.submissionId,

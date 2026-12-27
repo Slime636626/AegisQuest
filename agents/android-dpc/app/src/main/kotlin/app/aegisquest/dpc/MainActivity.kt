@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.aegisquest.dpc.crypto.Es256Verifier
+import app.aegisquest.dpc.crypto.TotpAuthenticator
 import app.aegisquest.dpc.data.AegisLocalStore
 import app.aegisquest.dpc.data.FirebaseClient
 import app.aegisquest.dpc.domain.AlertSeverity
@@ -36,10 +38,12 @@ import app.aegisquest.dpc.domain.ChildSelfLimitGuard
 import app.aegisquest.dpc.domain.CosmeticCatalog
 import app.aegisquest.dpc.domain.CosmeticSlot
 import app.aegisquest.dpc.domain.CreatedByRole
+import app.aegisquest.dpc.domain.DeviceRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.HabitGoal
 import app.aegisquest.dpc.domain.HolidayCalendarService
+import app.aegisquest.dpc.domain.ParentAuditEntry
 import app.aegisquest.dpc.domain.ParentMessage
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
@@ -127,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 val showWizard by openWizardState
 
                 var appMode by remember { mutableStateOf(localStore.loadAppMode()) }
+                var deviceRole by remember { mutableStateOf(localStore.loadDeviceRole()) }
                 var familyState by remember { mutableStateOf(localStore.loadFamilyState()) }
                 var authLoading by remember { mutableStateOf(false) }
                 var authError by remember { mutableStateOf<String?>(null) }
@@ -144,13 +149,14 @@ class MainActivity : ComponentActivity() {
                 val liveDailyUsedSec by LiveScreenTimeMeter.dailyUsedSecondsFlow.collectAsState()
                 val liveAppUsedSec by LiveScreenTimeMeter.appUsedSecondsFlow.collectAsState()
 
-                // Keep LiveScreenTimeMeter synced with active mode + fallback 1s ticker when Accessibility is off
-                LaunchedEffect(appMode) {
+                // Keep LiveScreenTimeMeter synced with DeviceRole & active mode (NEVER counts on PARENT_ONLY_DEVICE!)
+                LaunchedEffect(appMode, deviceRole) {
                     LiveScreenTimeMeter.ensureLoaded(this@MainActivity)
+                    LiveScreenTimeMeter.setDeviceRole(deviceRole)
                     LiveScreenTimeMeter.setActiveAppMode(appMode)
                 }
-                LaunchedEffect(appMode) {
-                    if (appMode == AppMode.CHILD_LAUNCHER) {
+                LaunchedEffect(appMode, deviceRole) {
+                    if (appMode == AppMode.CHILD_LAUNCHER && deviceRole != DeviceRole.PARENT_ONLY_DEVICE) {
                         while (true) {
                             kotlinx.coroutines.delay(1_000L)
                             if (!AegisQuestAccessibilityService.isServiceConnected.get()) {
@@ -158,6 +164,19 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+
+                // Real-time Firebase Firestore listener (zero local server needed!)
+                val activeDocId = familyState.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
+                DisposableEffect(activeDocId) {
+                    val reg = firebaseClient.observeFamilyState(activeDocId) { remote ->
+                        if (remote.isConfigured) {
+                            familyState = remote
+                            localStore.saveFamilyState(remote)
+                            syncEnginesWithState(remote, enforcer, startVpnIfEnabled = false)
+                        }
+                    }
+                    onDispose { reg?.remove() }
                 }
 
                 // Bug #3 Fix: properly handle VPN consent ActivityResult so VPN starts immediately!
@@ -192,28 +211,45 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun persistFamily(updated: FamilyState, pushVpnUpdate: Boolean = true) {
-                    familyState = updated
-                    localStore.saveFamilyState(updated)
-                    syncEnginesWithState(updated, enforcer, startVpnIfEnabled = false)
-                    if (pushVpnUpdate && AegisQuestVpnService.isVpnActive.get()) {
-                        runCatching {
-                            startService(
-                                Intent(this@MainActivity, AegisQuestVpnService::class.java).apply {
-                                    action = AegisQuestVpnService.ACTION_UPDATE_POLICY
-                                },
-                            )
+                    val withSecret = if (updated.totpSecret.isBlank()) {
+                        updated.copy(totpSecret = TotpAuthenticator.generateSecretBase32())
+                    } else updated
+                    familyState = withSecret
+                    localStore.saveFamilyState(withSecret)
+                    if (deviceRole != DeviceRole.PARENT_ONLY_DEVICE) {
+                        syncEnginesWithState(withSecret, enforcer, startVpnIfEnabled = false)
+                        if (pushVpnUpdate && AegisQuestVpnService.isVpnActive.get()) {
+                            runCatching {
+                                startService(
+                                    Intent(this@MainActivity, AegisQuestVpnService::class.java).apply {
+                                        action = AegisQuestVpnService.ACTION_UPDATE_POLICY
+                                    },
+                                )
+                            }
                         }
                     }
-                    getSharedPreferences(LockOverlayActivity.PREFS_GUARD, MODE_PRIVATE)
-                        .edit()
-                        .putString(LockOverlayActivity.KEY_PARENT_PIN, updated.parentPin)
-                        .apply()
-                    val uid = firebaseClient.currentUid()
-                    if (uid != null) {
+                    val docId = withSecret.familyId.ifBlank { firebaseClient.currentUid().orEmpty() }
+                    if (docId.isNotBlank() && firebaseClient.currentUid() != null) {
                         scope.launch(Dispatchers.IO) {
-                            firebaseClient.syncFamilyState(uid, updated)
+                            firebaseClient.syncFamilyState(docId, withSecret)
                         }
                     }
+                }
+
+                fun appendAudit(state: FamilyState, actionType: String, summarySk: String, authMethod: String = "ACCOUNT"): FamilyState {
+                    val actor = firebaseClient.currentUserEmail() ?: state.parentEmail.ifBlank { "rodič" }
+                    val child = state.selectedChild
+                    val entry = ParentAuditEntry(
+                        id = UUID.randomUUID().toString(),
+                        actorEmail = actor,
+                        childId = child?.id.orEmpty(),
+                        childName = child?.name.orEmpty(),
+                        actionType = actionType,
+                        summarySk = summarySk,
+                        authMethod = authMethod,
+                        timestampMs = System.currentTimeMillis(),
+                    )
+                    return state.copy(auditLog = (listOf(entry) + state.auditLog).take(100))
                 }
 
                 fun switchMode(mode: AppMode) {
@@ -221,15 +257,8 @@ class MainActivity : ComponentActivity() {
                     localStore.saveAppMode(mode)
                 }
 
-                // Auto-fetch international holidays once & probe reachable backend URL
+                // Auto-fetch international holidays once (100% Firebase — zero local backend probe!)
                 LaunchedEffect(Unit) {
-                    launch(Dispatchers.IO) {
-                        val cfg = syncStore.loadConfig()
-                        val reachable = BackendSyncClient.resolveReachableBackendUrl(cfg.backendUrl)
-                        if (reachable != cfg.backendUrl) {
-                            syncStore.saveConfig(cfg.copy(backendUrl = reachable))
-                        }
-                    }
                     if (familyState.holidays.isEmpty()) {
                         val cc = familyState.countryCode.ifBlank { HolidayCalendarService.defaultCountryCode() }
                         val year = Calendar.getInstance().get(Calendar.YEAR)
@@ -359,12 +388,14 @@ class MainActivity : ComponentActivity() {
                                             val res = firebaseClient.signInWithGoogle(this@MainActivity)
                                             authLoading = false
                                             if (res.ok && res.uid != null) {
-                                                val remote = firebaseClient.loadFamilyState(res.uid)
-                                                if (remote != null && remote.isConfigured) {
-                                                    persistFamily(remote.copy(parentEmail = res.email.orEmpty()))
+                                                deviceRole = DeviceRole.PARENT_ONLY_DEVICE
+                                                localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
+                                                val found = firebaseClient.findFamilyForParent(res.uid, res.email.orEmpty())
+                                                if (found != null) {
+                                                    persistFamily(found.second.copy(familyId = found.first, parentEmail = res.email.orEmpty()))
                                                     switchMode(AppMode.PARENT_DASHBOARD)
                                                 } else {
-                                                    persistFamily(familyState.copy(parentEmail = res.email.orEmpty()))
+                                                    persistFamily(familyState.copy(familyId = res.uid, parentEmail = res.email.orEmpty()))
                                                     onSuccess()
                                                 }
                                             } else {
@@ -379,12 +410,14 @@ class MainActivity : ComponentActivity() {
                                             val res = firebaseClient.signIn(email, password)
                                             authLoading = false
                                             if (res.ok && res.uid != null) {
-                                                val remote = firebaseClient.loadFamilyState(res.uid)
-                                                if (remote != null && remote.isConfigured) {
-                                                    persistFamily(remote.copy(parentEmail = res.email ?: email))
+                                                deviceRole = DeviceRole.PARENT_ONLY_DEVICE
+                                                localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
+                                                val found = firebaseClient.findFamilyForParent(res.uid, res.email ?: email)
+                                                if (found != null) {
+                                                    persistFamily(found.second.copy(familyId = found.first, parentEmail = res.email ?: email))
                                                     switchMode(AppMode.PARENT_DASHBOARD)
                                                 } else {
-                                                    persistFamily(familyState.copy(parentEmail = res.email ?: email))
+                                                    persistFamily(familyState.copy(familyId = res.uid, parentEmail = res.email ?: email))
                                                     onSuccess()
                                                 }
                                             } else {
@@ -398,31 +431,43 @@ class MainActivity : ComponentActivity() {
                                         scope.launch {
                                             val res = firebaseClient.register(email, password)
                                             authLoading = false
-                                            if (res.ok) {
-                                                persistFamily(familyState.copy(parentEmail = res.email ?: email))
+                                            if (res.ok && res.uid != null) {
+                                                deviceRole = DeviceRole.PARENT_ONLY_DEVICE
+                                                localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
+                                                persistFamily(familyState.copy(familyId = res.uid, parentEmail = res.email ?: email))
                                                 onSuccess()
                                             } else {
                                                 authError = res.error
                                             }
                                         }
                                     },
-                                    onCreateFamily = { familyName, childName, childAge, pin ->
+                                    onCreateFamily = { familyName, childName, childAge ->
+                                        val code = generatePairingCode()
+                                        val famId = firebaseClient.currentUid() ?: familyState.familyId.ifBlank { UUID.randomUUID().toString() }
                                         val child = ChildProfile(
                                             id = UUID.randomUUID().toString(),
                                             name = childName,
                                             age = childAge,
-                                            pairingCode = generatePairingCode(),
+                                            pairingCode = code,
+                                            cosmeticGems = 50,
                                         )
+                                        deviceRole = DeviceRole.PARENT_ONLY_DEVICE
+                                        localStore.saveDeviceRole(DeviceRole.PARENT_ONLY_DEVICE)
                                         persistFamily(
                                             familyState.copy(
-                                                familyId = familyState.familyId.ifBlank { UUID.randomUUID().toString() },
+                                                familyId = famId,
                                                 familyName = familyName,
-                                                parentPin = pin,
+                                                totpSecret = familyState.totpSecret.ifBlank { TotpAuthenticator.generateSecretBase32() },
                                                 children = listOf(child),
                                                 selectedChildId = child.id,
                                                 categoryLimits = familyState.categoryLimits.ifEmpty { AppCategorizer.defaultCategoryLimits() },
                                             ),
                                         )
+                                        if (firebaseClient.currentUid() != null) {
+                                            scope.launch(Dispatchers.IO) {
+                                                firebaseClient.publishPairingCode(code, famId, child.id, familyName)
+                                            }
+                                        }
                                         switchMode(AppMode.PARENT_DASHBOARD)
                                     },
                                     onPairChildCode = { code ->
@@ -434,44 +479,38 @@ class MainActivity : ComponentActivity() {
                                             }
                                             if (localMatch != null) {
                                                 authLoading = false
+                                                deviceRole = DeviceRole.CHILD_DEVICE
+                                                localStore.saveDeviceRole(DeviceRole.CHILD_DEVICE)
                                                 persistFamily(familyState.copy(selectedChildId = localMatch.id))
                                                 switchMode(AppMode.CHILD_LAUNCHER)
                                             } else {
-                                                val (reachableUrl, enrollResult) = withContext(Dispatchers.IO) {
-                                                    val cfg = syncStore.loadConfig()
-                                                    val resolved = BackendSyncClient.resolveReachableBackendUrl(cfg.backendUrl)
-                                                    val res = BackendSyncClient(backendUrl = resolved)
-                                                        .enroll(code = code, leaseStore = leaseStore)
-                                                    resolved to res
-                                                }
-                                                authLoading = false
-                                                if (enrollResult.ok) {
-                                                    val newDeviceId = enrollResult.deviceId.orEmpty()
-                                                    val newToken = enrollResult.deviceToken.orEmpty()
-                                                    syncStore.saveConfig(
-                                                        syncStore.loadConfig().copy(
-                                                            backendUrl = reachableUrl,
-                                                            deviceId = newDeviceId,
-                                                            deviceToken = newToken,
-                                                            serverPublicKeySpki = enrollResult.serverPublicKeySpki.orEmpty(),
-                                                        ),
-                                                    )
-                                                    // Immediately upload installed apps so Parent Web sees the paired device + apps
-                                                    if (newDeviceId.isNotBlank()) {
-                                                        scope.launch(Dispatchers.IO) {
-                                                            val detected = InstalledAppsScanner.scanInstalledApps(this@MainActivity)
-                                                            if (detected.isNotEmpty()) {
-                                                                BackendSyncClient(
-                                                                    backendUrl = reachableUrl,
-                                                                    deviceToken = newToken,
-                                                                    deviceId = newDeviceId,
-                                                                ).uploadInstalledApps(detected)
-                                                            }
-                                                        }
+                                                // 100% Direct Firebase Firestore Pairing!
+                                                val redeem = firebaseClient.redeemPairingCode(code)
+                                                if (redeem.ok && !redeem.familyId.isNullOrBlank()) {
+                                                    val remote = firebaseClient.loadFamilyState(redeem.familyId)
+                                                    authLoading = false
+                                                    deviceRole = DeviceRole.CHILD_DEVICE
+                                                    localStore.saveDeviceRole(DeviceRole.CHILD_DEVICE)
+                                                    if (remote != null) {
+                                                        persistFamily(
+                                                            remote.copy(
+                                                                familyId = redeem.familyId,
+                                                                selectedChildId = redeem.childId ?: remote.selectedChildId,
+                                                            ),
+                                                        )
+                                                    } else {
+                                                        persistFamily(
+                                                            familyState.copy(
+                                                                familyId = redeem.familyId,
+                                                                familyName = redeem.familyName.orEmpty(),
+                                                                selectedChildId = redeem.childId.orEmpty(),
+                                                            ),
+                                                        )
                                                     }
                                                     switchMode(AppMode.CHILD_LAUNCHER)
                                                 } else {
-                                                    authError = "Kód sa nepodarilo overiť. Skontroluj kód od rodiča."
+                                                    authLoading = false
+                                                    authError = redeem.error ?: "Kód nebol nájdený vo Firebase."
                                                 }
                                             }
                                         }
@@ -501,11 +540,14 @@ class MainActivity : ComponentActivity() {
                                     parentMessages = familyState.parentMessages.filter { it.childId.isBlank() || it.childId == currentChild?.id },
                                     activeRoutines = effectivePolicy.activeRoutines,
                                     webSafetyActive = familyState.webFilter.enabled && vpnActive,
-                                    parentPin = familyState.parentPin,
+                                    parentEmail = familyState.parentEmail,
+                                    coParentEmails = familyState.coParentEmails,
+                                    totpSecret = familyState.totpSecret,
                                     onBuyCosmetic = { itemId ->
                                         val child = currentChild ?: return@ChildLauncherScreen
                                         val item = CosmeticCatalog.byId(itemId) ?: return@ChildLauncherScreen
-                                        if (item.id in child.avatar.ownedCosmeticIds || child.coins < item.costCoins) return@ChildLauncherScreen
+                                        // Dual Currency: cosmetics spend ONLY cosmeticGems (✨), NEVER parent coins (🪙)!
+                                        if (item.id in child.avatar.ownedCosmeticIds || child.cosmeticGems < item.costCoins) return@ChildLauncherScreen
                                         val updatedChildren = familyState.children.map { c ->
                                             if (c.id == child.id) {
                                                 val updatedOwned = c.avatar.ownedCosmeticIds + item.id
@@ -515,7 +557,7 @@ class MainActivity : ComponentActivity() {
                                                     CosmeticSlot.PET -> c.avatar.copy(equippedPet = item.id, ownedCosmeticIds = updatedOwned)
                                                     CosmeticSlot.AURA -> c.avatar.copy(equippedAura = item.id, ownedCosmeticIds = updatedOwned)
                                                 }
-                                                c.copy(coins = c.coins - item.costCoins, avatar = updatedAvatar)
+                                                c.copy(cosmeticGems = c.cosmeticGems - item.costCoins, avatar = updatedAvatar)
                                             } else c
                                         }
                                         persistFamily(familyState.copy(children = updatedChildren))
@@ -618,18 +660,19 @@ class MainActivity : ComponentActivity() {
                                         }
                                         persistFamily(familyState.copy(habits = updatedHabits))
                                     },
-                                    onMiniGameComplete = { baseXp, baseCoins ->
+                                    onMiniGameComplete = { baseXp, baseGems ->
                                         val child = currentChild ?: return@ChildLauncherScreen
                                         val today = RoutineEvaluator.todayIsoDate()
+                                        // Dual Currency: mini-game awards XP + cosmeticGems (✨), ZERO parent coins (🪙)!
                                         val updatedChildren = familyState.children.map { c ->
                                             if (c.id == child.id) {
                                                 val plays = if (c.lastMiniGameDate == today) c.miniGamePlaysToday + 1 else 1
                                                 val bonuses = CosmeticCatalog.computeBonusMultipliers(c.avatar)
                                                 val newXp = c.xp + bonuses.boostXp(baseXp)
-                                                val coinGain = bonuses.boostCoins(baseCoins)
+                                                val gemGain = bonuses.boostCoins(baseGems)
                                                 c.copy(
                                                     xp = newXp,
-                                                    coins = c.coins + coinGain,
+                                                    cosmeticGems = c.cosmeticGems + gemGain,
                                                     level = (newXp / 100) + 1,
                                                     heroEnergy = (c.heroEnergy - 1).coerceAtLeast(0),
                                                     miniGamePlaysToday = plays,
@@ -703,7 +746,10 @@ class MainActivity : ComponentActivity() {
                                         )
                                         persistFamily(familyState.copy(alerts = listOf(alert) + familyState.alerts))
                                     },
-                                    onEnterParentZone = { switchMode(AppMode.PARENT_DASHBOARD) },
+                                    onEnterParentZone = { actorEmail, authMethod ->
+                                        persistFamily(appendAudit(familyState, "PARENT_UNLOCK", "Vstup do rodičovskej zóny", authMethod))
+                                        switchMode(AppMode.PARENT_DASHBOARD)
+                                    },
                                 )
                             }
 
@@ -721,6 +767,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 ParentDashboardScreen(
                                     state = liveParentState,
+                                    deviceRole = deviceRole,
                                     hasMapsKey = BuildConfig.HAS_MAPS_KEY,
                                     accessibilityGuardConnected = AegisQuestAccessibilityService.isServiceConnected.get(),
                                     vpnActive = vpnActive,
@@ -730,13 +777,42 @@ class MainActivity : ComponentActivity() {
                                     tamperEvents = leaseStore.currentState().tamperEvents,
                                     onSelectChild = { id -> persistFamily(familyState.copy(selectedChildId = id)) },
                                     onAddChild = { name, age ->
+                                        val code = generatePairingCode()
                                         val c = ChildProfile(
                                             id = UUID.randomUUID().toString(),
                                             name = name,
                                             age = age,
-                                            pairingCode = generatePairingCode(),
+                                            pairingCode = code,
+                                            cosmeticGems = 50,
                                         )
-                                        persistFamily(familyState.copy(children = familyState.children + c, selectedChildId = c.id))
+                                        val updated = appendAudit(
+                                            familyState.copy(children = familyState.children + c, selectedChildId = c.id),
+                                            "ADD_CHILD",
+                                            "Pridané dieťa: $name",
+                                        )
+                                        persistFamily(updated)
+                                        if (firebaseClient.currentUid() != null) {
+                                            scope.launch(Dispatchers.IO) {
+                                                firebaseClient.publishPairingCode(code, updated.familyId, c.id, updated.familyName)
+                                            }
+                                        }
+                                    },
+                                    onGrantCoins = { childId, amount ->
+                                        val updated = familyState.copy(
+                                            children = familyState.children.map { c ->
+                                                if (c.id == childId) c.copy(coins = c.coins + amount) else c
+                                            },
+                                        )
+                                        persistFamily(appendAudit(updated, "GRANT_COINS", "Pridaných +$amount mincí od rodiča"))
+                                        Toast.makeText(this@MainActivity, "+$amount 🪙 pridaných!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onAddCoParent = { email ->
+                                        if (email !in familyState.coParentEmails) {
+                                            persistFamily(appendAudit(familyState.copy(coParentEmails = familyState.coParentEmails + email), "ADD_COPARENT", "Pridaný spolurodič: $email"))
+                                        }
+                                    },
+                                    onRemoveCoParent = { email ->
+                                        persistFamily(appendAudit(familyState.copy(coParentEmails = familyState.coParentEmails - email), "REMOVE_COPARENT", "Odobraný spolurodič: $email"))
                                     },
                                     onAdjustDailyLimit = { childId, delta ->
                                         val updated = familyState.children.map { c ->

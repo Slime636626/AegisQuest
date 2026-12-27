@@ -92,19 +92,21 @@ public sealed class LiveMeterValuationAndMiniGameTests
     }
 
     [Fact]
-    public void MiniGame_ConsumesEnergyAndAppliesCosmeticPerks()
+    public void MiniGame_ConsumesEnergyAndAwardsCosmeticGemsNotParentCoins()
     {
         var vm = CreateChildVm(energy: 1);
-        vm.ActiveChild!.Avatar.EquippedHat = "hat_crown"; // +15% coins
+        vm.ActiveChild!.Avatar.EquippedHat = "hat_crown"; // +15% bonus
+        var gemsBefore = vm.ActiveChild.CosmeticGems;
 
         vm.PlayMiniGameCommand.Execute(null);
         Assert.Equal(0, vm.ActiveChild.HeroEnergy);
-        Assert.True(vm.ActiveChild.Coins > 12); // boosted by crown + starter fox
+        Assert.Equal(0, vm.ActiveChild.Coins); // Mini-game NEVER awards parent coins!
+        Assert.True(vm.ActiveChild.CosmeticGems > gemsBefore + 12); // boosted by crown + starter fox
         Assert.True(vm.ActiveChild.Xp > 0);
 
-        var coinsAfterFirst = vm.ActiveChild.Coins;
+        var gemsAfterFirst = vm.ActiveChild.CosmeticGems;
         vm.PlayMiniGameCommand.Execute(null); // no energy left
-        Assert.Equal(coinsAfterFirst, vm.ActiveChild.Coins);
+        Assert.Equal(gemsAfterFirst, vm.ActiveChild.CosmeticGems);
     }
 
     private static ChildModeViewModel CreateChildVm(int energy) =>

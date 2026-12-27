@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.os.PowerManager
 import app.aegisquest.dpc.domain.AppMode
+import app.aegisquest.dpc.domain.DeviceRole
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import java.util.Calendar
@@ -33,6 +34,8 @@ class ScreenTimeMeterEngine(
         private set
 
     var activeAppMode: AppMode = AppMode.ONBOARDING
+
+    var deviceRole: DeviceRole = DeviceRole.UNCONFIGURED
 
     var parentBypassActive: Boolean = false
 
@@ -64,6 +67,7 @@ class ScreenTimeMeterEngine(
     ): Boolean {
         resetIfNewDay(todayIso)
         if (deltaSeconds <= 0L || !screenInteractiveAndUnlocked) return false
+        if (deviceRole == DeviceRole.PARENT_ONLY_DEVICE) return false
         if (activeAppMode != AppMode.CHILD_LAUNCHER || parentBypassActive) return false
 
         dailyUsedSeconds += deltaSeconds
@@ -181,6 +185,11 @@ object LiveScreenTimeMeter {
     @Synchronized
     fun setActiveAppMode(mode: AppMode) {
         engine.activeAppMode = mode
+    }
+
+    @Synchronized
+    fun setDeviceRole(role: DeviceRole) {
+        engine.deviceRole = role
     }
 
     @Synchronized

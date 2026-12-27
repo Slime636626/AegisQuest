@@ -41,14 +41,16 @@ public sealed class HabiticaCosmeticsAndSelfLimitsTests
     }
 
     [Fact]
-    public void ChildModeViewModel_BuyAndEquipCosmeticDeductsCoins()
+    public void ChildModeViewModel_BuyAndEquipCosmeticDeductsCosmeticGemsNotParentCoins()
     {
-        var vm = CreateChildVm(coins: 100);
+        var vm = CreateChildVm(coins: 50);
+        vm.ActiveChild!.CosmeticGems = 100;
         var crown = CosmeticCatalog.FindById("hat_crown")!;
 
         vm.BuyOrEquipCosmeticCommand.Execute(crown);
 
-        Assert.Equal(20, vm.ActiveChild!.Coins);
+        Assert.Equal(20, vm.ActiveChild.CosmeticGems);
+        Assert.Equal(50, vm.ActiveChild.Coins); // Parent coins untouched!
         Assert.Contains("hat_crown", vm.ActiveChild.Avatar.OwnedCosmeticIds);
         Assert.Equal("hat_crown", vm.ActiveChild.Avatar.EquippedHat);
     }

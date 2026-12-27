@@ -73,7 +73,7 @@ describe('Habitica Cosmetics, Strict Child Self-Limits, Habits & Parent Messages
       expect(unownedEquip.statusCode).toBe(403);
       expect(unownedEquip.json().error).toBe('COSMETIC_NOT_OWNED');
 
-      // Insufficient coins
+      // Insufficient cosmeticGems (starter is 50, hat_crown costs 120)
       const tooPoor = await app.inject({
         method: 'POST',
         url: `/api/children/${child.childId}/cosmetics/buy`,
@@ -81,10 +81,10 @@ describe('Habitica Cosmetics, Strict Child Self-Limits, Habits & Parent Messages
         payload: { itemId: 'hat_crown' },
       });
       expect(tooPoor.statusCode).toBe(400);
-      expect(tooPoor.json().error).toBe('INSUFFICIENT_COINS');
+      expect(tooPoor.json().error).toBe('INSUFFICIENT_GEMS');
 
-      // Credit coins and buy + equip
-      app.aegisCtx.store.children.get(child.childId)!.coins = 200;
+      // Credit cosmeticGems and buy + equip (parent coins remain untouched at 0!)
+      app.aegisCtx.store.children.get(child.childId)!.cosmeticGems = 200;
       const buy = await app.inject({
         method: 'POST',
         url: `/api/children/${child.childId}/cosmetics/buy`,
@@ -92,7 +92,8 @@ describe('Habitica Cosmetics, Strict Child Self-Limits, Habits & Parent Messages
         payload: { itemId: 'hat_crown' },
       });
       expect(buy.statusCode).toBe(200);
-      expect(buy.json().coins).toBe(80);
+      expect(buy.json().cosmeticGems).toBe(80);
+      expect(buy.json().coins).toBe(0);
       expect(buy.json().avatar.ownedCosmeticIds).toContain('hat_crown');
 
       const equip = await app.inject({

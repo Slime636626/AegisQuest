@@ -44,6 +44,7 @@
 
         <StackPanel DockPanel.Dock="Bottom" Spacing="8">
           <Button Classes="gold" HorizontalAlignment="Stretch" Content="Detský režim"
+                  IsVisible="{Binding ShowChildModeButton}"
                   Command="{Binding SwitchToChildModeCommand}" />
           <Button Classes="secondary" HorizontalAlignment="Stretch" Content="Odhlásiť sa"
                   Command="{Binding SignOutCommand}" />
@@ -653,9 +654,63 @@
           </Border>
         </StackPanel>
 
-        <!-- Tab 7: Settings -->
+        <!-- Tab 7: Nastavenia (5-min TOTP, Co-Parents, Audit Log) -->
         <StackPanel Spacing="16" IsVisible="{Binding IsSettingsTab}">
           <TextBlock Text="Nastavenia" FontSize="24" FontWeight="Bold" />
+          <Border Classes="card" BorderBrush="{StaticResource AqGoldBrush}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Offline kód rodiča (5 min)" FontSize="16" FontWeight="SemiBold"
+                         Foreground="{StaticResource AqGoldBrightBrush}" />
+              <TextBlock Text="{Binding CurrentTotpCode}" FontSize="34" FontWeight="Bold"
+                         Foreground="{StaticResource AqInkBrush}" />
+              <TextBlock Text="{Binding TotpCountdownText}" FontSize="12"
+                         Foreground="{StaticResource AqInkMutedBrush}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="secondary" Content="+10 mincí" Command="{Binding GrantCoins10Command}" />
+                <Button Classes="secondary" Content="+25 mincí" Command="{Binding GrantCoins25Command}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Spolurodičia" FontSize="16" FontWeight="SemiBold" />
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBox Grid.Column="0" Watermark="E-mail spolurodiča" Text="{Binding NewCoParentEmail}" />
+                <Button Grid.Column="2" Classes="gold" Content="Pridať" Command="{Binding AddCoParentCommand}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding CoParentEmails}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10" Margin="0,4">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding .}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="danger" Content="Odobrať"
+                                Command="{Binding $parent[UserControl].((vm:ParentCenterViewModel)DataContext).RemoveCoParentCommand}"
+                                CommandParameter="{Binding .}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Text="História schválení (kto čo povolil)" FontSize="16" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding AuditLog}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:ParentAuditEntry">
+                    <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10" Margin="0,4">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding SummarySk}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding ActorEmail}" FontSize="11" Foreground="{StaticResource AqInkMutedBrush}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
           <Border Classes="card">
             <StackPanel Spacing="10">
               <TextBlock Text="{Binding ParentEmail, StringFormat='Účet rodiča: {0}'}" />

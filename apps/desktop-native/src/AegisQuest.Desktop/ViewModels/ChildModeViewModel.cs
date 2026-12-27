@@ -143,8 +143,11 @@ public sealed partial class ChildModeViewModel(
         : (Language == AppLanguage.Sk ? "Úroveň 1" : "Level 1");
     public string XpDisplay => ActiveChild is not null ? $"{ActiveChild.Xp} XP" : "0 XP";
     public string CoinsDisplay => ActiveChild is not null
-        ? (Language == AppLanguage.Sk ? $"{ActiveChild.Coins} mincí" : $"{ActiveChild.Coins} coins")
-        : (Language == AppLanguage.Sk ? "0 mincí" : "0 coins");
+        ? (Language == AppLanguage.Sk ? $"{ActiveChild.Coins} mincí od rodiča" : $"{ActiveChild.Coins} parent coins")
+        : (Language == AppLanguage.Sk ? "0 mincí od rodiča" : "0 parent coins");
+    public string CosmeticGemsDisplay => ActiveChild is not null
+        ? (Language == AppLanguage.Sk ? $"✨ {ActiveChild.CosmeticGems} hviezd" : $"✨ {ActiveChild.CosmeticGems} stars")
+        : (Language == AppLanguage.Sk ? "✨ 0 hviezd" : "✨ 0 stars");
     public string StreakDisplay => ActiveChild is not null
         ? (Language == AppLanguage.Sk ? $"Séria: {ActiveChild.StreakDays} dní" : $"Streak: {ActiveChild.StreakDays} days")
         : (Language == AppLanguage.Sk ? "Séria: 0 dní" : "Streak: 0 days");
@@ -191,6 +194,7 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(XpDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
+        OnPropertyChanged(nameof(CosmeticGemsDisplay));
         OnPropertyChanged(nameof(StreakDisplay));
     }
 
@@ -218,6 +222,7 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(XpDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
+        OnPropertyChanged(nameof(CosmeticGemsDisplay));
         OnPropertyChanged(nameof(StreakDisplay));
     }
 
@@ -254,6 +259,7 @@ public sealed partial class ChildModeViewModel(
         LevelDisplay,
         XpDisplay,
         CoinsDisplay,
+        CosmeticGemsDisplay,
         StreakDisplay
     ];
 
@@ -335,16 +341,16 @@ public sealed partial class ChildModeViewModel(
         var avatar = ActiveChild.Avatar;
         if (!avatar.OwnedCosmeticIds.Contains(item.Id, StringComparer.OrdinalIgnoreCase))
         {
-            if (ActiveChild.Coins < item.CostCoins)
+            if (ActiveChild.CosmeticGems < item.CostCoins)
             {
                 IsFeedbackError = true;
                 FeedbackMessage = Language == AppLanguage.Sk
-                    ? "Ešte ti chýba pár mincí. Splň úlohu alebo návyk!"
-                    : "You need a few more coins. Complete a quest or habit!";
+                    ? "Ešte ti chýba pár hviezd. Splň návyk alebo Bleskovú výzvu!"
+                    : "You need a few more stars. Complete a habit or Flash challenge!";
                 return;
             }
 
-            ActiveChild.Coins -= item.CostCoins;
+            ActiveChild.CosmeticGems -= item.CostCoins;
             avatar.OwnedCosmeticIds.Add(item.Id);
         }
 
@@ -417,16 +423,16 @@ public sealed partial class ChildModeViewModel(
 
         ActiveChild.HeroEnergy--;
         var (coinMult, xpMult) = CosmeticCatalog.ComputeBonusMultipliers(ActiveChild.Avatar);
-        var earnedCoins = (int)Math.Round(12 * coinMult);
+        var earnedGems = (int)Math.Round(12 * coinMult);
         var earnedXp = (int)Math.Round(25 * xpMult);
-        ActiveChild.Coins += earnedCoins;
+        ActiveChild.CosmeticGems += earnedGems;
         ActiveChild.Xp += earnedXp;
         ActiveChild.Level = Math.Max(1, 1 + (ActiveChild.Xp / 100));
 
         IsFeedbackError = false;
         FeedbackMessage = Language == AppLanguage.Sk
-            ? $"Blesková výzva splnená! +{earnedXp} XP a +{earnedCoins} mincí!"
-            : $"Quick challenge complete! +{earnedXp} XP and +{earnedCoins} coins!";
+            ? $"Blesková výzva splnená! +{earnedXp} XP a +{earnedGems} hviezd!"
+            : $"Flash challenge complete! +{earnedXp} XP and +{earnedGems} stars!";
         RefreshDerivedState();
         _onStateChanged();
     }
@@ -451,10 +457,12 @@ public sealed partial class ChildModeViewModel(
         var coinsToAward = habit.ValuationStatus == ValuationStatus.ValuedWithCoins
             ? (int)Math.Round(habit.RewardCoins * coinMult)
             : 0;
+        var gemsToAward = (int)Math.Round(10 * coinMult);
         var xpToAward = (int)Math.Round(habit.RewardXp * xpMult);
 
         ActiveChild.Xp += xpToAward;
         ActiveChild.Coins += coinsToAward;
+        ActiveChild.CosmeticGems += gemsToAward;
         ActiveChild.HeroEnergy = Math.Min(10, ActiveChild.HeroEnergy + 1);
         ActiveChild.Level = Math.Max(1, 1 + (ActiveChild.Xp / 100));
 
@@ -635,6 +643,7 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(CloseDetailButtonText));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
+        OnPropertyChanged(nameof(CosmeticGemsDisplay));
         OnPropertyChanged(nameof(StreakDisplay));
     }
 }

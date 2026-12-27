@@ -11,12 +11,26 @@ import {
 import type { BindingMode } from './schema.js';
 import type { HolidayEntry, HolidayMatchRule } from '../lib/holiday-calendar.js';
 import type { HeroAvatarConfig } from '../lib/habitica-and-self-limits.js';
+import { generateTotpSecretBase32 } from '../lib/totp.js';
+
+export interface ParentAuditEntry {
+  id: string;
+  actorEmail: string;
+  childId?: string;
+  childName?: string;
+  actionType: string;
+  summarySk: string;
+  authMethod: 'GOOGLE' | 'TOTP' | 'PIN' | 'TOKEN' | 'SYSTEM';
+  timestamp: string;
+}
 
 export interface FamilyRecord {
   familyId: string;
   familyName: string;
   signingPublicKeyPem: string;
   signingPrivateKeyPem: string;
+  totpSecret?: string;
+  auditLog?: ParentAuditEntry[];
   createdAt: string;
 }
 
@@ -34,6 +48,7 @@ export interface ChildRecord extends ChildRpgProfile {
   familyId: string;
   name: string;
   age: number;
+  cosmeticGems?: number;
   avatar?: HeroAvatarConfig;
   childSelfDailyLimitMinutes?: number | null;
   heroEnergy?: number;
@@ -396,10 +411,31 @@ export class AegisStore {
       familyName,
       signingPublicKeyPem: keys.publicKeyPem,
       signingPrivateKeyPem: keys.privateKeyPem,
+      totpSecret: generateTotpSecretBase32(),
+      auditLog: [],
       createdAt: new Date().toISOString(),
     };
     this.families.set(family.familyId, family);
     return family;
+  }
+
+  appendAuditEntry(
+    familyId: string,
+    entry: Omit<ParentAuditEntry, 'id' | 'timestamp'>,
+  ): ParentAuditEntry | null {
+    const family = this.families.get(familyId);
+    if (!family) return null;
+    if (!Array.isArray(family.auditLog)) family.auditLog = [];
+    const created: ParentAuditEntry = {
+      id: crypto.randomUUID(),
+      ...entry,
+      timestamp: new Date().toISOString(),
+    };
+    family.auditLog.push(created);
+    if (family.auditLog.length > 500) {
+      family.auditLog.splice(0, family.auditLog.length - 500);
+    }
+    return created;
   }
 
   getOrCreateFamilyRules(familyId: string): FamilyRulesRecord {
@@ -524,6 +560,7 @@ export class AegisStore {
       xp: 0,
       level: 1,
       coins: 0,
+      cosmeticGems: 50,
       streakDays: 0,
       lastQuestDate: null,
       badges: [],

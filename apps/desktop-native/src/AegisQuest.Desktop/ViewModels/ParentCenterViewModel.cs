@@ -154,6 +154,105 @@ public sealed partial class ParentCenterViewModel(
     [ObservableProperty]
     public partial int NewParentHabitCoins { get; set; } = 15;
 
+    // Multi-parent, DeviceRole & 5-minute offline TOTP
+    [ObservableProperty]
+    public partial bool IsParentOnlyDevice { get; set; }
+
+    [ObservableProperty]
+    public partial string TotpSecret { get; set; } = TotpAuthenticator.GenerateSecretBase32();
+
+    [ObservableProperty]
+    public partial string CurrentTotpCode { get; set; } = "000000";
+
+    [ObservableProperty]
+    public partial long TotpSecondsRemaining { get; set; } = TotpAuthenticator.DefaultPeriodSeconds;
+
+    [ObservableProperty]
+    public partial string NewCoParentEmail { get; set; } = string.Empty;
+
+    public ObservableCollection<string> CoParentEmails { get; } = [];
+    public ObservableCollection<ParentAuditEntry> AuditLog { get; } = [];
+
+    public bool ShowChildModeButton => !IsParentOnlyDevice;
+    public string TotpCountdownText => $"Platný ešte {TotpSecondsRemaining} s";
+    public string TotpOtpAuthUri => TotpAuthenticator.BuildOtpAuthUri(
+        TotpSecret,
+        string.IsNullOrWhiteSpace(ParentEmail) ? "rodina" : ParentEmail);
+
+    partial void OnIsParentOnlyDeviceChanged(bool value) => OnPropertyChanged(nameof(ShowChildModeButton));
+    partial void OnTotpSecondsRemainingChanged(long value) => OnPropertyChanged(nameof(TotpCountdownText));
+    partial void OnTotpSecretChanged(string value) => RefreshTotp();
+
+    [RelayCommand]
+    private void RefreshTotp()
+    {
+        if (string.IsNullOrWhiteSpace(TotpSecret))
+            TotpSecret = TotpAuthenticator.GenerateSecretBase32();
+
+        CurrentTotpCode = TotpAuthenticator.GenerateCode(TotpSecret);
+        TotpSecondsRemaining = TotpAuthenticator.SecondsRemainingInWindow();
+        OnPropertyChanged(nameof(TotpOtpAuthUri));
+    }
+
+    [RelayCommand]
+    private void AddCoParent()
+    {
+        var email = NewCoParentEmail.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
+            return;
+
+        if (!CoParentEmails.Contains(email, StringComparer.OrdinalIgnoreCase))
+        {
+            CoParentEmails.Add(email);
+            RecordAudit("CO_PARENT_ADDED", $"Pridaný spolurodič: {email}");
+        }
+
+        NewCoParentEmail = string.Empty;
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveCoParent(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return;
+
+        CoParentEmails.Remove(email);
+        RecordAudit("CO_PARENT_REMOVED", $"Odobraný spolurodič: {email}");
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void GrantCoins10() => GrantCoinsToActiveChild(10);
+
+    [RelayCommand]
+    private void GrantCoins25() => GrantCoinsToActiveChild(25);
+
+    private void GrantCoinsToActiveChild(int amount)
+    {
+        var child = Children.FirstOrDefault();
+        if (child is null)
+            return;
+
+        child.Coins += amount;
+        RecordAudit("COINS_GRANTED", $"Pridaných +{amount} mincí od rodiča pre {child.DisplayName}.", child.Id, child.DisplayName);
+        StatusMessage = $"+{amount} mincí od rodiča pre {child.DisplayName}.";
+        _onStateChanged();
+    }
+
+    public void RecordAudit(string actionType, string summarySk, string childId = "", string childName = "", string authMethod = "ACCOUNT")
+    {
+        AuditLog.Insert(0, new ParentAuditEntry(
+            Id: Guid.NewGuid().ToString("N"),
+            ActorEmail: string.IsNullOrWhiteSpace(ParentEmail) ? "rodič" : ParentEmail,
+            ChildId: childId,
+            ChildName: childName,
+            ActionType: actionType,
+            SummarySk: summarySk,
+            AuthMethod: authMethod,
+            TimestampUtc: DateTimeOffset.UtcNow));
+    }
+
     // Status & agent bridge health
     [ObservableProperty]
     public partial string StatusMessage { get; set; } = string.Empty;
@@ -864,6 +963,7 @@ public sealed partial class ParentCenterViewModel(
         }
 
         SyncPendingQuests();
+        RecordAudit("QUEST_APPROVED", $"Schválená úloha „{quest.Title}“ (+{quest.RewardCoins} mincí).", child?.Id ?? "", child?.DisplayName ?? "");
         StatusMessage = $"Úloha „{quest.Title}“ bola schválená.";
         _onStateChanged();
     }
@@ -978,6 +1078,7 @@ public sealed partial class ParentCenterViewModel(
             ? ValuationStatus.TrackingOnly
             : ValuationStatus.ValuedWithCoins;
         SyncPendingQuests();
+        RecordAudit("HABIT_VALUATED", $"Ohodnotený návyk „{habit.Title}“ na {clamped} mincí.");
         StatusMessage = clamped == 0
             ? $"„{habit.Title}“ nastavené na sledovanie bez mincí."
             : $"„{habit.Title}“ ohodnotené na {clamped} mincí.";

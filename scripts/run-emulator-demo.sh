@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 1-Command AegisQuest Live Demo Launcher:
-#   1. Checks /dev/kvm & clears stale AVD lock files (only if no emulator is running)
-#   2. Auto-rebuilds app-debug.apk when missing or older than Android sources
-#   3. Starts live Backend (http://0.0.0.0:4000) — clean empty state (zero mock families!)
-#   4. Starts Parent Guard Web UI (http://0.0.0.0:5173) and waits until BOTH respond
-#   5. Boots Android Emulator "Main" with -dns-server 8.8.8.8,1.1.1.1
-#   6. Configures `adb reverse tcp:4000 tcp:4000` & `tcp:5173 tcp:5173`
-#   7. Installs fresh All-in-One app-debug.apk, enables Standard Guard permissions, launches MainActivity
-# Press Ctrl+C to cleanly stop all started services.
+# 1-Command AegisQuest Android Emulator Launcher — 100% Firebase Cloud (aegisquest-1a37c)
+# ZERO local backend servers, ZERO Vite dev server, ZERO adb reverse!
+#   1. Auto-rebuilds app-debug.apk if missing or older than Android sources
+#   2. Boots Android Emulator "Main" with -dns-server 8.8.8.8,1.1.1.1
+#   3. Installs app-debug.apk & grants Standard Guard permissions (non-fatal)
+#   4. Launches MainActivity directly against Firebase Auth + Cloud Firestore
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SDK_DIR="${ANDROID_HOME:-/home/slime/Android/Sdk}"
@@ -21,19 +18,15 @@ EMU_GPU="${EMU_GPU:-host}"
 APK_PATH="$REPO_ROOT/agents/android-dpc/app/build/outputs/apk/debug/app-debug.apk"
 PKG="app.aegisquest.dpc"
 
-BACKEND_PID=""
-PARENT_PID=""
 EMU_PID=""
 
 cleanup() {
     echo ""
-    echo "[demo] Zastavujem všetky spustené služby..."
+    echo "[demo] Zastavujem emulátor..."
     if [[ -n "$EMU_PID" ]]; then
         "$ADB" emu kill >/dev/null 2>&1 || true
         kill "$EMU_PID" >/dev/null 2>&1 || true
     fi
-    [[ -n "$PARENT_PID" ]] && kill "$PARENT_PID" >/dev/null 2>&1 || true
-    [[ -n "$BACKEND_PID" ]] && kill "$BACKEND_PID" >/dev/null 2>&1 || true
     echo "[demo] Hotovo."
 }
 trap cleanup EXIT INT TERM
@@ -54,36 +47,10 @@ if [[ "$NEEDS_BUILD" -eq 1 ]]; then
     (cd "$REPO_ROOT/agents/android-dpc" && ANDROID_HOME="$SDK_DIR" ./gradlew assembleDebug --no-daemon)
 fi
 
-# Clean stale *.lock files only if no emulator/qemu process is running
 if ! pgrep -f 'qemu-system|emulator -avd' >/dev/null 2>&1; then
     rm -f "$HOME/.android/avd/"*.avd/*.lock 2>/dev/null || true
 fi
 
-# 1. Start Backend on 0.0.0.0:4000
-echo "[demo] Spúšťam Backend (http://0.0.0.0:4000)..."
-(cd "$REPO_ROOT" && AEGIS_IN_MEMORY=1 PORT=4000 HOST=0.0.0.0 npm start --workspace=@aegisquest/backend >/tmp/aegisquest-demo-backend.log 2>&1) &
-BACKEND_PID=$!
-
-for _ in $(seq 1 30); do
-    if curl -sf http://127.0.0.1:4000/api/health >/dev/null 2>&1; then
-        break
-    fi
-    sleep 1
-done
-
-# 2. Start Parent Guard Web UI on 0.0.0.0:5173
-echo "[demo] Spúšťam Parent Guard Web (http://0.0.0.0:5173)..."
-(cd "$REPO_ROOT" && npm run dev --workspace=@aegisquest/parent-app -- --host 0.0.0.0 --port 5173 >/tmp/aegisquest-demo-parent.log 2>&1) &
-PARENT_PID=$!
-
-for _ in $(seq 1 30); do
-    if curl -sf http://127.0.0.1:5173 >/dev/null 2>&1; then
-        break
-    fi
-    sleep 1
-done
-
-# 3. Boot Emulator Main with visible GUI + explicit public DNS (fixes systemd-resolved isolation)
 if ! "$ADB" get-state >/dev/null 2>&1; then
     echo "[demo] Spúšťam Android Emulátor '$AVD_NAME' (RAM=${EMU_MEMORY}MB, GPU=$EMU_GPU, DNS=8.8.8.8,1.1.1.1)..."
     env -u WAYLAND_DISPLAY \
@@ -110,15 +77,7 @@ else
     echo "[demo] Používam už bežiaci Android Emulátor."
 fi
 
-# 4. Configure ADB reverse port forwarding so BOTH host & emulator reach localhost:4000 / localhost:5173
-echo "[demo] Nastavujem adb reverse pre porty 4000 a 5173..."
-"$ADB" reverse tcp:4000 tcp:4000 >/dev/null 2>&1 || true
-"$ADB" reverse tcp:5173 tcp:5173 >/dev/null 2>&1 || true
-echo "[demo] Aktívne adb reverse:"
-"$ADB" reverse --list || true
-
-# 5. Install, auto-enable Standard Guard permissions (non-fatal), & launch All-in-One APK
-echo "[demo] Inštalujem AegisQuest All-in-One APK..."
+echo "[demo] Inštalujem AegisQuest APK..."
 "$ADB" install -r -t "$APK_PATH" >/dev/null
 "$ADB" shell appops set "$PKG" GET_USAGE_STATS allow >/dev/null 2>&1 || true
 "$ADB" shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
@@ -128,14 +87,11 @@ echo "[demo] Inštalujem AegisQuest All-in-One APK..."
 "$ADB" shell am start -W -n "$PKG/.MainActivity" >/dev/null
 
 echo ""
-echo "=========================================="
-echo "  AegisQuest LIVE DEMO BEŽÍ!"
-echo "  Parent Guard (PC):       http://localhost:5173"
-echo "  Parent Guard (Emulátor): http://localhost:5173  alebo  http://10.0.2.2:5173"
-echo "  Backend API (PC):        http://localhost:4000"
-echo "  Backend API (Emulátor):  http://localhost:4000  alebo  http://10.0.2.2:4000"
-echo "  Android App:             $PKG (beží v emulátore '$AVD_NAME')"
+echo "=========================================================="
+echo "  AegisQuest BEŽÍ NA 100% FIREBASE (aegisquest-1a37c)"
+echo "  Žiadne lokálne servery! (Cloud Auth + Firestore Sync)"
+echo "  Android App: $PKG (emulátor '$AVD_NAME')"
 echo "  Stlač Ctrl+C pre čisté zastavenie."
-echo "=========================================="
+echo "=========================================================="
 
 wait

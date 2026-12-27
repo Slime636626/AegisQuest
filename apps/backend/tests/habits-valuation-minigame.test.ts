@@ -217,7 +217,9 @@ describe('Habit vs Goal Valuation, Deep Tracking, Cosmetic Perks & Mini-Game', (
       expect(g1.heroEnergy).toBe(1);
       expect(g1.miniGamePlaysToday).toBe(1);
       expect(g1.xpAwarded).toBe(48); // round((10 + 30) * 1.2)
-      expect(g1.coinsAwarded).toBe(23); // round((5 + 15) * 1.15)
+      expect(g1.coinsAwarded).toBe(0); // Parent coins strictly parent-granted!
+      expect(g1.gemsAwarded).toBe(32); // round((8 + 20) * 1.15)
+      expect(g1.cosmeticGems).toBe(82); // 50 starter + 32 earned
 
       await app.inject({
         method: 'POST',

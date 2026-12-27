@@ -81,17 +81,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.aegisquest.dpc.crypto.TotpAuthenticator
 import app.aegisquest.dpc.domain.AppCategory
 import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.CategoryLimit
 import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.CreatedByRole
+import app.aegisquest.dpc.domain.DeviceRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
 import app.aegisquest.dpc.domain.HabitGoal
 import app.aegisquest.dpc.domain.HabitKind
 import app.aegisquest.dpc.domain.HolidayEntry
+import app.aegisquest.dpc.domain.ParentAuditEntry
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
 import app.aegisquest.dpc.domain.RemainingTimeTier
@@ -137,6 +140,7 @@ private val WEB_SERVICE_PRESETS = listOf(
 @Composable
 fun ParentDashboardScreen(
     state: FamilyState,
+    deviceRole: DeviceRole = DeviceRole.CHILD_DEVICE,
     hasMapsKey: Boolean,
     accessibilityGuardConnected: Boolean,
     vpnActive: Boolean,
@@ -171,6 +175,9 @@ fun ParentDashboardScreen(
     onRejectQuest: (questId: String) -> Unit,
     onCreateReward: (title: String, costCoins: Int, bonusMinutes: Int) -> Unit,
     onSendParentMessage: (childId: String, text: String) -> Unit = { _, _ -> },
+    onGrantCoins: (childId: String, amount: Int) -> Unit = { _, _ -> },
+    onAddCoParent: (email: String) -> Unit = {},
+    onRemoveCoParent: (email: String) -> Unit = {},
     onCreateParentHabit: (childId: String, title: String, note: String, kind: HabitKind, rewardXp: Int, rewardCoins: Int) -> Unit = { _, _, _, _, _, _ -> },
     onValuateHabit: (habitId: String, rewardCoins: Int, trackingOnly: Boolean) -> Unit = { _, _, _ -> },
     onDeleteParentHabit: (habitId: String) -> Unit = {},
@@ -240,8 +247,10 @@ fun ParentDashboardScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(onClick = onSwitchToChildMode) {
-                        Icon(Icons.Rounded.ChildCare, contentDescription = "Detský režim", tint = NordicPurple)
+                    if (deviceRole != DeviceRole.PARENT_ONLY_DEVICE) {
+                        IconButton(onClick = onSwitchToChildMode) {
+                            Icon(Icons.Rounded.ChildCare, contentDescription = "Detský režim", tint = NordicPurple)
+                        }
                     }
                     IconButton(onClick = { selectedTab = 4 }) {
                         Icon(
@@ -308,12 +317,15 @@ fun ParentDashboardScreen(
                     when (selectedTab) {
                         0 -> ParentOverviewTab(
                             child = selectedChild,
+                            deviceRole = deviceRole,
                             pendingCount = pendingQuests.size,
                             activeRoutinesCount = activeRoutinesCount,
                             webShieldEnabled = state.webFilter.enabled && vpnActive,
                             vpnBlockedCount = vpnBlockedCount,
+                            auditLog = state.auditLog,
                             onToggleWebShield = onToggleWebShield,
                             onAdjustLimit = { delta -> selectedChild?.let { onAdjustDailyLimit(it.id, delta) } },
+                            onGrantCoins = { amt -> selectedChild?.let { onGrantCoins(it.id, amt) } },
                             onAddChild = { showAddChildDialog = true },
                             onOpenApprovals = {
                                 questsSegment = 2
@@ -391,9 +403,13 @@ fun ParentDashboardScreen(
                         }
 
                         4 -> ParentSettingsTab(
-                            parentPin = state.parentPin,
+                            deviceRole = deviceRole,
+                            parentEmail = state.parentEmail,
+                            coParentEmails = state.coParentEmails,
+                            totpSecret = state.totpSecret,
                             tamperEvents = tamperEvents,
-                            onUpdatePin = onUpdatePin,
+                            onAddCoParent = onAddCoParent,
+                            onRemoveCoParent = onRemoveCoParent,
                             onOpenShieldWizard = onOpenShieldWizard,
                             onExportGdpr = onExportGdpr,
                             onDeleteGdprClick = { showDeleteConfirm = true },
@@ -591,12 +607,15 @@ private fun androidx.compose.foundation.layout.RowScope.ParentNavItem(
 @Composable
 private fun ParentOverviewTab(
     child: ChildProfile?,
+    deviceRole: DeviceRole,
     pendingCount: Int,
     activeRoutinesCount: Int,
     webShieldEnabled: Boolean,
     vpnBlockedCount: Long,
+    auditLog: List<ParentAuditEntry>,
     onToggleWebShield: (Boolean) -> Unit,
     onAdjustLimit: (Int) -> Unit,
+    onGrantCoins: (Int) -> Unit,
     onAddChild: () -> Unit,
     onOpenApprovals: () -> Unit,
     onOpenRoutines: () -> Unit,
@@ -631,7 +650,7 @@ private fun ParentOverviewTab(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(child.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
-                Text("Vek ${child.age} · Level ${child.level} · ${child.coins} mincí", style = MaterialTheme.typography.bodySmall, color = NordicGoldBright)
+                Text("Vek ${child.age} · Level ${child.level} · ✨ ${child.cosmeticGems} · 🪙 ${child.coins}", style = MaterialTheme.typography.bodySmall, color = NordicGoldBright)
             }
             if (child.pairingCode.isNotBlank()) {
                 Column(horizontalAlignment = Alignment.End) {
@@ -717,14 +736,39 @@ private fun ParentOverviewTab(
         }
     }
 
-    Button(
-        onClick = onSwitchToChild,
-        colors = ButtonDefaults.buttonColors(containerColor = NordicPurple, contentColor = NordicCarbon),
-        modifier = Modifier.fillMaxWidth().height(50.dp),
-    ) {
-        Icon(Icons.Rounded.ChildCare, contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Prepnúť do detského režimu", fontWeight = FontWeight.Bold)
+    // Direct Parent Coin Grant (Parent-only currency 🪙)
+    ParentCard {
+        Text("Odmeniť mincami od rodiča (🪙)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onGrantCoins(10) }, modifier = Modifier.weight(1f)) { Text("+10 🪙", color = NordicGoldBright, fontWeight = FontWeight.Bold) }
+            Button(
+                onClick = { onGrantCoins(25) },
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                modifier = Modifier.weight(1f),
+            ) { Text("+25 🪙", fontWeight = FontWeight.Bold) }
+        }
+    }
+
+    // Multi-Parent Audit Log preview
+    if (auditLog.isNotEmpty()) {
+        ParentCard {
+            Text("História schválení (kto čo povolil)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+            auditLog.take(5).forEach { entry ->
+                Text("• ${entry.summarySk} — ${entry.actorEmail}", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
+            }
+        }
+    }
+
+    if (deviceRole != DeviceRole.PARENT_ONLY_DEVICE) {
+        Button(
+            onClick = onSwitchToChild,
+            colors = ButtonDefaults.buttonColors(containerColor = NordicPurple, contentColor = NordicCarbon),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+        ) {
+            Icon(Icons.Rounded.ChildCare, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Prepnúť do detského režimu", fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -1194,47 +1238,86 @@ private fun ApprovalsSubTab(
 
 @Composable
 private fun ParentSettingsTab(
-    parentPin: String,
+    deviceRole: DeviceRole,
+    parentEmail: String,
+    coParentEmails: List<String>,
+    totpSecret: String,
     tamperEvents: List<String>,
-    onUpdatePin: (String) -> Unit,
+    onAddCoParent: (String) -> Unit,
+    onRemoveCoParent: (String) -> Unit,
     onOpenShieldWizard: () -> Unit,
     onExportGdpr: () -> Unit,
     onDeleteGdprClick: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    var pinDraft by remember { mutableStateOf(parentPin) }
+    var coParentDraft by remember { mutableStateOf("") }
     var showAdvanced by remember { mutableStateOf(false) }
 
     Text("Nastavenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
 
-    ParentCard {
-        Text("Ochrana telefónu", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
-        Button(
-            onClick = onOpenShieldWizard,
-            colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Nastaviť ochranu telefónu", fontWeight = FontWeight.Bold)
+    // Live Rotating 5-Minute Offline TOTP Code Card (replaces static Family PIN!)
+    if (totpSecret.isNotBlank()) {
+        val code = remember(totpSecret, System.currentTimeMillis() / 5_000L) {
+            TotpAuthenticator.generateCode(totpSecret)
+        }
+        val secsLeft = remember(System.currentTimeMillis() / 5_000L) {
+            TotpAuthenticator.secondsRemainingInWindow()
+        }
+        ParentCard {
+            Text("Offline kód rodiča (5 min)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+            Text(
+                text = code.chunked(3).joinToString(" "),
+                style = MaterialTheme.typography.headlineMedium,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = NordicGoldBright,
+            )
+            LinearProgressIndicator(
+                progress = { (secsLeft.toFloat() / 300f).coerceIn(0f, 1f) },
+                color = NordicGold,
+                trackColor = NordicBorder,
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+            )
+            Text("Platný ešte ${secsLeft}s · Funguje 100% bez internetu", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
         }
     }
 
+    // Co-Parents Management
     ParentCard {
-        Text("Rodičovský PIN", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = pinDraft,
-                onValueChange = { pinDraft = it.filter(Char::isDigit).take(6) },
-                label = { Text("Nový PIN") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                modifier = Modifier.weight(1f),
-            )
+        Text("Spolurodičia", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+        Text("Hlavný rodič: ${parentEmail.ifBlank { "prihlásený účet" }}", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
+        coParentEmails.forEach { email ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(email, style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                TextButton(onClick = { onRemoveCoParent(email) }) { Text("Odobrať", color = NordicOrange) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = coParentDraft, onValueChange = { coParentDraft = it }, label = { Text("E-mail spolurodiča") }, singleLine = true, modifier = Modifier.weight(1f))
             Button(
-                onClick = { if (pinDraft.length >= 4) onUpdatePin(pinDraft) },
+                onClick = {
+                    if (coParentDraft.contains("@")) {
+                        onAddCoParent(coParentDraft.trim().lowercase())
+                        coParentDraft = ""
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) { Text("Uložiť", fontWeight = FontWeight.SemiBold) }
+            ) { Text("Pridať", fontWeight = FontWeight.Bold) }
+        }
+    }
+
+    if (deviceRole != DeviceRole.PARENT_ONLY_DEVICE) {
+        ParentCard {
+            Text("Ochrana tohto telefónu", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
+            Button(
+                onClick = onOpenShieldWizard,
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Nastaviť ochranu telefónu", fontWeight = FontWeight.Bold)
+            }
         }
     }
 

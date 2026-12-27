@@ -7,7 +7,7 @@ namespace AegisQuest.Desktop.Views;
 
 /// <summary>
 /// Shell window hosting Onboarding, Kid-Friendly Child Mode, and Parent Control Center,
-/// plus a live 1-second screen-time metering timer while in Child Mode.
+/// plus a live 1-second screen-time metering timer (disabled on Parent-Only devices).
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -28,6 +28,11 @@ public sealed partial class MainWindow : Window
     private void OnScreenTimeTick(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm)
+            return;
+
+        vm.ParentCenter.RefreshTotpCommand.Execute(null);
+
+        if (vm.ParentCenter.IsParentOnlyDevice)
             return;
 
         if (LiveScreenTimeMeter.TickSecond(vm.ChildMode.ActiveChild, vm.CurrentMode))

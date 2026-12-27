@@ -20,6 +20,15 @@ import {
   signInWithPopup,
   signInWithRedirect,
 } from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  type Unsubscribe,
+} from 'firebase/firestore';
 
 export interface FirebaseAuthResult {
   ok: boolean;
@@ -154,4 +163,76 @@ export async function signInWithGooglePopup(
       error: code || (err instanceof Error ? err.message : 'GOOGLE_AUTH_FAILED'),
     };
   }
+}
+
+export interface FirestoreFamilyDoc {
+  ownerUid: string;
+  familyName?: string;
+  parentEmail?: string;
+  coParentEmails?: string[];
+  pairedChildUids?: string[];
+  totpSecret?: string;
+  stateJson?: string;
+  updatedAtMs?: number;
+}
+
+export async function loadParentFamilyFromFirestore(
+  familyId: string,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<FirestoreFamilyDoc | null> {
+  if (!config.apiKey || !config.projectId || !familyId) return null;
+  const db = getFirestore(getOrInitFirebaseApp(config));
+  const snap = await getDoc(doc(db, 'families', familyId));
+  return snap.exists() ? (snap.data() as FirestoreFamilyDoc) : null;
+}
+
+export async function saveFamilyToFirestore(
+  familyId: string,
+  payload: FirestoreFamilyDoc,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<boolean> {
+  if (!config.apiKey || !config.projectId || !familyId) return false;
+  const db = getFirestore(getOrInitFirebaseApp(config));
+  await setDoc(
+    doc(db, 'families', familyId),
+    { ...payload, updatedAtMs: Date.now() },
+    { merge: true },
+  );
+  return true;
+}
+
+export function subscribeFamilyFromFirestore(
+  familyId: string,
+  onUpdate: (data: FirestoreFamilyDoc) => void,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Unsubscribe | null {
+  if (!config.apiKey || !config.projectId || !familyId) return null;
+  const db = getFirestore(getOrInitFirebaseApp(config));
+  return onSnapshot(doc(db, 'families', familyId), (snap) => {
+    if (snap.exists()) onUpdate(snap.data() as FirestoreFamilyDoc);
+  });
+}
+
+export async function publishPairingCodeToFirestore(
+  code: string,
+  payload: { ownerUid: string; familyId: string; childId: string; familyName?: string },
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<boolean> {
+  if (!config.apiKey || !config.projectId || !code) return false;
+  const db = getFirestore(getOrInitFirebaseApp(config));
+  await setDoc(doc(db, 'pairingCodes', code.toUpperCase()), {
+    ...payload,
+    createdAtMs: Date.now(),
+  });
+  return true;
+}
+
+export async function deleteFamilyFromFirestore(
+  familyId: string,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<boolean> {
+  if (!config.apiKey || !config.projectId || !familyId) return false;
+  const db = getFirestore(getOrInitFirebaseApp(config));
+  await deleteDoc(doc(db, 'families', familyId));
+  return true;
 }

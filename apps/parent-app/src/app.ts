@@ -16,6 +16,12 @@ import {
   readGoogleMapsApiKey,
 } from './lib/firebase-config';
 import {
+  generateTotpSecretBase32,
+  generateTotpCode,
+  secondsRemainingInWindow,
+  buildOtpAuthUri,
+} from './lib/totp';
+import {
   type GuardState,
   type ChildProfile,
   type QuestProofItem,
@@ -128,6 +134,8 @@ function mapOverviewChildren(rawChildren: Record<string, unknown>[]): ChildProfi
       devices,
       childSelfDailyLimitMinutes:
         typeof c.childSelfDailyLimitMinutes === 'number' ? c.childSelfDailyLimitMinutes : null,
+      coins: typeof c.coins === 'number' ? c.coins : 0,
+      cosmeticGems: typeof c.cosmeticGems === 'number' ? c.cosmeticGems : 50,
       avatarClass: avatarObj && typeof avatarObj.baseClass === 'string' ? avatarObj.baseClass : undefined,
     };
   });
@@ -225,6 +233,46 @@ export function mountParentApp(root: HTMLElement): void {
   let routineEditorAdvancedOpen = false;
   let selectedCountry = 'SK';
   const draftValuationCoins = new Map<string, number>();
+  let currentTotpCode = '------';
+  let totpSecondsLeft = secondsRemainingInWindow();
+
+  const ensureTotpSecret = (): string => {
+    if (!state.totpSecret || state.totpSecret.length < 16) {
+      state = { ...state, totpSecret: generateTotpSecretBase32() };
+    }
+    return state.totpSecret ?? '';
+  };
+
+  const refreshTotpCode = async (): Promise<void> => {
+    const secret = ensureTotpSecret();
+    currentTotpCode = await generateTotpCode(secret);
+    totpSecondsLeft = secondsRemainingInWindow();
+  };
+
+  const recordAudit = (
+    actionType: string,
+    summarySk: string,
+    childId?: string,
+    childName?: string,
+  ): void => {
+    const actorEmail = api.getSession()?.email ?? 'parent@aegisquest.local';
+    state = {
+      ...state,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+          actorEmail,
+          childId,
+          childName,
+          actionType,
+          summarySk,
+          authMethod: 'WEB_SESSION',
+          timestampMs: Date.now(),
+        },
+        ...(state.auditLog ?? []),
+      ].slice(0, 100),
+    };
+  };
 
   const destroyGeofenceMap = (): void => {
     if (geofenceMapHandle) {
@@ -703,6 +751,17 @@ export function mountParentApp(root: HTMLElement): void {
                   </span>
                 </div>
 
+                <div class="row-wrap" style="justify-content:space-between;padding-top:4px">
+                  <div class="row-wrap">
+                    <span class="status-pill pill-neutral tabular">✨ ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
+                    <span class="status-pill pill-pending tabular">🪙 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
+                  </div>
+                  <div class="row-wrap">
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 🪙</button>
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 🪙</button>
+                  </div>
+                </div>
+
                 <div class="progress-wrap">
                   <div class="row" style="font-size:12px">
                     <strong>${esc(gl(L, 'sharedPool'))}</strong>
@@ -723,7 +782,18 @@ export function mountParentApp(root: HTMLElement): void {
                             const dpColor =
                               dp >= 100 ? 'var(--danger)' : dp >= 80 ? 'var(--pending)' : 'var(--text-guard)';
                             return `
-                              <div class="progress-wrap">
+                              <div class="row-wrap" style="justify-content:space-between;padding-top:4px">
+                  <div class="row-wrap">
+                    <span class="status-pill pill-neutral tabular">✨ ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
+                    <span class="status-pill pill-pending tabular">🪙 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
+                  </div>
+                  <div class="row-wrap">
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 🪙</button>
+                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 🪙</button>
+                  </div>
+                </div>
+
+                <div class="progress-wrap">
                                 <div class="row" style="font-size:13px">
                                   <span style="display:inline-flex;align-items:center;gap:6px">
                                     <span style="width:8px;height:8px;border-radius:50%;background:${dev.online ? 'var(--safe)' : 'var(--danger)'}"></span>
@@ -758,6 +828,57 @@ export function mountParentApp(root: HTMLElement): void {
           <input id="pm-text-input" class="input" style="flex:1;min-width:220px" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
           <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
         </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card" aria-label="${esc(gl(L, 'totpCardTitle'))}">
+          <div class="row">
+            <h2 class="card-title">${icons.key(18)} ${esc(gl(L, 'totpCardTitle'))}</h2>
+            <span class="status-pill pill-pending tabular">${totpSecondsLeft}s</span>
+          </div>
+          <div class="row" style="flex-wrap:wrap">
+            <span class="tabular" style="font-size:28px;font-weight:800;letter-spacing:0.18em;color:var(--text-guard)">
+              ${esc(currentTotpCode)}
+            </span>
+            <button class="btn" data-action="copy-totp-uri">${esc(gl(L, 'totpCopyUriBtn'))}</button>
+          </div>
+        </section>
+
+        <section class="card" aria-label="${esc(gl(L, 'coParentsTitle'))}">
+          <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'coParentsTitle'))}</h2>
+          <div class="row-wrap">
+            ${(state.coParentEmails ?? []).map((em) => `<span class="chip">${esc(em)}</span>`).join('')}
+          </div>
+          <div class="row">
+            <input id="coparent-email-input" class="input" type="email" placeholder="${esc(gl(L, 'coParentPlaceholder'))}" />
+            <button class="btn btn-safe" data-action="add-coparent">${esc(gl(L, 'addCoParentBtn'))}</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="card" aria-label="${esc(gl(L, 'auditLogTitle'))}">
+        <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'auditLogTitle'))}</h2>
+        ${
+          (state.auditLog ?? []).length === 0
+            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noAuditYet'))}</div>`
+            : `<div class="table-wrap">
+                 <table>
+                   <thead><tr><th>Time</th><th>Parent</th><th>Action</th></tr></thead>
+                   <tbody>
+                     ${(state.auditLog ?? [])
+                       .slice(0, 10)
+                       .map(
+                         (a) => `<tr>
+                                   <td class="tabular">${new Date(a.timestampMs).toISOString().slice(11, 19)}</td>
+                                   <td><strong>${esc(a.actorEmail)}</strong></td>
+                                   <td>${esc(a.summarySk)}</td>
+                                 </tr>`,
+                       )
+                       .join('')}
+                   </tbody>
+                 </table>
+               </div>`
+        }
       </section>
     `;
   };
@@ -2505,6 +2626,32 @@ export function mountParentApp(root: HTMLElement): void {
               showToast(res.error ?? 'ERROR');
             }
           })();
+        } else if (action === 'grant-coins') {
+          const id = btn.dataset.id ?? '';
+          const amount = Math.max(0, Number(btn.dataset.amount) || 0);
+          const child = state.children.find((c) => c.id === id);
+          state = {
+            ...state,
+            children: state.children.map((c) =>
+              c.id === id ? { ...c, coins: (c.coins ?? 0) + amount } : c,
+            ),
+          };
+          recordAudit('GRANT_COINS', `Pridané mince: +${amount} (${child?.name ?? id})`, id, child?.name);
+          showToast(`+${amount} coins granted`);
+        } else if (action === 'copy-totp-uri') {
+          const secret = ensureTotpSecret();
+          const uri = buildOtpAuthUri(secret, api.getSession()?.email ?? 'family');
+          void navigator.clipboard?.writeText(uri).catch(() => undefined);
+          showToast('otpauth:// copied');
+        } else if (action === 'add-coparent') {
+          const input = root.querySelector<HTMLInputElement>('#coparent-email-input');
+          const em = (input?.value ?? '').trim().toLowerCase();
+          if (!em) return;
+          if (!(state.coParentEmails ?? []).includes(em)) {
+            state = { ...state, coParentEmails: [...(state.coParentEmails ?? []), em] };
+            recordAudit('ADD_COPARENT', `Pridaný spolurodič: ${em}`);
+            showToast('Co-parent added');
+          }
         } else if (action === 'val-preset') {
           const id = btn.dataset.id ?? '';
           const coins = Math.max(0, Number(btn.dataset.coins) || 0);
@@ -2782,6 +2929,7 @@ export function mountParentApp(root: HTMLElement): void {
   };
 
   render();
+  void refreshTotpCode().then(() => render());
 
   if (api.getToken()) {
     connectRealtime();

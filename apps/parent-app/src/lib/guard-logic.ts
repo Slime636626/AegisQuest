@@ -22,6 +22,17 @@ export interface DeviceInfo {
   offlineOverdraftMinutes: number;
 }
 
+export interface ParentAuditEntry {
+  id: string;
+  actorEmail: string;
+  childId?: string;
+  childName?: string;
+  actionType: string;
+  summarySk: string;
+  authMethod: 'PASSWORD' | 'GOOGLE' | 'OFFLINE_TOTP' | 'WEB_SESSION';
+  timestampMs: number;
+}
+
 export interface ChildProfile {
   id: string;
   name: string;
@@ -29,6 +40,8 @@ export interface ChildProfile {
   zone: string;
   sharedPool: PoolUsage;
   devices: DeviceInfo[];
+  coins?: number;
+  cosmeticGems?: number;
   childSelfDailyLimitMinutes?: number | null;
   avatarClass?: string;
 }
@@ -398,6 +411,9 @@ export interface GuardState {
   routines?: Routine[];
   habits?: HabitGoalItem[];
   parentMessages?: ParentMessageItem[];
+  totpSecret?: string;
+  coParentEmails?: string[];
+  auditLog?: ParentAuditEntry[];
   countryCode?: string;
   holidays?: HolidayEntry[];
   domainTestInput: string;

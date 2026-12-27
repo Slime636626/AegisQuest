@@ -25,6 +25,9 @@
                 <TextBlock Text="{Binding XpDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqPurpleBrush}" />
               </Border>
               <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,6">
+                <TextBlock Text="{Binding CosmeticGemsDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqPurpleBrush}" />
+              </Border>
+              <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,6">
                 <TextBlock Text="{Binding CoinsDisplay}" FontWeight="SemiBold" Foreground="{StaticResource AqGoldBrightBrush}" />
               </Border>
               <Border Background="{StaticResource AqElevatedBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,6">

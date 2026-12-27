@@ -78,7 +78,7 @@ fun OnboardingScreen(
     onParentGoogleSignIn: (onSuccess: () -> Unit) -> Unit,
     onParentSignIn: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
     onParentRegister: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
-    onCreateFamily: (familyName: String, childName: String, childAge: Int, pin: String) -> Unit,
+    onCreateFamily: (familyName: String, childName: String, childAge: Int) -> Unit,
     onPairChildCode: (code: String) -> Unit,
     onOpenShieldWizard: () -> Unit,
     onClearError: () -> Unit,
@@ -90,7 +90,6 @@ fun OnboardingScreen(
     var familyName by remember { mutableStateOf("") }
     var childName by remember { mutableStateOf("") }
     var childAge by remember { mutableStateOf("10") }
-    var parentPin by remember { mutableStateOf("2580") }
     var pairCode by remember { mutableStateOf("") }
 
     Surface(modifier = Modifier.fillMaxSize(), color = NordicCarbon) {
@@ -154,8 +153,8 @@ fun OnboardingScreen(
                     Spacer(Modifier.height(8.dp))
 
                     RoleCard(
-                        title = "Som rodič",
-                        subtitle = "Prihlás sa alebo si vytvor rodinu, nastav čas, úlohy a bezpečné zóny.",
+                        title = "Zariadenie rodiča",
+                        subtitle = "Prihlás sa svojím účtom. Na tomto mobile sa NEPOČÍTA detský čas ani blokovanie.",
                         icon = Icons.Rounded.AdminPanelSettings,
                         accent = NordicGold,
                         onClick = {
@@ -165,8 +164,8 @@ fun OnboardingScreen(
                     )
 
                     RoleCard(
-                        title = "Toto je detský mobil",
-                        subtitle = "Zadaj 6-miestny kód od rodiča a odomkni svoje úlohy a odmeny.",
+                        title = "Zariadenie dieťaťa",
+                        subtitle = "Zadaj 6-miestny kód od rodiča z cloudu a aktivuj detský režim.",
                         icon = Icons.Rounded.ChildCare,
                         accent = NordicPurple,
                         onClick = {
@@ -379,38 +378,28 @@ fun OnboardingScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
+                        OutlinedTextField(
+                            value = childAge,
+                            onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Vek dieťaťa") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = childAge,
-                                onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
-                                label = { Text("Vek") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = parentPin,
-                                onValueChange = { parentPin = it.filter(Char::isDigit).take(6) },
-                                label = { Text("Rodičovský PIN") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                visualTransformation = PasswordVisualTransformation(),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        )
+                        Text(
+                            text = "Zabezpečené tvojím rodičovským účtom + 5-min offline kódom (bez slabého PINu).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NordicSuccess,
+                        )
                         Button(
                             onClick = {
                                 onCreateFamily(
                                     familyName.trim().ifBlank { "Moja rodina" },
                                     childName.trim(),
                                     childAge.toIntOrNull()?.coerceIn(3, 18) ?: 10,
-                                    parentPin.ifBlank { "2580" },
                                 )
                             },
-                            enabled = childName.trim().isNotEmpty() && parentPin.length >= 4,
+                            enabled = childName.trim().isNotEmpty(),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NordicGold,
                                 contentColor = NordicCarbon,

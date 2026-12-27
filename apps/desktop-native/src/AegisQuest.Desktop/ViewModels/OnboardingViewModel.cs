@@ -238,6 +238,8 @@ public sealed partial class OnboardingViewModel(
             {
                 FamilyId = $"paired-{code}",
                 FamilyName = string.Empty,
+                TotpSecret = TotpAuthenticator.GenerateSecretBase32(),
+                DeviceRole = DeviceRole.ChildDevice,
                 PairingCode = code,
                 IsPairedChildDevice = true,
                 Children = string.IsNullOrWhiteSpace(ChildDeviceNickname)

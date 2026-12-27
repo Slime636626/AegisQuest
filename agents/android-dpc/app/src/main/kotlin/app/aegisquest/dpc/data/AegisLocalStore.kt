@@ -8,6 +8,7 @@ import app.aegisquest.dpc.domain.AppRule
 import app.aegisquest.dpc.domain.CategoryLimit
 import app.aegisquest.dpc.domain.ChildProfile
 import app.aegisquest.dpc.domain.CreatedByRole
+import app.aegisquest.dpc.domain.DeviceRole
 import app.aegisquest.dpc.domain.FamilyAlert
 import app.aegisquest.dpc.domain.FamilyState
 import app.aegisquest.dpc.domain.GeofenceZone
@@ -20,6 +21,7 @@ import app.aegisquest.dpc.domain.HeroClass
 import app.aegisquest.dpc.domain.HolidayEntry
 import app.aegisquest.dpc.domain.HolidayKind
 import app.aegisquest.dpc.domain.HolidayMatchRule
+import app.aegisquest.dpc.domain.ParentAuditEntry
 import app.aegisquest.dpc.domain.ParentMessage
 import app.aegisquest.dpc.domain.QuestItem
 import app.aegisquest.dpc.domain.QuestStatus
@@ -51,6 +53,16 @@ class AegisLocalStore(context: Context) {
         prefs.edit().putString(KEY_APP_MODE, mode.name).apply()
     }
 
+    fun loadDeviceRole(): DeviceRole {
+        val raw = prefs.getString(KEY_DEVICE_ROLE, DeviceRole.UNCONFIGURED.name)
+        return runCatching { DeviceRole.valueOf(raw ?: DeviceRole.UNCONFIGURED.name) }
+            .getOrDefault(DeviceRole.UNCONFIGURED)
+    }
+
+    fun saveDeviceRole(role: DeviceRole) {
+        prefs.edit().putString(KEY_DEVICE_ROLE, role.name).apply()
+    }
+
     fun loadFamilyState(): FamilyState {
         val raw = prefs.getString(KEY_FAMILY_JSON, null) ?: return FamilyState()
         return fromJsonString(raw)
@@ -67,6 +79,7 @@ class AegisLocalStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "aegisquest_native_store"
         private const val KEY_APP_MODE = "app_mode"
+        private const val KEY_DEVICE_ROLE = "device_role"
         private const val KEY_FAMILY_JSON = "family_state_json"
 
         fun toJsonString(state: FamilyState): String {
@@ -74,6 +87,22 @@ class AegisLocalStore(context: Context) {
                 put("familyId", state.familyId)
                 put("familyName", state.familyName)
                 put("parentEmail", state.parentEmail)
+                put("coParentEmails", JSONArray(state.coParentEmails))
+                put("totpSecret", state.totpSecret)
+                put("auditLog", JSONArray().apply {
+                    state.auditLog.take(100).forEach { e ->
+                        put(JSONObject().apply {
+                            put("id", e.id)
+                            put("actorEmail", e.actorEmail)
+                            put("childId", e.childId)
+                            put("childName", e.childName)
+                            put("actionType", e.actionType)
+                            put("summarySk", e.summarySk)
+                            put("authMethod", e.authMethod)
+                            put("timestampMs", e.timestampMs)
+                        })
+                    }
+                })
                 put("parentPin", state.parentPin)
                 put("selectedChildId", state.selectedChildId)
                 put("countryCode", state.countryCode)
@@ -99,6 +128,7 @@ class AegisLocalStore(context: Context) {
                             put("age", c.age)
                             put("xp", c.xp)
                             put("coins", c.coins)
+                            put("cosmeticGems", c.cosmeticGems)
                             put("level", c.level)
                             put("streakDays", c.streakDays)
                             put("dailyLimitMinutes", c.dailyLimitMinutes)
@@ -318,6 +348,7 @@ class AegisLocalStore(context: Context) {
                             age = o.optInt("age", 10),
                             xp = o.optInt("xp", 0),
                             coins = o.optInt("coins", 0),
+                            cosmeticGems = o.optInt("cosmeticGems", 50),
                             level = o.optInt("level", 1),
                             streakDays = o.optInt("streakDays", 0),
                             dailyLimitMinutes = o.optInt("dailyLimitMinutes", 120),
@@ -571,10 +602,32 @@ class AegisLocalStore(context: Context) {
                 }
             }
 
+            val auditLog = mutableListOf<ParentAuditEntry>()
+            root.optJSONArray("auditLog")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    auditLog.add(
+                        ParentAuditEntry(
+                            id = o.optString("id"),
+                            actorEmail = o.optString("actorEmail"),
+                            childId = o.optString("childId", ""),
+                            childName = o.optString("childName", ""),
+                            actionType = o.optString("actionType"),
+                            summarySk = o.optString("summarySk"),
+                            authMethod = o.optString("authMethod", "PASSWORD"),
+                            timestampMs = o.optLong("timestampMs", 0L),
+                        ),
+                    )
+                }
+            }
+
             FamilyState(
                 familyId = root.optString("familyId", ""),
                 familyName = root.optString("familyName", ""),
                 parentEmail = root.optString("parentEmail", ""),
+                coParentEmails = readStringList(root.optJSONArray("coParentEmails")),
+                totpSecret = root.optString("totpSecret", ""),
+                auditLog = auditLog,
                 parentPin = root.optString("parentPin", "2580"),
                 children = children,
                 selectedChildId = root.optString("selectedChildId", ""),
