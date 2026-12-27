@@ -13,6 +13,26 @@ val localProperties = Properties().apply {
 }
 val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "").trim()
 
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val releaseStorePath: String = keystoreProperties.getProperty("storeFile")
+    ?: System.getenv("AEGIS_KEYSTORE_PATH")
+    ?: ""
+val releaseStorePassword: String = keystoreProperties.getProperty("storePassword")
+    ?: System.getenv("AEGIS_KEYSTORE_PASSWORD")
+    ?: ""
+val releaseKeyAlias: String = keystoreProperties.getProperty("keyAlias")
+    ?: System.getenv("AEGIS_KEY_ALIAS")
+    ?: ""
+val releaseKeyPassword: String = keystoreProperties.getProperty("keyPassword")
+    ?: System.getenv("AEGIS_KEY_PASSWORD")
+    ?: releaseStorePassword
+val releaseKeystoreFile = releaseStorePath.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
@@ -26,11 +46,22 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.2.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsApiKey.isNotBlank().toString())
+    }
+
+    signingConfigs {
+        if (releaseKeystoreFile != null && releaseKeystoreFile.exists() && releaseStorePassword.isNotBlank() && releaseKeyAlias.isNotBlank()) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -40,6 +71,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 

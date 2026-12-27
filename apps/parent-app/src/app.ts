@@ -12,9 +12,33 @@ import {
   isFirebaseConfigured,
   firebaseAuthRequest,
   signInWithGooglePopup,
+  signInWithEmailSdk,
+  signUpWithEmailSdk,
+  signOutFirebaseSdk,
+  subscribeAuthState,
+  findFamilyForParentInFirestore,
+  subscribeFamilyFromFirestore,
+  saveFamilyToFirestore,
+  deleteFamilyFromFirestore,
   readFirebaseConfig,
   readGoogleMapsApiKey,
 } from './lib/firebase-config';
+import {
+  type RawAndroidFamilyState,
+  androidStateToGuardState,
+  createInitialAndroidFamily,
+  applyAppLimits,
+  applyCategoryLimits,
+  applyWebFilter,
+  applyRoutines,
+  applyTimeRequestDecision,
+  applyQuestDecision,
+  addQuest as addAndroidQuest,
+  applyHabitValuation,
+  applyParentMessage,
+  applyGrantCoins,
+  applyCoParentUpdate,
+} from './lib/firestore-state-adapter';
 import {
   generateTotpSecretBase32,
   generateTotpCode,
@@ -52,6 +76,10 @@ import {
   buildGdprExportPayload,
   buildBreakGlassSignature,
   getEnrollmentCommand,
+  ANDROID_APK_URL,
+  WINDOWS_ZIP_URL,
+  LINUX_TAR_URL,
+  GITHUB_RELEASES_PAGE,
 } from './lib/guard-logic';
 import {
   type RoutineDraft,
@@ -235,6 +263,69 @@ export function mountParentApp(root: HTMLElement): void {
   const draftValuationCoins = new Map<string, number>();
   let currentTotpCode = '------';
   let totpSecondsLeft = secondsRemainingInWindow();
+  let activeFamilyId: string | null = null;
+  let activeUserUid: string | null = null;
+  let activeUserEmail = '';
+  let rawFamilyState: RawAndroidFamilyState | null = null;
+  let unsubFirestore: (() => void) | null = null;
+
+  const commitRawState = async (nextRaw: RawAndroidFamilyState): Promise<void> => {
+    rawFamilyState = nextRaw;
+    state = {
+      ...androidStateToGuardState(nextRaw, state.locale),
+      activeTab: state.activeTab,
+      enrollmentPlatform: state.enrollmentPlatform,
+    };
+    render();
+    if (firebaseReady && activeFamilyId) {
+      await saveFamilyToFirestore(
+        activeFamilyId,
+        {
+          ownerUid: String(nextRaw.ownerUid ?? activeUserUid ?? activeFamilyId),
+          familyName: String(nextRaw.familyName ?? 'Family'),
+          parentEmail: String(nextRaw.parentEmail ?? activeUserEmail),
+          coParentEmails: Array.isArray(nextRaw.coParentEmails)
+            ? nextRaw.coParentEmails.map(String)
+            : [],
+          totpSecret: typeof nextRaw.totpSecret === 'string' ? nextRaw.totpSecret : undefined,
+          stateJson: JSON.stringify(nextRaw),
+        },
+        firebaseConfig,
+      ).catch(() => undefined);
+    }
+  };
+
+  const attachFirestoreFamily = (familyId: string): void => {
+    if (unsubFirestore) {
+      unsubFirestore();
+      unsubFirestore = null;
+    }
+    activeFamilyId = familyId;
+    unsubFirestore = subscribeFamilyFromFirestore(
+      familyId,
+      (docData) => {
+        isLive = true;
+        sseConnected = true;
+        if (typeof docData.stateJson === 'string' && docData.stateJson.trim().startsWith('{')) {
+          try {
+            const parsed = JSON.parse(docData.stateJson) as RawAndroidFamilyState;
+            rawFamilyState = parsed;
+            state = {
+              ...androidStateToGuardState(parsed, state.locale),
+              activeTab: state.activeTab,
+              enrollmentPlatform: state.enrollmentPlatform,
+            };
+            void refreshTotpCode().then(() => render());
+            return;
+          } catch {
+            // Fall through to render
+          }
+        }
+        render();
+      },
+      firebaseConfig,
+    );
+  };
 
   const ensureTotpSecret = (): string => {
     if (!state.totpSecret || state.totpSecret.length < 16) {
@@ -1545,7 +1636,18 @@ export function mountParentApp(root: HTMLElement): void {
           <span class="status-pill pill-safe">${esc(gl(L, 'allInOneBadge'))}</span>
           <span style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'allInOneDesc'))}</span>
         </div>
+        <div class="row-wrap">
+          <a href="${ANDROID_APK_URL}" download class="btn btn-primary">${icons.download(15)} Android (.apk)</a>
+          <a href="${WINDOWS_ZIP_URL}" download class="btn">${icons.download(15)} Windows (x64 .zip)</a>
+          <a href="${LINUX_TAR_URL}" download class="btn">${icons.download(15)} Linux (x64 .tar.gz)</a>
+          <a href="${GITHUB_RELEASES_PAGE}" target="_blank" rel="noopener" class="btn">GitHub Releases</a>
+        </div>
         <div style="font-size:14px;font-weight:600">${esc(info.title)}</div>
+        <ol style="margin:0;padding-left:18px;font-size:13px;color:var(--text-muted);display:flex;flex-direction:column;gap:4px">
+          <li>Stiahni súbor pre svoje zariadenie (Android / Windows / Linux).</li>
+          <li>Nainštaluj aplikáciu.</li>
+          <li>Prihlás sa rodičovským účtom a vyber Rodičovské alebo Detské zariadenie.</li>
+        </ol>
         ${
           state.enrollmentPlatform === 'android'
             ? `<div style="display:flex;flex-direction:column;gap:10px">
@@ -1593,7 +1695,6 @@ export function mountParentApp(root: HTMLElement): void {
                  </div>`
               : ''
         }
-        <div class="code-block">${esc(info.command)}</div>
         <div style="font-size:13px;color:var(--text-muted)">${esc(info.hint)}</div>
         ${
           enrollCode
@@ -2538,25 +2639,41 @@ export function mountParentApp(root: HTMLElement): void {
           const familyName = root.querySelector<HTMLInputElement>('#auth-family')?.value.trim() ?? '';
           void (async () => {
             if (firebaseReady) {
-              const fbRes = await firebaseAuthRequest(
+              const fbRes =
+                authMode === 'login'
+                  ? await signInWithEmailSdk(email, password, firebaseConfig)
+                  : await signUpWithEmailSdk(email, password, firebaseConfig);
+              if (fbRes.ok && fbRes.localId) {
+                activeUserUid = fbRes.localId;
+                activeUserEmail = fbRes.email ?? email;
+                api.setSession({
+                  token: fbRes.idToken ?? '',
+                  userId: fbRes.localId,
+                  email: activeUserEmail,
+                });
+                const found = await findFamilyForParentInFirestore(fbRes.localId, activeUserEmail, firebaseConfig);
+                if (found) {
+                  attachFirestoreFamily(found.familyId);
+                } else if (authMode === 'register' && familyName) {
+                  const created = createInitialAndroidFamily(fbRes.localId, activeUserEmail, familyName);
+                  activeFamilyId = fbRes.localId;
+                  await commitRawState(created);
+                  attachFirestoreFamily(fbRes.localId);
+                }
+                authModalOpen = false;
+                isLive = true;
+                showToast(gl(state.locale, 'liveMode'));
+                return;
+              }
+              const restFallback = await firebaseAuthRequest(
                 authMode === 'login' ? 'signIn' : 'signUp',
                 email,
                 password,
                 firebaseConfig,
               );
-              if (fbRes.ok && fbRes.idToken) {
-                api.setSession({
-                  token: fbRes.idToken,
-                  userId: fbRes.localId,
-                  email: fbRes.email,
-                });
-                if (authMode === 'register' && familyName) {
-                  await api.createFamily(familyName);
-                }
-                authModalOpen = false;
-                connectRealtime();
-                await refreshOverview(true);
-                showToast(gl(state.locale, 'liveMode'));
+              if (!restFallback.ok) {
+                authError = fbRes.error ?? restFallback.error ?? 'AUTH_FAILED';
+                render();
                 return;
               }
             }
@@ -2578,6 +2695,14 @@ export function mountParentApp(root: HTMLElement): void {
           const name = root.querySelector<HTMLInputElement>('#setup-family-name')?.value.trim() ?? '';
           if (!name) return;
           void (async () => {
+            if (firebaseReady && activeUserUid) {
+              const created = createInitialAndroidFamily(activeUserUid, activeUserEmail, name);
+              activeFamilyId = activeUserUid;
+              await commitRawState(created);
+              attachFirestoreFamily(activeUserUid);
+              showToast('Family created');
+              return;
+            }
             const res = await api.createFamily(name);
             if (res.ok) {
               showToast('Family created');
@@ -2592,6 +2717,12 @@ export function mountParentApp(root: HTMLElement): void {
           const text = (input?.value ?? '').trim();
           if (!childId || !text) return;
           void (async () => {
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              await commitRawState(applyParentMessage(rawFamilyState, childId, text, activeUserEmail || 'parent'));
+              if (input) input.value = '';
+              showToast('Message sent');
+              return;
+            }
             const res = await api.sendParentMessage(childId, text);
             if (res.ok) {
               if (input) input.value = '';
@@ -2630,14 +2761,19 @@ export function mountParentApp(root: HTMLElement): void {
           const id = btn.dataset.id ?? '';
           const amount = Math.max(0, Number(btn.dataset.amount) || 0);
           const child = state.children.find((c) => c.id === id);
-          state = {
-            ...state,
-            children: state.children.map((c) =>
-              c.id === id ? { ...c, coins: (c.coins ?? 0) + amount } : c,
-            ),
-          };
-          recordAudit('GRANT_COINS', `Pridané mince: +${amount} (${child?.name ?? id})`, id, child?.name);
-          showToast(`+${amount} coins granted`);
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyGrantCoins(rawFamilyState, id, amount, activeUserEmail || 'parent'));
+            showToast(`+${amount} coins granted`);
+          } else {
+            state = {
+              ...state,
+              children: state.children.map((c) =>
+                c.id === id ? { ...c, coins: (c.coins ?? 0) + amount } : c,
+              ),
+            };
+            recordAudit('GRANT_COINS', `Pridané mince: +${amount} (${child?.name ?? id})`, id, child?.name);
+            showToast(`+${amount} coins granted`);
+          }
         } else if (action === 'copy-totp-uri') {
           const secret = ensureTotpSecret();
           const uri = buildOtpAuthUri(secret, api.getSession()?.email ?? 'family');
@@ -2648,8 +2784,13 @@ export function mountParentApp(root: HTMLElement): void {
           const em = (input?.value ?? '').trim().toLowerCase();
           if (!em) return;
           if (!(state.coParentEmails ?? []).includes(em)) {
-            state = { ...state, coParentEmails: [...(state.coParentEmails ?? []), em] };
-            recordAudit('ADD_COPARENT', `Pridaný spolurodič: ${em}`);
+            const nextList = [...(state.coParentEmails ?? []), em];
+            if (rawFamilyState && firebaseReady && activeFamilyId) {
+              void commitRawState(applyCoParentUpdate(rawFamilyState, nextList, activeUserEmail || 'parent'));
+            } else {
+              state = { ...state, coParentEmails: nextList };
+              recordAudit('ADD_COPARENT', `Pridaný spolurodič: ${em}`);
+            }
             showToast('Co-parent added');
           }
         } else if (action === 'val-preset') {
@@ -2663,22 +2804,29 @@ export function mountParentApp(root: HTMLElement): void {
           const weightTier =
             coins <= 0 ? 'NONE' : coins <= 10 ? 'LIGHT' : coins <= 20 ? 'MEDIUM' : 'HEAVY';
           const trackingOnly = coins <= 0;
-          state = {
-            ...state,
-            habits: (state.habits ?? []).map((h) =>
-              h.habitId === id
-                ? {
-                    ...h,
-                    rewardCoins: coins,
-                    weightTier,
-                    valuationStatus: trackingOnly ? 'TRACKING_ONLY' : 'VALUED_WITH_COINS',
-                  }
-                : h,
-            ),
-          };
-          showToast('Valuation saved');
-          if (api.getToken()) {
-            void api.valuateHabit(id, { rewardCoins: coins, trackingOnly, weightTier });
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyHabitValuation(rawFamilyState, id, coins, trackingOnly, weightTier, activeUserEmail || 'parent'),
+            );
+            showToast('Valuation saved');
+          } else {
+            state = {
+              ...state,
+              habits: (state.habits ?? []).map((h) =>
+                h.habitId === id
+                  ? {
+                      ...h,
+                      rewardCoins: coins,
+                      weightTier,
+                      valuationStatus: trackingOnly ? 'TRACKING_ONLY' : 'VALUED_WITH_COINS',
+                    }
+                  : h,
+              ),
+            };
+            showToast('Valuation saved');
+            if (api.getToken()) {
+              void api.valuateHabit(id, { rewardCoins: coins, trackingOnly, weightTier });
+            }
           }
         } else if (action === 'delete-habit') {
           const id = btn.dataset.id ?? '';
@@ -2729,11 +2877,20 @@ export function mountParentApp(root: HTMLElement): void {
             }
           })();
         } else if (action === 'logout') {
+          if (unsubFirestore) {
+            unsubFirestore();
+            unsubFirestore = null;
+          }
+          if (firebaseReady) void signOutFirebaseSdk(firebaseConfig);
+          activeFamilyId = null;
+          activeUserUid = null;
+          activeUserEmail = '';
+          rawFamilyState = null;
           api.logout();
           disconnectSse();
           isLive = false;
           state = createEmptyGuardState();
-          showToast(gl(state.locale, 'offlineMode'));
+          render();
         } else if (action === 'sync-overview') {
           void refreshOverview(false);
         } else if (action === 'approve-quest' || action === 'deny-quest') {
@@ -2914,6 +3071,16 @@ export function mountParentApp(root: HTMLElement): void {
           render();
         } else if (action === 'gdpr-confirm-erase') {
           void (async () => {
+            if (firebaseReady && activeFamilyId) {
+              await deleteFamilyFromFirestore(activeFamilyId, firebaseConfig).catch(() => undefined);
+              if (unsubFirestore) {
+                unsubFirestore();
+                unsubFirestore = null;
+              }
+              void signOutFirebaseSdk(firebaseConfig);
+              activeFamilyId = null;
+              rawFamilyState = null;
+            }
             if (api.getToken()) {
               await api.gdprErase();
               api.logout();
@@ -2931,7 +3098,39 @@ export function mountParentApp(root: HTMLElement): void {
   render();
   void refreshTotpCode().then(() => render());
 
-  if (api.getToken()) {
+  window.setInterval(() => {
+    totpSecondsLeft = secondsRemainingInWindow();
+    if (totpSecondsLeft >= 299) {
+      void refreshTotpCode().then(() => {
+        if (state.activeTab === 'overview') render();
+      });
+    }
+  }, 1000);
+
+  if (firebaseReady) {
+    subscribeAuthState((user) => {
+      if (!user) {
+        activeUserUid = null;
+        activeUserEmail = '';
+        activeFamilyId = null;
+        rawFamilyState = null;
+        isLive = false;
+        if (unsubFirestore) {
+          unsubFirestore();
+          unsubFirestore = null;
+        }
+        render();
+        return;
+      }
+      activeUserUid = user.uid;
+      activeUserEmail = user.email ?? '';
+      void findFamilyForParentInFirestore(user.uid, activeUserEmail, firebaseConfig).then((found) => {
+        if (found) attachFirestoreFamily(found.familyId);
+        isLive = true;
+        render();
+      });
+    }, firebaseConfig);
+  } else if (api.getToken()) {
     connectRealtime();
     void refreshOverview(true);
   }

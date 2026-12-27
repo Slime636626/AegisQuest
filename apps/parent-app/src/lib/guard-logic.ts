@@ -570,6 +570,14 @@ export function buildBreakGlassSignature(deviceId: string): {
   };
 }
 
+export const GITHUB_RELEASES_BASE =
+  'https://github.com/Slime636626/AegisQuest/releases/latest/download';
+export const ANDROID_APK_URL = `${GITHUB_RELEASES_BASE}/AegisQuest-android.apk`;
+export const WINDOWS_ZIP_URL = `${GITHUB_RELEASES_BASE}/AegisQuest-windows-x64.zip`;
+export const LINUX_TAR_URL = `${GITHUB_RELEASES_BASE}/AegisQuest-linux-x64.tar.gz`;
+export const GITHUB_RELEASES_PAGE =
+  'https://github.com/Slime636626/AegisQuest/releases/latest';
+
 export function getEnrollmentCommand(
   platform: GuardState['enrollmentPlatform'],
 ): { title: string; command: string; hint: string } {
@@ -577,32 +585,32 @@ export function getEnrollmentCommand(
     case 'android':
       return {
         title: 'Android All-in-One APK (Standard Guard + Optional Fortress)',
-        command: 'adb shell dpm set-device-owner app.aegisquest.dpc/.dpc.AegisQuestDeviceAdminReceiver',
-        hint: 'One APK bundles Child Launcher + OS guard + VPN filter. Optional Fortress Mode (Device Owner) adds Safe Mode & Factory Reset protection.',
+        command: ANDROID_APK_URL,
+        hint: 'Stiahni APK súbor, nainštaluj, prihlás sa rodičovským účtom a vyber Rodičovské / Detské zariadenie.',
       };
     case 'windows':
       return {
-        title: 'Windows All-in-One Installer (Child Launcher + LocalSystem Service)',
-        command: 'irm https://guard.aegisquest.local/install.ps1 | iex; AegisAgent.exe --enroll AQ-8842',
-        hint: 'Bundles visual Child Launcher on 127.0.0.1 + LocalSystem service + optional WFP Firewall anti-bypass.',
+        title: 'Windows All-in-One (x64 ZIP)',
+        command: WINDOWS_ZIP_URL,
+        hint: 'Stiahni ZIP, rozbaľ, spusti AegisQuest.Desktop.exe a prihlás sa rodičovským účtom.',
       };
     case 'linux':
       return {
-        title: 'Linux All-in-One Installer (Child Launcher + systemd Daemon)',
-        command: 'curl -fsSL https://guard.aegisquest.local/install.sh | sudo bash -s -- --code AQ-8842',
-        hint: 'Bundles visual Child Launcher on 127.0.0.1 + systemd daemon + optional nftables UID enforcement.',
+        title: 'Linux All-in-One (x64 tar.gz)',
+        command: LINUX_TAR_URL,
+        hint: 'Stiahni archív, rozbaľ, spusti AegisQuest.Desktop a prihlás sa rodičovským účtom.',
       };
     case 'apple':
       return {
-        title: 'Apple All-in-One App + Supervised MDM (.mobileconfig)',
-        command: 'https://guard.aegisquest.local/mdm/family-profile.mobileconfig',
-        hint: 'One SwiftUI app bundles Child Launcher + status view. Optional Supervised MDM enforces DoH & Content Filter on iPadOS / iOS.',
+        title: 'Apple iOS / macOS (Prepared)',
+        command: GITHUB_RELEASES_PAGE,
+        hint: 'Apple verzia je pripravená na GitHub Releases.',
       };
     case 'smart-tv':
       return {
-        title: 'Smart TV / Console DNS Shield',
-        command: 'Primary DNS: 192.168.1.53 (AegisQuest DoT: dot.aegisquest.local)',
-        hint: 'Point TV network settings to your local AegisQuest DNS responder.',
+        title: 'Smart TV / Android TV APK',
+        command: ANDROID_APK_URL,
+        hint: 'Použi rovnaké Android APK s vstavaným TV bannerom.',
       };
   }
 }

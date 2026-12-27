@@ -19,6 +19,11 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  type User,
 } from 'firebase/auth';
 import {
   getFirestore,
@@ -26,6 +31,10 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  collection,
+  query,
+  where,
+  getDocs,
   onSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -235,4 +244,110 @@ export async function deleteFamilyFromFirestore(
   const db = getFirestore(getOrInitFirebaseApp(config));
   await deleteDoc(doc(db, 'families', familyId));
   return true;
+}
+
+export async function signInWithEmailSdk(
+  email: string,
+  password: string,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<FirebaseAuthResult> {
+  if (!config.apiKey || !config.projectId) {
+    return { ok: false, error: 'FIREBASE_NOT_CONFIGURED' };
+  }
+  try {
+    const auth = getAuth(getOrInitFirebaseApp(config));
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const idToken = await cred.user.getIdToken();
+    return {
+      ok: true,
+      idToken,
+      localId: cred.user.uid,
+      email: cred.user.email ?? email,
+      displayName: cred.user.displayName ?? undefined,
+    };
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    return { ok: false, error: code || (err instanceof Error ? err.message : 'AUTH_FAILED') };
+  }
+}
+
+export async function signUpWithEmailSdk(
+  email: string,
+  password: string,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<FirebaseAuthResult> {
+  if (!config.apiKey || !config.projectId) {
+    return { ok: false, error: 'FIREBASE_NOT_CONFIGURED' };
+  }
+  try {
+    const auth = getAuth(getOrInitFirebaseApp(config));
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const idToken = await cred.user.getIdToken();
+    return {
+      ok: true,
+      idToken,
+      localId: cred.user.uid,
+      email: cred.user.email ?? email,
+      displayName: cred.user.displayName ?? undefined,
+    };
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    return { ok: false, error: code || (err instanceof Error ? err.message : 'SIGNUP_FAILED') };
+  }
+}
+
+export async function signOutFirebaseSdk(
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<void> {
+  if (!config.apiKey || !config.projectId) return;
+  try {
+    const auth = getAuth(getOrInitFirebaseApp(config));
+    await signOut(auth);
+  } catch {
+    // Ignore sign-out errors
+  }
+}
+
+export function subscribeAuthState(
+  onUser: (user: User | null) => void,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Unsubscribe | null {
+  if (!config.apiKey || !config.projectId) return null;
+  const auth = getAuth(getOrInitFirebaseApp(config));
+  return onAuthStateChanged(auth, onUser);
+}
+
+export async function findFamilyForParentInFirestore(
+  uid: string,
+  email: string,
+  config: FirebaseWebConfig = readFirebaseConfig(),
+): Promise<{ familyId: string; data: FirestoreFamilyDoc } | null> {
+  if (!config.apiKey || !config.projectId || !uid) return null;
+  const db = getFirestore(getOrInitFirebaseApp(config));
+  const ownSnap = await getDoc(doc(db, 'families', uid));
+  if (ownSnap.exists()) {
+    return { familyId: uid, data: ownSnap.data() as FirestoreFamilyDoc };
+  }
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return null;
+  try {
+    const q = query(
+      collection(db, 'families'),
+      where('coParentEmails', 'array-contains', normalizedEmail),
+    );
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const first = snap.docs[0];
+      return { familyId: first.id, data: first.data() as FirestoreFamilyDoc };
+    }
+  } catch {
+    // Query may fail if index/rules disallow; return null cleanly
+  }
+  return null;
 }

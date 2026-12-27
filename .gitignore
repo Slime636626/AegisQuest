@@ -16,5 +16,10 @@ apps/backend/secrets/
 coverage/
 .aegisquest-data/
 artifacts/
+*.jks
+*.keystore
+keystore.properties
+agents/android-dpc/keystore/
+*.tsbuildinfo
 *.log
 .DS_Store
