@@ -145,14 +145,21 @@ export function androidStateToGuardState(
       childSelfDailyLimitMinutes:
         typeof c.childSelfDailyLimitMinutes === 'number' ? c.childSelfDailyLimitMinutes : null,
       avatarClass: typeof avatar.baseClass === 'string' ? avatar.baseClass : undefined,
-      appOverrides: asArr(c.appOverrides).map((r) => ({
-        packageName: String(r.packageName ?? ''),
-        label: String(r.label ?? r.packageName ?? ''),
-        category: String(r.category ?? r.appCategory ?? 'App'),
-        blocked: Boolean(r.blocked),
-        dailyLimitMinutes: Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60),
-        childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
-      })).filter((r) => r.packageName.length > 0),
+      appOverrides: asArr(c.appOverrides).map((r) => {
+        const rawCap = Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60);
+        const isUnlimited = r.unlimited === true || rawCap < 0;
+        return {
+          packageName: String(r.packageName ?? ''),
+          label: String(r.label ?? r.packageName ?? ''),
+          category: String(r.category ?? r.appCategory ?? 'App'),
+          appCategory: (typeof r.appCategory === 'string' ? r.appCategory : undefined) as AppLimitRule['appCategory'],
+          tags: Array.isArray(r.tags) ? r.tags.map(String) : undefined,
+          unlimited: isUnlimited,
+          blocked: Boolean(r.blocked),
+          dailyLimitMinutes: isUnlimited ? -1 : rawCap,
+          childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
+        };
+      }).filter((r) => r.packageName.length > 0),
     };
   });
 
@@ -166,14 +173,21 @@ export function androidStateToGuardState(
     usedMinutesToday: Number(r.usedMinutesToday ?? 0),
     isSystemApp: Boolean(r.isSystemApp ?? false),
   }));
-  const appLimits: AppLimitRule[] = rawAppRules.map((r) => ({
-    packageName: String(r.packageName ?? ''),
-    label: String(r.label ?? r.packageName ?? ''),
-    category: String(r.category ?? r.appCategory ?? 'App'),
-    blocked: Boolean(r.blocked),
-    dailyLimitMinutes: Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60),
-    childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
-  }));
+  const appLimits: AppLimitRule[] = rawAppRules.map((r) => {
+    const rawCap = Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60);
+    const isUnlimited = r.unlimited === true || rawCap < 0;
+    return {
+      packageName: String(r.packageName ?? ''),
+      label: String(r.label ?? r.packageName ?? ''),
+      category: String(r.category ?? r.appCategory ?? 'App'),
+      appCategory: (typeof r.appCategory === 'string' ? r.appCategory : undefined) as AppLimitRule['appCategory'],
+      tags: Array.isArray(r.tags) ? r.tags.map(String) : undefined,
+      unlimited: isUnlimited,
+      blocked: Boolean(r.blocked),
+      dailyLimitMinutes: isUnlimited ? -1 : rawCap,
+      childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
+    };
+  });
 
   const wf = asObj(raw.webFilter);
   const webFilter: WebFilterPolicy = {
@@ -406,6 +420,7 @@ export function applyAppLimits(
   }
   const nextRules = limits.map((l) => {
     const prev = existingByPkg.get(l.packageName) ?? {};
+    const isUnlimited = Boolean(l.unlimited || l.dailyLimitMinutes < 0);
     return {
       ...prev,
       packageName: l.packageName,
@@ -418,9 +433,9 @@ export function applyAppLimits(
       usedMinutesToday: prev.usedMinutesToday ?? 0,
       childSelfCapMinutes:
         l.childSelfCapMinutes !== undefined ? l.childSelfCapMinutes : (prev.childSelfCapMinutes ?? null),
-      blocked: l.blocked,
-      dailyCapMinutes: l.dailyLimitMinutes,
-      unlimited: l.dailyLimitMinutes < 0,
+      blocked: Boolean(l.blocked),
+      dailyCapMinutes: isUnlimited ? 0 : l.dailyLimitMinutes,
+      unlimited: isUnlimited,
     };
   });
   return withAudit({ ...raw, appRules: nextRules }, actorEmail, 'APP_LIMITS', `Upravené limity aplikácií (${nextRules.length})`);
@@ -432,6 +447,57 @@ export function applyCategoryLimits(
   actorEmail: string,
 ): RawAndroidFamilyState {
   return withAudit({ ...raw, categoryLimits }, actorEmail, 'CATEGORY_LIMITS', 'Upravené limity kategórií');
+}
+
+function resolveAppCategoryForRecommended(r: Record<string, unknown>): CategoryLimit['category'] {
+  const rawCat = String(r.appCategory ?? '').toUpperCase();
+  if (
+    rawCat === 'VIDEO_GAMES' ||
+    rawCat === 'SOCIAL' ||
+    rawCat === 'VIDEO_MEDIA' ||
+    rawCat === 'BROWSERS' ||
+    rawCat === 'EDUCATIONAL' ||
+    rawCat === 'TOOLS_CREATIVITY' ||
+    rawCat === 'OTHER'
+  ) {
+    return rawCat;
+  }
+  const label = String(r.category ?? '').toLowerCase();
+  if (label.includes('game') || label.includes('hr') || label.includes('videohry')) return 'VIDEO_GAMES';
+  if (label.includes('social') || label.includes('sociál') || label.includes('chat')) return 'SOCIAL';
+  if (label.includes('video') || label.includes('hudb') || label.includes('media') || label.includes('stream')) return 'VIDEO_MEDIA';
+  if (label.includes('browser') || label.includes('prehliad')) return 'BROWSERS';
+  if (label.includes('edu') || label.includes('škol') || label.includes('vzdel')) return 'EDUCATIONAL';
+  if (label.includes('tool') || label.includes('nástroj') || label.includes('tvorb') || label.includes('creativ')) return 'TOOLS_CREATIVITY';
+  return 'OTHER';
+}
+
+export function applyRecommendedCategoryLimits(
+  raw: RawAndroidFamilyState,
+  actorEmail: string,
+): RawAndroidFamilyState {
+  const categoryLimits = buildDefaultCategoryLimits();
+  const limitByCat = new Map<CategoryLimit['category'], number>(
+    categoryLimits.map((cl) => [cl.category, cl.dailyLimitMinutes]),
+  );
+  const nextAppRules = asArr(raw.appRules).map((r) => {
+    const cat = resolveAppCategoryForRecommended(r);
+    const cap = limitByCat.get(cat) ?? 60;
+    const isUnlimited = cap < 0;
+    return {
+      ...r,
+      appCategory: r.appCategory ?? cat,
+      unlimited: isUnlimited,
+      dailyCapMinutes: isUnlimited ? 0 : cap,
+      blocked: Boolean(r.blocked),
+    };
+  });
+  return withAudit(
+    { ...raw, categoryLimits, appRules: nextAppRules },
+    actorEmail,
+    'CATEGORY_LIMITS_RECOMMENDED',
+    `Použité odporúčané limity kategórií (${nextAppRules.length} aplikácií)`,
+  );
 }
 
 export function applyWebFilter(
@@ -757,6 +823,7 @@ export function applyChildAppOverride(
   const baseAppRules = asArr(raw.appRules);
   const baseRule = baseAppRules.find((r) => String(r.packageName) === rule.packageName) ?? {};
 
+  const isUnlimited = Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
   const normalizedRule = {
     ...baseRule,
     packageName: rule.packageName,
@@ -771,9 +838,9 @@ export function applyChildAppOverride(
       rule.childSelfCapMinutes !== undefined
         ? rule.childSelfCapMinutes
         : (baseRule.childSelfCapMinutes ?? null),
-    blocked: rule.blocked,
-    dailyCapMinutes: rule.dailyLimitMinutes,
-    unlimited: rule.dailyLimitMinutes < 0,
+    blocked: Boolean(rule.blocked),
+    dailyCapMinutes: isUnlimited ? 0 : rule.dailyLimitMinutes,
+    unlimited: isUnlimited,
   };
 
   const nextChildren = allChildren.map((c) => {
@@ -817,6 +884,7 @@ export function applyAppLimitsToAllChildren(
   }
   const normalizedRules = limits.map((l) => {
     const prev = existingByPkg.get(l.packageName) ?? {};
+    const isUnlimited = Boolean(l.unlimited || l.dailyLimitMinutes < 0);
     return {
       ...prev,
       packageName: l.packageName,
@@ -831,9 +899,9 @@ export function applyAppLimitsToAllChildren(
         l.childSelfCapMinutes !== undefined
           ? l.childSelfCapMinutes
           : (prev.childSelfCapMinutes ?? null),
-      blocked: l.blocked,
-      dailyCapMinutes: l.dailyLimitMinutes,
-      unlimited: l.dailyLimitMinutes < 0,
+      blocked: Boolean(l.blocked),
+      dailyCapMinutes: isUnlimited ? 0 : l.dailyLimitMinutes,
+      unlimited: isUnlimited,
     };
   });
 

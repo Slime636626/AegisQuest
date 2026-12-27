@@ -149,20 +149,19 @@ object InstalledAppsScanner {
                     ),
                 )
             } else {
-                val isUnlimited = classified.category.defaultDailyMinutes < 0
                 merged.add(
                     AppRule(
                         packageName = app.packageName,
                         label = app.label,
                         category = classified.category.labelSk,
                         blocked = false,
-                        dailyCapMinutes = if (isUnlimited) 0 else classified.category.defaultDailyMinutes,
+                        dailyCapMinutes = 0,
                         usedMinutesToday = app.usedMinutesToday,
                         isSystemApp = app.isSystemApp,
                         isInstalled = true,
                         appCategory = classified.category,
                         tags = classified.tags,
-                        unlimited = isUnlimited,
+                        unlimited = true,
                     ),
                 )
             }

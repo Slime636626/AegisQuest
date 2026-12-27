@@ -17,6 +17,7 @@ import {
   applyGrantTimeGemsToAllChildren,
   applyUpdateChildProfile,
   applyRemoveChild,
+  applyRecommendedCategoryLimits,
 } from '../lib/firestore-state-adapter';
 import {
   ANDROID_APK_URL,
@@ -205,5 +206,64 @@ describe('Firestore Live Sync Adapter & GitHub Release Downloads', () => {
 
     raw = applyRemoveChild(raw, leoId, 'parent@test.sk');
     expect(raw.children as Array<Record<string, unknown>>).toHaveLength(1);
+  });
+
+  it('never auto-blocks unlimited apps with dailyCapMinutes: 0 and preserves unlimited round-trip', () => {
+    const raw = createInitialAndroidFamily('uid-unlim', 'parent@test.sk', 'Test Family', 'Maja', 10);
+    const childId = String((raw.children as Array<Record<string, unknown>>)[0].id);
+    raw.appRules = [
+      {
+        packageName: 'org.khanacademy.android',
+        label: 'Khan Academy',
+        category: 'Edukatívne',
+        appCategory: 'EDUCATIONAL',
+        blocked: false,
+        unlimited: true,
+        dailyCapMinutes: 0,
+      },
+    ];
+
+    const mapped = androidStateToGuardState(raw, 'sk');
+    const rule = mapped.appLimits?.[0];
+    expect(rule?.blocked).toBe(false);
+    expect(rule?.unlimited).toBe(true);
+    expect(rule?.dailyLimitMinutes).toBe(-1);
+
+    const afterApply = applyAppLimits(raw, [rule!], 'parent@test.sk');
+    const saved = (afterApply.appRules as Array<Record<string, unknown>>)[0];
+    expect(saved.blocked).toBe(false);
+    expect(saved.unlimited).toBe(true);
+    expect(saved.dailyCapMinutes).toBe(0);
+
+    const afterOverride = applyChildAppOverride(afterApply, childId, rule!, 'parent@test.sk');
+    const childOverrides = (afterOverride.children as Array<Record<string, unknown>>)[0].appOverrides as Array<Record<string, unknown>>;
+    expect(childOverrides[0].blocked).toBe(false);
+    expect(childOverrides[0].unlimited).toBe(true);
+    expect(childOverrides[0].dailyCapMinutes).toBe(0);
+  });
+
+  it('applies recommended category limits to categoryLimits and categorized apps', () => {
+    const raw = createInitialAndroidFamily('uid-rec', 'parent@test.sk', 'Test Family', 'Adam', 12);
+    raw.appRules = [
+      { packageName: 'com.roblox.client', label: 'Roblox', appCategory: 'VIDEO_GAMES', blocked: false, unlimited: true, dailyCapMinutes: 0 },
+      { packageName: 'com.zhiliaoapp.musically', label: 'TikTok', appCategory: 'SOCIAL', blocked: false, unlimited: true, dailyCapMinutes: 0 },
+      { packageName: 'com.google.android.youtube', label: 'YouTube', appCategory: 'VIDEO_MEDIA', blocked: false, unlimited: true, dailyCapMinutes: 0 },
+      { packageName: 'com.android.chrome', label: 'Chrome', appCategory: 'BROWSERS', blocked: false, unlimited: true, dailyCapMinutes: 0 },
+      { packageName: 'org.khanacademy.android', label: 'Khan Academy', appCategory: 'EDUCATIONAL', blocked: false, unlimited: false, dailyCapMinutes: 30 },
+      { packageName: 'com.android.calculator2', label: 'Calc', appCategory: 'TOOLS_CREATIVITY', blocked: false, unlimited: false, dailyCapMinutes: 15 },
+      { packageName: 'com.example.misc', label: 'Misc', appCategory: 'OTHER', blocked: false, unlimited: true, dailyCapMinutes: 0 },
+    ];
+
+    const updated = applyRecommendedCategoryLimits(raw, 'parent@test.sk');
+    const byPkg = new Map(
+      (updated.appRules as Array<Record<string, unknown>>).map((r) => [String(r.packageName), r]),
+    );
+    expect(byPkg.get('com.roblox.client')).toMatchObject({ dailyCapMinutes: 45, unlimited: false, blocked: false });
+    expect(byPkg.get('com.zhiliaoapp.musically')).toMatchObject({ dailyCapMinutes: 30, unlimited: false, blocked: false });
+    expect(byPkg.get('com.google.android.youtube')).toMatchObject({ dailyCapMinutes: 60, unlimited: false, blocked: false });
+    expect(byPkg.get('com.android.chrome')).toMatchObject({ dailyCapMinutes: 60, unlimited: false, blocked: false });
+    expect(byPkg.get('org.khanacademy.android')).toMatchObject({ dailyCapMinutes: 0, unlimited: true, blocked: false });
+    expect(byPkg.get('com.android.calculator2')).toMatchObject({ dailyCapMinutes: 0, unlimited: true, blocked: false });
+    expect(byPkg.get('com.example.misc')).toMatchObject({ dailyCapMinutes: 60, unlimited: false, blocked: false });
   });
 });

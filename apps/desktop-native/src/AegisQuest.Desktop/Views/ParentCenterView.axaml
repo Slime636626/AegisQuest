@@ -163,9 +163,11 @@
           <!-- Category Limit Sliders -->
           <Border Classes="card">
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="Limity podľa kategórií" FontSize="16" FontWeight="SemiBold" />
-                <Button Grid.Column="1" Classes="secondary" Content="Použiť na appky"
+              <Grid ColumnDefinitions="*,Auto,8,Auto">
+                <TextBlock Grid.Column="0" Text="Limity podľa kategórií" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="gold" Content="Použiť odporúčané limity kategórií"
+                        Command="{Binding ApplyRecommendedCategoryLimitsCommand}" />
+                <Button Grid.Column="3" Classes="secondary" Content="Použiť na appky"
                         Command="{Binding ApplyCategoryLimitsCommand}" />
               </Grid>
               <ItemsControl ItemsSource="{Binding CategoryLimits}">
@@ -789,7 +791,7 @@
             </StackPanel>
           </Border>
           <!-- Subtle version footer (hidden 7-tap trigger) -->
-          <Button Content="AegisQuest v1.0.2"
+          <Button Content="AegisQuest v1.0.3"
                   Background="Transparent"
                   BorderThickness="0"
                   Padding="4,6"

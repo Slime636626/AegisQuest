@@ -391,6 +391,7 @@ export interface AppLimitRule {
   category?: string;
   appCategory?: AppCategory;
   tags?: string[];
+  unlimited?: boolean;
   blocked: boolean;
   dailyLimitMinutes: number;
   childSelfCapMinutes?: number | null;
@@ -514,21 +515,35 @@ export function mergeInstalledAppsWithLimits(
 export function upsertAppLimitRule(
   limits: AppLimitRule[],
   patch: Pick<AppLimitRule, 'packageName' | 'label'> &
-    Partial<Pick<AppLimitRule, 'category' | 'blocked' | 'dailyLimitMinutes'>>,
+    Partial<Pick<AppLimitRule, 'category' | 'blocked' | 'dailyLimitMinutes' | 'unlimited'>>,
 ): AppLimitRule[] {
   const idx = limits.findIndex((r) => r.packageName === patch.packageName);
+  const patchUnlimited =
+    typeof patch.unlimited === 'boolean'
+      ? patch.unlimited
+      : typeof patch.dailyLimitMinutes === 'number' && patch.dailyLimitMinutes < 0
+        ? true
+        : undefined;
   const nextDaily =
-    typeof patch.dailyLimitMinutes === 'number' && Number.isFinite(patch.dailyLimitMinutes)
-      ? Math.max(0, Math.round(patch.dailyLimitMinutes))
-      : undefined;
+    patchUnlimited === true
+      ? -1
+      : typeof patch.dailyLimitMinutes === 'number' && Number.isFinite(patch.dailyLimitMinutes)
+        ? Math.max(0, Math.round(patch.dailyLimitMinutes))
+        : undefined;
 
   if (idx >= 0) {
     const prev = limits[idx];
-    const dailyLimitMinutes = nextDaily ?? prev.dailyLimitMinutes;
+    const unlimited =
+      patchUnlimited !== undefined
+        ? patchUnlimited
+        : nextDaily !== undefined
+          ? nextDaily < 0
+          : Boolean(prev.unlimited || prev.dailyLimitMinutes < 0);
+    const dailyLimitMinutes = unlimited ? -1 : (nextDaily ?? (prev.dailyLimitMinutes < 0 ? 60 : prev.dailyLimitMinutes));
     const blocked =
       typeof patch.blocked === 'boolean'
         ? patch.blocked
-        : dailyLimitMinutes === 0
+        : !unlimited && dailyLimitMinutes === 0
           ? true
           : prev.blocked;
     const next = [...limits];
@@ -536,21 +551,24 @@ export function upsertAppLimitRule(
       ...prev,
       label: patch.label || prev.label,
       category: patch.category ?? prev.category,
+      unlimited,
       dailyLimitMinutes,
       blocked,
     };
     return next;
   }
 
-  const dailyLimitMinutes = nextDaily ?? 60;
+  const unlimited = patchUnlimited === true;
+  const dailyLimitMinutes = unlimited ? -1 : (nextDaily ?? 60);
   return [
     ...limits,
     {
       packageName: patch.packageName,
       label: patch.label,
       category: patch.category,
+      unlimited,
       dailyLimitMinutes,
-      blocked: typeof patch.blocked === 'boolean' ? patch.blocked : dailyLimitMinutes === 0,
+      blocked: typeof patch.blocked === 'boolean' ? patch.blocked : (!unlimited && dailyLimitMinutes === 0),
     },
   ];
 }

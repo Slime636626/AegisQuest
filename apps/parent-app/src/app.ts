@@ -29,6 +29,7 @@ import {
   createInitialAndroidFamily,
   applyAppLimits,
   applyCategoryLimits,
+  applyRecommendedCategoryLimits,
   applyWebFilter,
   applyRoutines,
   applyTimeRequestDecision,
@@ -804,9 +805,15 @@ export function mountParentApp(root: HTMLElement): void {
           </div>
           <div class="card" style="box-shadow:none;background:var(--bg-canvas)">
             <strong style="font-size:14px">${esc(gl(L, 'addChildTitle'))}</strong>
-            <div class="row">
+            <div style="display:flex;flex-direction:column;gap:8px">
               <input id="setup-child-name" class="input" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
-              <input id="setup-child-age" class="input" type="number" min="1" max="21" style="max-width:90px" placeholder="${esc(gl(L, 'childAgePlaceholder'))}" />
+              <div class="aq-slider-group">
+                <div class="aq-slider-header">
+                  <label class="aq-slider-label" for="setup-child-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
+                  <span class="slider-val tabular" data-slider-badge-for="setup-child-age">10 ${esc(gl(L, 'ageUnit'))}</span>
+                </div>
+                <input id="setup-child-age" class="aq-slider" type="range" min="3" max="18" step="1" value="10" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
+              </div>
             </div>
             <button class="btn btn-safe" data-action="add-child">${esc(gl(L, 'addChildBtn'))}</button>
           </div>
@@ -1074,17 +1081,29 @@ export function mountParentApp(root: HTMLElement): void {
                    <option value="HABIT">HABIT</option>
                  </select>
                </div>
-               <div class="row-wrap" style="justify-content:space-between">
-                 <div class="row-wrap">
-                   <input id="quest-coins-input" class="input" type="number" min="0" value="30" style="max-width:110px" placeholder="${esc(gl(L, 'questCoinsPlaceholder'))}" />
-                   <input id="quest-xp-input" class="input" type="number" min="0" value="50" style="max-width:110px" placeholder="${esc(gl(L, 'questXpPlaceholder'))}" />
-                   <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer">
-                     <input id="quest-requires-photo" type="checkbox" ${questRequiresPhoto ? 'checked' : ''} />
-                     ${esc(gl(L, 'requiresPhotoLabel'))}
-                   </label>
+                 <div class="row-wrap" style="justify-content:space-between;align-items:flex-end;gap:14px">
+                   <div class="row-wrap" style="flex:1;gap:16px">
+                     <div class="aq-slider-group" style="max-width:220px">
+                       <div class="aq-slider-header">
+                         <label class="aq-slider-label" for="quest-coins-input">${esc(gl(L, 'parentCoinsLabel'))}</label>
+                         <span class="slider-val tabular" data-slider-badge-for="quest-coins-input">30 💎</span>
+                       </div>
+                       <input id="quest-coins-input" class="aq-slider" type="range" min="5" max="100" step="5" value="30" data-slider-unit=" 💎" />
+                     </div>
+                     <div class="aq-slider-group" style="max-width:220px">
+                       <div class="aq-slider-header">
+                         <label class="aq-slider-label" for="quest-xp-input">XP</label>
+                         <span class="slider-val tabular" data-slider-badge-for="quest-xp-input">50 XP</span>
+                       </div>
+                       <input id="quest-xp-input" class="aq-slider" type="range" min="10" max="200" step="10" value="50" data-slider-unit=" XP" />
+                     </div>
+                     <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;min-height:44px">
+                       <input id="quest-requires-photo" type="checkbox" ${questRequiresPhoto ? 'checked' : ''} />
+                       ${esc(gl(L, 'requiresPhotoLabel'))}
+                     </label>
+                   </div>
+                   <button class="btn btn-primary aq-slider-btn" data-action="create-quest">${esc(gl(L, 'createQuestBtn'))}</button>
                  </div>
-                 <button class="btn btn-primary" data-action="create-quest">${esc(gl(L, 'createQuestBtn'))}</button>
-               </div>
              </section>`
           : ''
       }
@@ -1235,8 +1254,14 @@ export function mountParentApp(root: HTMLElement): void {
                               <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="10">${esc(gl(L, 'weightLight'))}</button>
                               <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="20">${esc(gl(L, 'weightMedium'))}</button>
                               <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="40">${esc(gl(L, 'weightHeavy'))}</button>
-                              <input class="input tabular" type="number" min="0" max="200" style="width:76px" data-val-coins-id="${esc(h.habitId)}" value="${coinsVal}" />
-                              <button class="btn btn-safe" data-action="val-confirm" data-id="${esc(h.habitId)}">${esc(gl(L, 'valuationConfirmBtn'))}</button>
+                              <div class="aq-slider-group" style="max-width:200px;min-width:140px">
+                                <div class="aq-slider-header">
+                                  <label class="aq-slider-label" for="val-coins-${esc(h.habitId)}">${esc(gl(L, 'parentCoinsLabel'))}</label>
+                                  <span class="slider-val tabular" data-slider-badge-for="val-coins-${esc(h.habitId)}">${coinsVal} 💎</span>
+                                </div>
+                                <input id="val-coins-${esc(h.habitId)}" class="aq-slider" type="range" min="0" max="100" step="5" data-val-coins-id="${esc(h.habitId)}" data-slider-unit=" 💎" value="${coinsVal}" />
+                              </div>
+                              <button class="btn btn-safe aq-slider-btn" data-action="val-confirm" data-id="${esc(h.habitId)}">${esc(gl(L, 'valuationConfirmBtn'))}</button>
                             </div>
                           </div>
                         </div>
@@ -1256,9 +1281,21 @@ export function mountParentApp(root: HTMLElement): void {
                  </select>
                  <input id="habit-title-input" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'habitTitlePlaceholder'))}" />
                  <input id="habit-note-input" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'habitNotePlaceholder'))}" />
-                 <input id="habit-xp-input" class="input tabular" type="number" min="0" value="25" style="width:78px" title="XP" />
-                 <input id="habit-coins-input" class="input tabular" type="number" min="0" value="15" style="width:78px" title="Coins" />
-                 <button class="btn btn-safe" data-action="create-habit">${esc(gl(L, 'createHabitBtn'))}</button>
+                 <div class="aq-slider-group" style="max-width:180px">
+                   <div class="aq-slider-header">
+                     <label class="aq-slider-label" for="habit-xp-input">XP</label>
+                     <span class="slider-val tabular" data-slider-badge-for="habit-xp-input">25 XP</span>
+                   </div>
+                   <input id="habit-xp-input" class="aq-slider" type="range" min="10" max="150" step="5" value="25" data-slider-unit=" XP" />
+                 </div>
+                 <div class="aq-slider-group" style="max-width:180px">
+                   <div class="aq-slider-header">
+                     <label class="aq-slider-label" for="habit-coins-input">${esc(gl(L, 'parentCoinsLabel'))}</label>
+                     <span class="slider-val tabular" data-slider-badge-for="habit-coins-input">15 💎</span>
+                   </div>
+                   <input id="habit-coins-input" class="aq-slider" type="range" min="0" max="100" step="5" value="15" data-slider-unit=" 💎" />
+                 </div>
+                 <button class="btn btn-safe aq-slider-btn" data-action="create-habit">${esc(gl(L, 'createHabitBtn'))}</button>
                </div>`
             : ''
         }
@@ -1337,37 +1374,60 @@ export function mountParentApp(root: HTMLElement): void {
               <div class="row" style="flex-wrap:wrap">
                 <h2 class="card-title">${icons.rules(18)} ${esc(gl(L, 'categoryLimitsTitle'))}</h2>
                 <div class="row-wrap">
-                  <button class="btn" data-action="apply-category-presets">${esc(gl(L, 'applyPresetsBtn'))}</button>
-                  <button class="btn btn-primary" data-action="save-categories">${esc(gl(L, 'saveCategoriesBtn'))}</button>
+                  <button class="btn btn-primary aq-slider-btn" data-action="apply-category-presets">${esc(gl(L, 'applyPresetsBtn'))}</button>
+                  <button class="btn aq-slider-btn" data-action="save-categories">${esc(gl(L, 'saveCategoriesBtn'))}</button>
                 </div>
               </div>
               <div class="grid-2">
                 ${categoryLimits
                   .map((cl) => {
                     const label = L === 'sk' ? cl.labelSk : cl.labelEn;
-                    const sliderVal = cl.dailyLimitMinutes < 0 ? 180 : Math.min(180, cl.dailyLimitMinutes);
-                    const valueText =
-                      cl.blocked || cl.dailyLimitMinutes === 0
-                        ? esc(gl(L, 'appBlockedLabel'))
-                        : cl.dailyLimitMinutes < 0
-                          ? esc(gl(L, 'unlimitedLabel'))
-                          : `${cl.dailyLimitMinutes} min`;
+                    const isUnlimited = cl.dailyLimitMinutes < 0;
+                    const isBlocked = Boolean(cl.blocked) && !isUnlimited;
+                    const sliderVal = isUnlimited ? 240 : Math.max(15, Math.min(240, cl.dailyLimitMinutes || 60));
+                    const valueText = isBlocked
+                      ? esc(gl(L, 'appBlockedLabel'))
+                      : isUnlimited
+                        ? esc(gl(L, 'unlimitedAllowedPill'))
+                        : `${cl.dailyLimitMinutes} min`;
+                    const sliderId = `cat-slider-${cl.category}`;
                     return `
                       <div class="card" style="box-shadow:none;background:var(--bg-canvas);padding:14px">
-                        <div class="row">
-                          <strong style="font-size:13px">${esc(label)}</strong>
-                          <span class="status-pill ${cl.blocked || cl.dailyLimitMinutes === 0 ? 'pill-danger' : 'pill-safe'} tabular">${valueText}</span>
+                        <div class="row" style="flex-wrap:wrap">
+                          <label for="${esc(sliderId)}" style="font-size:13px;font-weight:600">${esc(label)}</label>
+                          <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" data-slider-badge-for="${esc(sliderId)}">${valueText}</span>
                         </div>
-                        <input
-                          class="range-slider"
-                          type="range"
-                          min="0"
-                          max="180"
-                          step="15"
-                          value="${sliderVal}"
-                          data-category-slider="${esc(cl.category)}"
-                          aria-label="${esc(label)} daily limit"
-                        />
+                        <div class="aq-slider-row">
+                          <input
+                            id="${esc(sliderId)}"
+                            class="aq-slider"
+                            style="flex:1;min-width:120px"
+                            type="range"
+                            min="15"
+                            max="240"
+                            step="15"
+                            value="${sliderVal}"
+                            data-category-slider="${esc(cl.category)}"
+                            data-slider-unit=" min"
+                            ${isUnlimited ? 'disabled' : ''}
+                            aria-label="${esc(label)} daily limit"
+                          />
+                          <button
+                            class="btn aq-slider-btn ${isUnlimited ? 'btn-safe' : ''}"
+                            data-action="cat-toggle-unlimited"
+                            data-cat="${esc(cl.category)}"
+                            aria-pressed="${isUnlimited}"
+                          >
+                            ${esc(gl(L, 'unlimitedToggleLabel'))}
+                          </button>
+                          <button
+                            class="btn btn-primary aq-slider-btn"
+                            data-action="cat-confirm"
+                            data-cat="${esc(cl.category)}"
+                          >
+                            ${esc(gl(L, 'confirmBtn'))}
+                          </button>
+                        </div>
                       </div>
                     `;
                   })
@@ -1383,7 +1443,7 @@ export function mountParentApp(root: HTMLElement): void {
                 </div>
                 ${
                   appLimits.length > 0
-                    ? `<button class="btn btn-primary" data-action="save-app-limits">${esc(gl(L, 'saveAppLimitsBtn'))}</button>`
+                    ? `<button class="btn btn-primary aq-slider-btn" data-action="save-app-limits">${esc(gl(L, 'saveAppLimitsBtn'))}</button>`
                     : ''
                 }
               </div>
@@ -1394,22 +1454,32 @@ export function mountParentApp(root: HTMLElement): void {
                        ${appLimits
                          .map((rule) => {
                            const usedToday = appUsageByPkg.get(rule.packageName) ?? 0;
-                           const isBlocked = rule.blocked || rule.dailyLimitMinutes <= 0;
-                           const rem = Math.max(0, rule.dailyLimitMinutes - usedToday);
-                           const tier = isBlocked ? 'red' : remainingTimeColorTier(rem, rule.dailyLimitMinutes);
-                           const pct = isBlocked
+                           const isBlocked = Boolean(rule.blocked);
+                           const isUnlimited = !isBlocked && Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
+                           const sliderVal = rule.dailyLimitMinutes > 0 ? Math.max(15, Math.min(240, rule.dailyLimitMinutes)) : 60;
+                           const rem = isUnlimited ? 1 : Math.max(0, rule.dailyLimitMinutes - usedToday);
+                           const tier = isBlocked ? 'red' : isUnlimited ? 'green' : remainingTimeColorTier(rem, rule.dailyLimitMinutes);
+                           const pct = isBlocked || isUnlimited
                              ? 100
                              : Math.min(100, Math.round((rem / Math.max(1, rule.dailyLimitMinutes)) * 100));
+                           const sliderId = `app-slider-${rule.packageName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                           const badgeText = isBlocked
+                             ? esc(gl(L, 'appBlockedLabel'))
+                             : isUnlimited
+                               ? esc(gl(L, 'unlimitedAllowedPill'))
+                               : `${sliderVal} min`;
                            return `
                              <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-direction:column;align-items:stretch;gap:10px">
                                <div class="row" style="flex-wrap:wrap">
                                  <div style="min-width:180px;flex:1">
                                    <div style="font-size:13px;font-weight:600">
-                                     ${esc(rule.label)}
+                                     <label for="${esc(sliderId)}">${esc(rule.label)}</label>
                                      ${rule.category ? `<span class="status-pill pill-neutral" style="margin-left:6px">${esc(rule.category)}</span>` : ''}
+                                     <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" style="margin-left:6px" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
                                      ${
                                        typeof rule.childSelfCapMinutes === 'number' &&
                                        rule.childSelfCapMinutes > 0 &&
+                                       !isUnlimited &&
                                        rule.childSelfCapMinutes < rule.dailyLimitMinutes
                                          ? `<span class="status-pill pill-safe" style="margin-left:6px">${esc(gl(L, 'childSelfLimitBadge'))}: ${rule.childSelfCapMinutes}m</span>`
                                          : ''
@@ -1419,21 +1489,42 @@ export function mountParentApp(root: HTMLElement): void {
                                      ${developerMode ? `${esc(rule.packageName)} · ` : ''}<span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
                                    </div>
                                  </div>
-                                 <div class="row-wrap">
+                                 <div class="aq-slider-row">
                                    <input
-                                     class="input tabular"
-                                     type="number"
-                                     min="0"
-                                     max="1440"
-                                     style="width:88px"
+                                     id="${esc(sliderId)}"
+                                     class="aq-slider"
+                                     style="width:150px"
+                                     type="range"
+                                     min="15"
+                                     max="240"
+                                     step="5"
                                      data-app-limit-pkg="${esc(rule.packageName)}"
                                      data-app-limit-label="${esc(rule.label)}"
+                                     data-slider-unit=" min"
                                      aria-label="${esc(rule.label)} daily limit"
-                                     title="${esc(gl(L, 'appLimitZeroHint'))}"
-                                     value="${rule.dailyLimitMinutes}"
+                                     ${isUnlimited || isBlocked ? 'disabled' : ''}
+                                     value="${sliderVal}"
                                    />
                                    <button
-                                     class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                                     class="btn aq-slider-btn ${isUnlimited ? 'btn-safe' : ''}"
+                                     data-action="app-toggle-unlimited"
+                                     data-pkg="${esc(rule.packageName)}"
+                                     data-label="${esc(rule.label)}"
+                                     aria-pressed="${isUnlimited}"
+                                   >
+                                     ${esc(gl(L, 'unlimitedToggleLabel'))}
+                                   </button>
+                                   <button
+                                     class="btn btn-primary aq-slider-btn"
+                                     data-action="app-limit-confirm"
+                                     data-pkg="${esc(rule.packageName)}"
+                                     data-label="${esc(rule.label)}"
+                                     data-slider-id="${esc(sliderId)}"
+                                   >
+                                     ${esc(gl(L, 'confirmBtn'))}
+                                   </button>
+                                   <button
+                                     class="btn aq-slider-btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
                                      data-action="toggle-app-block"
                                      data-pkg="${esc(rule.packageName)}"
                                      data-label="${esc(rule.label)}"
@@ -1725,10 +1816,16 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         ${
           addChildFormOpen
-            ? `<div class="row" style="flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border)">
+            ? `<div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding-top:12px;border-top:1px solid var(--border)">
                  <input id="children-new-name" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
-                 <input id="children-new-age" class="input tabular" type="number" min="1" max="21" value="10" style="width:90px" placeholder="${esc(gl(L, 'childAgePlaceholder'))}" />
-                 <button class="btn btn-primary" data-action="children-add-child">${esc(gl(L, 'addChildBtn'))}</button>
+                 <div class="aq-slider-group" style="max-width:200px">
+                   <div class="aq-slider-header">
+                     <label class="aq-slider-label" for="children-new-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
+                     <span class="slider-val tabular" data-slider-badge-for="children-new-age">10 ${esc(gl(L, 'ageUnit'))}</span>
+                   </div>
+                   <input id="children-new-age" class="aq-slider" type="range" min="3" max="18" step="1" value="10" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
+                 </div>
+                 <button class="btn btn-primary aq-slider-btn" data-action="children-add-child">${esc(gl(L, 'addChildBtn'))}</button>
                </div>`
             : ''
         }
@@ -1748,8 +1845,15 @@ export function mountParentApp(root: HTMLElement): void {
               .join('')}
             <button class="btn" data-action="bulk-limit-delta" data-delta="-15">−15 min</button>
             <button class="btn" data-action="bulk-limit-delta" data-delta="15">+15 min</button>
-            <input id="bulk-limit-input" class="input tabular" type="number" min="15" max="720" value="120" style="width:96px" />
-            <button class="btn btn-primary" data-action="bulk-limit-apply">${esc(gl(L, 'applyToAllBtn'))}</button>
+          <div class="aq-slider-row">
+            <div class="aq-slider-group" style="min-width:200px;max-width:340px">
+              <div class="aq-slider-header">
+                <label class="aq-slider-label" for="bulk-limit-input">${esc(gl(L, 'bulkDailyLimitTitle'))}</label>
+                <span class="slider-val tabular" data-slider-badge-for="bulk-limit-input">120 min</span>
+              </div>
+              <input id="bulk-limit-input" class="aq-slider" type="range" min="15" max="480" step="5" value="120" data-slider-unit=" min" />
+            </div>
+            <button class="btn btn-primary aq-slider-btn" data-action="bulk-limit-apply">${esc(gl(L, 'confirmBtn'))}</button>
           </div>
           <div class="row-wrap" style="padding-top:8px;border-top:1px solid var(--border)">
             <span style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'parentCoinsLabel'))}:</span>
@@ -1773,29 +1877,62 @@ export function mountParentApp(root: HTMLElement): void {
               : `<div style="display:flex;flex-direction:column;gap:8px">
                    ${baseApps
                      .map((rule) => {
-                       const isBlocked = rule.blocked || rule.dailyLimitMinutes === 0;
+                       const isBlocked = Boolean(rule.blocked);
+                       const isUnlimited = !isBlocked && Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
+                       const sliderVal = rule.dailyLimitMinutes > 0 ? Math.max(15, Math.min(240, rule.dailyLimitMinutes)) : 60;
+                       const sliderId = `bulk-app-slider-${rule.packageName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                       const badgeText = isBlocked
+                         ? esc(gl(L, 'appBlockedLabel'))
+                         : isUnlimited
+                           ? esc(gl(L, 'unlimitedAllowedPill'))
+                           : `${sliderVal} min`;
                        return `
                          <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap">
                            <div>
-                             <div style="font-size:13px;font-weight:600">${esc(rule.label)}</div>
+                             <div style="font-size:13px;font-weight:600">
+                               <label for="${esc(sliderId)}">${esc(rule.label)}</label>
+                               <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" style="margin-left:6px" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
+                             </div>
                              ${
                                developerMode
                                  ? `<div style="font-size:11px;color:var(--text-muted)">${esc(rule.packageName)}</div>`
                                  : ''
                              }
                            </div>
-                           <div class="row-wrap">
+                           <div class="aq-slider-row">
                              <input
-                               class="input tabular"
-                               type="number"
-                               min="0"
-                               max="1440"
-                               style="width:86px"
+                               id="${esc(sliderId)}"
+                               class="aq-slider"
+                               style="width:150px"
+                               type="range"
+                               min="15"
+                               max="240"
+                               step="5"
                                data-bulk-app-pkg="${esc(rule.packageName)}"
-                               value="${rule.dailyLimitMinutes}"
+                               data-slider-unit=" min"
+                               ${isUnlimited || isBlocked ? 'disabled' : ''}
+                               value="${sliderVal}"
                              />
                              <button
-                               class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                               class="btn aq-slider-btn ${isUnlimited ? 'btn-safe' : ''}"
+                               data-action="app-toggle-unlimited"
+                               data-pkg="${esc(rule.packageName)}"
+                               data-label="${esc(rule.label)}"
+                               aria-pressed="${isUnlimited}"
+                             >
+                               ${esc(gl(L, 'unlimitedToggleLabel'))}
+                             </button>
+                             <button
+                               class="btn btn-primary aq-slider-btn"
+                               data-action="app-limit-confirm"
+                               data-pkg="${esc(rule.packageName)}"
+                               data-label="${esc(rule.label)}"
+                               data-slider-id="${esc(sliderId)}"
+                             >
+                               ${esc(gl(L, 'confirmBtn'))}
+                             </button>
+                             <button
+                               class="btn aq-slider-btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
                                data-action="toggle-app-block"
                                data-pkg="${esc(rule.packageName)}"
                                data-label="${esc(rule.label)}"
@@ -1867,11 +2004,17 @@ export function mountParentApp(root: HTMLElement): void {
         <div class="row" style="flex-wrap:wrap">
           ${
             isEditingThis
-              ? `<div class="row-wrap" style="flex:1">
+              ? `<div class="row-wrap" style="flex:1;align-items:flex-end;gap:12px">
                    <input id="edit-child-name" class="input" style="max-width:220px" value="${esc(activeChild.name)}" />
-                   <input id="edit-child-age" class="input tabular" type="number" min="1" max="21" style="width:90px" value="${activeChild.age}" />
-                   <button class="btn btn-primary" data-action="save-child-profile" data-id="${esc(activeChild.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
-                   <button class="btn" data-action="cancel-edit-child">${esc(t(L, 'common.cancel'))}</button>
+                   <div class="aq-slider-group" style="max-width:200px">
+                     <div class="aq-slider-header">
+                       <label class="aq-slider-label" for="edit-child-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
+                       <span class="slider-val tabular" data-slider-badge-for="edit-child-age">${activeChild.age} ${esc(gl(L, 'ageUnit'))}</span>
+                     </div>
+                     <input id="edit-child-age" class="aq-slider" type="range" min="3" max="18" step="1" value="${activeChild.age}" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
+                   </div>
+                   <button class="btn btn-primary aq-slider-btn" data-action="save-child-profile" data-id="${esc(activeChild.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
+                   <button class="btn aq-slider-btn" data-action="cancel-edit-child">${esc(t(L, 'common.cancel'))}</button>
                  </div>`
               : `<div>
                    <h2 class="card-title">${esc(activeChild.name)} · ${activeChild.age}y</h2>
@@ -1903,9 +2046,16 @@ export function mountParentApp(root: HTMLElement): void {
             .join('')}
           <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="-15">−15 min</button>
           <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="15">+15 min</button>
-          <input id="child-limit-input" class="input tabular" type="number" min="15" max="720" value="${activeChild.sharedPool.limitMinutes}" style="width:96px" />
-          <button class="btn btn-primary" data-action="child-limit-apply" data-id="${esc(activeChild.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
-        </div>
+          <div class="aq-slider-row">
+            <div class="aq-slider-group" style="min-width:200px;max-width:340px">
+              <div class="aq-slider-header">
+                <label class="aq-slider-label" for="child-limit-input">${esc(gl(L, 'individualDailyLimitTitle'))}</label>
+                <span class="slider-val tabular" data-slider-badge-for="child-limit-input">${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))} min</span>
+              </div>
+              <input id="child-limit-input" class="aq-slider" type="range" min="15" max="480" step="5" value="${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))}" data-slider-unit=" min" />
+            </div>
+            <button class="btn btn-primary aq-slider-btn" data-action="child-limit-apply" data-id="${esc(activeChild.id)}">${esc(gl(L, 'confirmBtn'))}</button>
+          </div>
       </section>
 
       <section class="card">
@@ -1916,31 +2066,66 @@ export function mountParentApp(root: HTMLElement): void {
             : `<div style="display:flex;flex-direction:column;gap:8px">
                  ${mergedChildApps
                    .map((rule) => {
-                     const isBlocked = rule.blocked || rule.dailyLimitMinutes === 0;
+                     const isBlocked = Boolean(rule.blocked);
+                     const isUnlimited = !isBlocked && Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
+                     const sliderVal = rule.dailyLimitMinutes > 0 ? Math.max(15, Math.min(240, rule.dailyLimitMinutes)) : 60;
+                     const sliderId = `child-app-slider-${activeChild.id}-${rule.packageName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                     const badgeText = isBlocked
+                       ? esc(gl(L, 'appBlockedLabel'))
+                       : isUnlimited
+                         ? esc(gl(L, 'unlimitedAllowedPill'))
+                         : `${sliderVal} min`;
                      return `
                        <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap">
                          <div>
-                           <div style="font-size:13px;font-weight:600">${esc(rule.label)}</div>
+                           <div style="font-size:13px;font-weight:600">
+                             <label for="${esc(sliderId)}">${esc(rule.label)}</label>
+                             <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" style="margin-left:6px" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
+                           </div>
                            ${
                              developerMode
                                ? `<div style="font-size:11px;color:var(--text-muted)">${esc(rule.packageName)}</div>`
                                : ''
                            }
                          </div>
-                         <div class="row-wrap">
+                         <div class="aq-slider-row">
                            <input
-                             class="input tabular"
-                             type="number"
-                             min="0"
-                             max="1440"
-                             style="width:86px"
+                             id="${esc(sliderId)}"
+                             class="aq-slider"
+                             style="width:150px"
+                             type="range"
+                             min="15"
+                             max="240"
+                             step="5"
                              data-child-app-limit-id="${esc(activeChild.id)}"
                              data-child-app-limit-pkg="${esc(rule.packageName)}"
                              data-child-app-limit-label="${esc(rule.label)}"
-                             value="${rule.dailyLimitMinutes}"
+                             data-slider-unit=" min"
+                             ${isUnlimited || isBlocked ? 'disabled' : ''}
+                             value="${sliderVal}"
                            />
                            <button
-                             class="btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
+                             class="btn aq-slider-btn ${isUnlimited ? 'btn-safe' : ''}"
+                             data-action="child-app-toggle-unlimited"
+                             data-id="${esc(activeChild.id)}"
+                             data-pkg="${esc(rule.packageName)}"
+                             data-label="${esc(rule.label)}"
+                             aria-pressed="${isUnlimited}"
+                           >
+                             ${esc(gl(L, 'unlimitedToggleLabel'))}
+                           </button>
+                           <button
+                             class="btn btn-primary aq-slider-btn"
+                             data-action="child-app-confirm"
+                             data-id="${esc(activeChild.id)}"
+                             data-pkg="${esc(rule.packageName)}"
+                             data-label="${esc(rule.label)}"
+                             data-slider-id="${esc(sliderId)}"
+                           >
+                             ${esc(gl(L, 'confirmBtn'))}
+                           </button>
+                           <button
+                             class="btn aq-slider-btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
                              data-action="child-toggle-app-block"
                              data-id="${esc(activeChild.id)}"
                              data-pkg="${esc(rule.packageName)}"
@@ -2579,13 +2764,27 @@ export function mountParentApp(root: HTMLElement): void {
 
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'questsCondLabel'))}</span><span>▾</span></summary>
-                               <div class="row-wrap">
+                               <div class="row-wrap" style="flex-direction:column;align-items:stretch;gap:10px">
                                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
                                    <input id="ed-quests-enabled" type="checkbox" ${d.questsEnabled ? 'checked' : ''} />
-                                   Min. quests / coins
+                                   ${esc(gl(L, 'minQuestsLabel'))} / ${esc(gl(L, 'minCoinsLabel'))}
                                  </label>
-                                 <input id="ed-min-quests" class="input tabular" type="number" min="0" max="20" style="width:76px" value="${d.minCompletedQuests}" />
-                                 <input id="ed-min-coins" class="input tabular" type="number" min="0" max="500" style="width:88px" value="${d.minCoins}" />
+                                 <div class="grid-2">
+                                   <div class="aq-slider-group">
+                                     <div class="aq-slider-header">
+                                       <label class="aq-slider-label" for="ed-min-quests">${esc(gl(L, 'minQuestsLabel'))}</label>
+                                       <span class="slider-val tabular" data-slider-badge-for="ed-min-quests">${Math.min(10, d.minCompletedQuests)}</span>
+                                     </div>
+                                     <input id="ed-min-quests" class="aq-slider" type="range" min="0" max="10" step="1" value="${Math.min(10, d.minCompletedQuests)}" data-slider-unit="" />
+                                   </div>
+                                   <div class="aq-slider-group">
+                                     <div class="aq-slider-header">
+                                       <label class="aq-slider-label" for="ed-min-coins">${esc(gl(L, 'minCoinsLabel'))}</label>
+                                       <span class="slider-val tabular" data-slider-badge-for="ed-min-coins">${Math.min(200, d.minCoins)} 💎</span>
+                                     </div>
+                                     <input id="ed-min-coins" class="aq-slider" type="range" min="0" max="200" step="5" value="${Math.min(200, d.minCoins)}" data-slider-unit=" 💎" />
+                                   </div>
+                                 </div>
                                </div>
                              </details>
 
@@ -2616,11 +2815,21 @@ export function mountParentApp(root: HTMLElement): void {
 
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'detailsWebRewards'))}</span><span>▾</span></summary>
-                               <div class="row" style="flex-wrap:wrap">
-                                 <span style="font-size:13px">${esc(gl(L, 'bonusMinutesLabel'))}:</span>
-                                 <input id="ed-bonus-min" class="input tabular" type="number" min="0" max="120" style="width:90px" value="${d.bonusMinutes}" />
-                                 <span style="font-size:13px">${esc(gl(L, 'bonusCoinsLabel'))}:</span>
-                                 <input id="ed-bonus-coins" class="input tabular" type="number" min="0" max="500" style="width:90px" value="${d.bonusCoins}" />
+                               <div class="grid-2">
+                                 <div class="aq-slider-group">
+                                   <div class="aq-slider-header">
+                                     <label class="aq-slider-label" for="ed-bonus-min">${esc(gl(L, 'bonusMinutesLabel'))}</label>
+                                     <span class="slider-val tabular" data-slider-badge-for="ed-bonus-min">${Math.min(120, d.bonusMinutes)} min</span>
+                                   </div>
+                                   <input id="ed-bonus-min" class="aq-slider" type="range" min="0" max="120" step="5" value="${Math.min(120, d.bonusMinutes)}" data-slider-unit=" min" />
+                                 </div>
+                                 <div class="aq-slider-group">
+                                   <div class="aq-slider-header">
+                                     <label class="aq-slider-label" for="ed-bonus-coins">${esc(gl(L, 'bonusCoinsLabel'))}</label>
+                                     <span class="slider-val tabular" data-slider-badge-for="ed-bonus-coins">${Math.min(200, d.bonusCoins)} 💎</span>
+                                   </div>
+                                   <input id="ed-bonus-coins" class="aq-slider" type="range" min="0" max="200" step="5" value="${Math.min(200, d.bonusCoins)}" data-slider-unit=" 💎" />
+                                 </div>
                                </div>
                              </details>
                            </div>`
@@ -2648,9 +2857,21 @@ export function mountParentApp(root: HTMLElement): void {
                  <h2 class="card-title">${esc(gl(L, 'shopEditBtn'))}</h2>
                  <input id="rw-title" class="input" placeholder="Title" value="${esc(editingReward.title)}" />
                  <input id="rw-desc" class="input" placeholder="Description" value="${esc(editingReward.description)}" />
-                 <div class="row">
-                   <input id="rw-cost" class="input tabular" type="number" min="1" placeholder="Time Gems" value="${editingReward.costCoins}" />
-                   <input id="rw-bonus" class="input tabular" type="number" min="0" placeholder="Bonus min" value="${editingReward.bonusMinutes}" />
+                 <div style="display:flex;flex-direction:column;gap:12px">
+                   <div class="aq-slider-group">
+                     <div class="aq-slider-header">
+                       <label class="aq-slider-label" for="rw-cost">${esc(gl(L, 'parentCoinsLabel'))}</label>
+                       <span class="slider-val tabular" data-slider-badge-for="rw-cost">${Math.max(5, Math.min(200, editingReward.costCoins))} 💎</span>
+                     </div>
+                     <input id="rw-cost" class="aq-slider" type="range" min="5" max="200" step="5" value="${Math.max(5, Math.min(200, editingReward.costCoins))}" data-slider-unit=" 💎" />
+                   </div>
+                   <div class="aq-slider-group">
+                     <div class="aq-slider-header">
+                       <label class="aq-slider-label" for="rw-bonus">Bonus min</label>
+                       <span class="slider-val tabular" data-slider-badge-for="rw-bonus">${Math.max(0, Math.min(120, editingReward.bonusMinutes))} min</span>
+                     </div>
+                     <input id="rw-bonus" class="aq-slider" type="range" min="0" max="120" step="5" value="${Math.max(0, Math.min(120, editingReward.bonusMinutes))}" data-slider-unit=" min" />
+                   </div>
                  </div>
                  <div class="row-wrap" style="justify-content:flex-end">
                    <button class="btn" data-action="shop-cancel-edit">${esc(t(L, 'common.cancel'))}</button>
@@ -2685,24 +2906,22 @@ export function mountParentApp(root: HTMLElement): void {
   };
 
   const bindEvents = (): void => {
+    // Live slider badge updates WITHOUT full DOM re-render so dragging stays smooth
+    root.querySelectorAll<HTMLInputElement>('input.aq-slider').forEach((slider) => {
+      slider.addEventListener('input', () => {
+        if (!slider.id) return;
+        const badge = root.querySelector<HTMLElement>(`[data-slider-badge-for="${CSS.escape(slider.id)}"]`);
+        if (badge) {
+          const unit = slider.dataset.sliderUnit ?? '';
+          badge.textContent = `${slider.value}${unit}`;
+        }
+      });
+    });
+
     root.querySelectorAll<HTMLInputElement>('[data-child-app-limit-pkg]').forEach((input) => {
       input.addEventListener('change', () => {
-        const childId = input.dataset.childAppLimitId ?? '';
-        const pkg = input.dataset.childAppLimitPkg ?? '';
-        const label = input.dataset.childAppLimitLabel ?? pkg;
-        const minutes = Math.max(0, Math.round(Number(input.value) || 0));
-        if (!childId || !pkg) return;
-        const rule: AppLimitRule = {
-          packageName: pkg,
-          label,
-          blocked: minutes === 0,
-          dailyLimitMinutes: minutes,
-        };
-        if (rawFamilyState && firebaseReady && activeFamilyId) {
-          void commitRawState(
-            applyChildAppOverride(rawFamilyState, childId, rule, activeUserEmail || 'parent'),
-          );
-        }
+        // Explicit confirmation happens via child-app-confirm button.
+        void input;
       });
     });
 
@@ -2729,41 +2948,15 @@ export function mountParentApp(root: HTMLElement): void {
 
     root.querySelectorAll<HTMLInputElement>('[data-app-limit-pkg]').forEach((input) => {
       input.addEventListener('change', () => {
-        const pkg = input.dataset.appLimitPkg ?? '';
-        const label = input.dataset.appLimitLabel ?? pkg;
-        const minutes = Number(input.value);
-        if (!pkg || !Number.isFinite(minutes)) return;
-        state = {
-          ...state,
-          appLimits: upsertAppLimitRule(state.appLimits ?? [], {
-            packageName: pkg,
-            label,
-            dailyLimitMinutes: Math.max(0, Math.round(minutes)),
-            blocked: Math.max(0, Math.round(minutes)) === 0,
-          }),
-        };
-        render();
+        // Explicit confirmation happens via app-limit-confirm button.
+        void input;
       });
     });
 
     root.querySelectorAll<HTMLInputElement>('[data-category-slider]').forEach((slider) => {
       slider.addEventListener('change', () => {
-        const cat = slider.dataset.categorySlider as CategoryLimit['category'];
-        const val = Number(slider.value);
-        const dailyLimitMinutes = val >= 180 ? -1 : Math.max(0, val);
-        const base =
-          state.categoryLimits && state.categoryLimits.length > 0
-            ? state.categoryLimits
-            : buildDefaultCategoryLimits();
-        state = {
-          ...state,
-          categoryLimits: base.map((c) =>
-            c.category === cat
-              ? { ...c, dailyLimitMinutes, blocked: dailyLimitMinutes === 0 }
-              : c,
-          ),
-        };
-        render();
+        // Explicit confirmation happens via cat-confirm button.
+        void slider;
       });
     });
 
@@ -2888,12 +3081,145 @@ export function mountParentApp(root: HTMLElement): void {
           const base = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
           const nextLimits = base.map((r) => {
             const el = root.querySelector<HTMLInputElement>(`[data-bulk-app-pkg="${CSS.escape(r.packageName)}"]`);
-            const m = el ? Math.max(0, Math.round(Number(el.value) || 0)) : r.dailyLimitMinutes;
-            return { ...r, dailyLimitMinutes: m, blocked: m === 0 ? true : r.blocked };
+            const isUnlimited = Boolean(r.unlimited || r.dailyLimitMinutes < 0);
+            if (isUnlimited) return { ...r, unlimited: true, dailyLimitMinutes: -1, blocked: Boolean(r.blocked) };
+            const m = el ? Math.max(15, Math.round(Number(el.value) || 60)) : r.dailyLimitMinutes;
+            return { ...r, unlimited: false, dailyLimitMinutes: m, blocked: Boolean(r.blocked) };
           });
           if (rawFamilyState && firebaseReady && activeFamilyId) {
             void commitRawState(applyAppLimitsToAllChildren(rawFamilyState, nextLimits, activeUserEmail || 'parent'));
             showToast('Rules applied to all children');
+          }
+        } else if (action === 'cat-toggle-unlimited') {
+          const cat = btn.dataset.cat as CategoryLimit['category'];
+          const base =
+            state.categoryLimits && state.categoryLimits.length > 0
+              ? state.categoryLimits
+              : buildDefaultCategoryLimits();
+          const nextCats = base.map((c) =>
+            c.category === cat
+              ? {
+                  ...c,
+                  dailyLimitMinutes: c.dailyLimitMinutes < 0 ? 60 : -1,
+                  blocked: false,
+                }
+              : c,
+          );
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyCategoryLimits(rawFamilyState, nextCats, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, categoryLimits: nextCats };
+            render();
+          }
+        } else if (action === 'cat-confirm') {
+          const cat = btn.dataset.cat as CategoryLimit['category'];
+          const slider = root.querySelector<HTMLInputElement>(`#cat-slider-${CSS.escape(cat)}`);
+          const val = slider ? Math.max(15, Math.round(Number(slider.value) || 60)) : 60;
+          const base =
+            state.categoryLimits && state.categoryLimits.length > 0
+              ? state.categoryLimits
+              : buildDefaultCategoryLimits();
+          const nextCats = base.map((c) =>
+            c.category === cat
+              ? { ...c, dailyLimitMinutes: c.dailyLimitMinutes < 0 ? -1 : val, blocked: false }
+              : c,
+          );
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyCategoryLimits(rawFamilyState, nextCats, activeUserEmail || 'parent'));
+            showToast('Category limit saved');
+          } else {
+            state = { ...state, categoryLimits: nextCats };
+            render();
+            showToast('Category limit saved');
+          }
+        } else if (action === 'app-toggle-unlimited') {
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          if (!pkg) return;
+          const current = (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const curUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
+          const nextLimits = upsertAppLimitRule(state.appLimits ?? [], {
+            packageName: pkg,
+            label,
+            unlimited: !curUnlimited,
+            dailyLimitMinutes: !curUnlimited ? -1 : 60,
+            blocked: false,
+          });
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyAppLimits(rawFamilyState, nextLimits, activeUserEmail || 'parent'));
+          } else {
+            state = { ...state, appLimits: nextLimits };
+            render();
+          }
+        } else if (action === 'app-limit-confirm') {
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          const sliderId = btn.dataset.sliderId ?? '';
+          const slider = sliderId ? root.querySelector<HTMLInputElement>(`#${CSS.escape(sliderId)}`) : null;
+          if (!pkg) return;
+          const current = (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const isUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
+          const minutes = slider ? Math.max(15, Math.round(Number(slider.value) || 60)) : (current?.dailyLimitMinutes ?? 60);
+          const nextLimits = upsertAppLimitRule(state.appLimits ?? [], {
+            packageName: pkg,
+            label,
+            unlimited: isUnlimited,
+            dailyLimitMinutes: isUnlimited ? -1 : minutes,
+            blocked: Boolean(current?.blocked),
+          });
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyAppLimits(rawFamilyState, nextLimits, activeUserEmail || 'parent'));
+            showToast(`${label}: ${isUnlimited ? gl(state.locale, 'unlimitedAllowedPill') : `${minutes} min`}`);
+          } else {
+            state = { ...state, appLimits: nextLimits };
+            render();
+            showToast(`${label}: ${isUnlimited ? gl(state.locale, 'unlimitedAllowedPill') : `${minutes} min`}`);
+          }
+        } else if (action === 'child-app-toggle-unlimited') {
+          const childId = btn.dataset.id ?? '';
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          if (!childId || !pkg || !rawFamilyState) return;
+          const child = state.children.find((c) => c.id === childId);
+          const current =
+            (child?.appOverrides ?? []).find((r) => r.packageName === pkg) ??
+            (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const curUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
+          const rule: AppLimitRule = {
+            packageName: pkg,
+            label,
+            category: current?.category,
+            unlimited: !curUnlimited,
+            blocked: false,
+            dailyLimitMinutes: !curUnlimited ? -1 : 60,
+          };
+          if (firebaseReady && activeFamilyId) {
+            void commitRawState(applyChildAppOverride(rawFamilyState, childId, rule, activeUserEmail || 'parent'));
+          }
+        } else if (action === 'child-app-confirm') {
+          const childId = btn.dataset.id ?? '';
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          const sliderId = btn.dataset.sliderId ?? '';
+          const slider = sliderId ? root.querySelector<HTMLInputElement>(`#${CSS.escape(sliderId)}`) : null;
+          if (!childId || !pkg || !rawFamilyState) return;
+          const child = state.children.find((c) => c.id === childId);
+          const current =
+            (child?.appOverrides ?? []).find((r) => r.packageName === pkg) ??
+            (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const isUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
+          const minutes = slider ? Math.max(15, Math.round(Number(slider.value) || 60)) : (current?.dailyLimitMinutes ?? 60);
+          const rule: AppLimitRule = {
+            packageName: pkg,
+            label,
+            category: current?.category,
+            unlimited: isUnlimited,
+            blocked: Boolean(current?.blocked),
+            dailyLimitMinutes: isUnlimited ? -1 : minutes,
+          };
+          if (firebaseReady && activeFamilyId) {
+            void commitRawState(applyChildAppOverride(rawFamilyState, childId, rule, activeUserEmail || 'parent'));
+            showToast(`${label}: ${isUnlimited ? gl(state.locale, 'unlimitedAllowedPill') : `${minutes} min`}`);
           }
         } else if (action === 'start-edit-child') {
           editingChildId = btn.dataset.id ?? null;
@@ -2956,14 +3282,17 @@ export function mountParentApp(root: HTMLElement): void {
           const current =
             (child?.appOverrides ?? []).find((r) => r.packageName === pkg) ??
             (state.appLimits ?? []).find((r) => r.packageName === pkg);
-          const nextBlocked = !(current?.blocked || current?.dailyLimitMinutes === 0);
+          const nextBlocked = !Boolean(current?.blocked);
+          const isUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
           const nextRule: AppLimitRule = {
             packageName: pkg,
             label,
             category: current?.category,
+            unlimited: isUnlimited,
             blocked: nextBlocked,
-            dailyLimitMinutes:
-              !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
+            dailyLimitMinutes: isUnlimited
+              ? -1
+              : !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
                 ? 60
                 : (current?.dailyLimitMinutes ?? 60),
           };
@@ -3127,11 +3456,13 @@ export function mountParentApp(root: HTMLElement): void {
         } else if (action === 'apply-category-presets') {
           const presets = buildDefaultCategoryLimits();
           if (rawFamilyState && firebaseReady && activeFamilyId) {
-            void commitRawState(applyCategoryLimits(rawFamilyState, presets, activeUserEmail || 'parent'));
+            void commitRawState(applyRecommendedCategoryLimits(rawFamilyState, activeUserEmail || 'parent'));
+            showToast(gl(state.locale, 'applyPresetsBtn'));
           } else {
             state = { ...state, categoryLimits: presets };
             render();
             if (api.getToken()) void api.updateCategoryLimits(presets, true);
+            showToast(gl(state.locale, 'applyPresetsBtn'));
           }
         } else if (action === 'save-categories') {
           const cats = state.categoryLimits ?? buildDefaultCategoryLimits();
@@ -3413,13 +3744,16 @@ export function mountParentApp(root: HTMLElement): void {
           const label = btn.dataset.label ?? pkg;
           if (!pkg) return;
           const current = (state.appLimits ?? []).find((r) => r.packageName === pkg);
-          const nextBlocked = !(current?.blocked || current?.dailyLimitMinutes === 0);
+          const nextBlocked = !Boolean(current?.blocked);
+          const isUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
           const nextLimits = upsertAppLimitRule(state.appLimits ?? [], {
             packageName: pkg,
             label,
+            unlimited: isUnlimited,
             blocked: nextBlocked,
-            dailyLimitMinutes:
-              !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
+            dailyLimitMinutes: isUnlimited
+              ? -1
+              : !nextBlocked && (current?.dailyLimitMinutes ?? 0) === 0
                 ? 60
                 : current?.dailyLimitMinutes,
           });
@@ -3439,7 +3773,8 @@ export function mountParentApp(root: HTMLElement): void {
             category: r.category,
             appCategory: r.appCategory,
             tags: r.tags,
-            blocked: r.blocked,
+            unlimited: Boolean(r.unlimited || r.dailyLimitMinutes < 0),
+            blocked: Boolean(r.blocked),
             dailyLimitMinutes: r.dailyLimitMinutes,
             childSelfCapMinutes: r.childSelfCapMinutes,
           }));

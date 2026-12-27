@@ -1154,9 +1154,9 @@ private fun RequestMoreTimeDialog(
     onSubmit: (targetPackageName: String?, targetAppLabel: String?, requestedMinutes: Int, message: String) -> Unit,
 ) {
     var selectedPkg by remember(initialPackageName) { mutableStateOf(initialPackageName) }
-    var minutesText by remember { mutableStateOf("15") }
+    var minutesValue by remember { mutableStateOf(15f) }
     var message by remember { mutableStateOf("") }
-    val parsedMinutes = minutesText.toIntOrNull()?.coerceIn(1, 180)
+    val selectedMinutes = ((minutesValue / 5f).toInt() * 5).coerceIn(5, 120)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1211,22 +1211,34 @@ private fun RequestMoreTimeDialog(
                     }
                 }
 
-                Text(
-                    text = "Koľko minút si prosíš?",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = NordicGoldBright,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Koľko minút si prosíš?",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NordicGoldBright,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "+$selectedMinutes min",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NordicPurple,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    listOf(15, 30, 45, 60).forEach { preset ->
+                    listOf(15, 30, 60).forEach { preset ->
                         FilterChip(
-                            selected = parsedMinutes == preset,
-                            onClick = { minutesText = preset.toString() },
+                            selected = selectedMinutes == preset,
+                            onClick = { minutesValue = preset.toFloat() },
                             label = { Text("+$preset min") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NordicPurple,
@@ -1236,13 +1248,12 @@ private fun RequestMoreTimeDialog(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = minutesText,
-                    onValueChange = { minutesText = it.filter(Char::isDigit).take(3) },
-                    label = { Text("Koľko minút si prosíš?") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
+                Slider(
+                    value = minutesValue,
+                    onValueChange = { minutesValue = it },
+                    valueRange = 5f..120f,
+                    steps = 22,
+                    colors = SliderDefaults.colors(thumbColor = NordicGold, activeTrackColor = NordicGold),
                 )
                 OutlinedTextField(
                     value = message,
@@ -1256,15 +1267,13 @@ private fun RequestMoreTimeDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val mins = (minutesText.toIntOrNull() ?: 15).coerceIn(1, 180)
                     val targetLabel = if (selectedPkg == null) {
                         "Denný limit"
                     } else {
                         appRules.firstOrNull { it.packageName == selectedPkg }?.label ?: "Aplikácia"
                     }
-                    onSubmit(selectedPkg, targetLabel, mins, message.trim())
+                    onSubmit(selectedPkg, targetLabel, selectedMinutes, message.trim())
                 },
-                enabled = parsedMinutes != null && parsedMinutes in 1..180,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = NordicGold,
                     contentColor = NordicCarbon,

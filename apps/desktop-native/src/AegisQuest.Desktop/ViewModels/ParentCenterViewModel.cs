@@ -653,6 +653,18 @@ public sealed partial class ParentCenterViewModel(
     }
 
     [RelayCommand]
+    private void ApplyRecommendedCategoryLimits()
+    {
+        CategoryLimits.Clear();
+        foreach (var preset in DesktopAppCategorizer.BuildDefaultCategoryLimits())
+            CategoryLimits.Add(preset);
+
+        DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
+        StatusMessage = "Odporúčané limity kategórií boli použité.";
+        _onStateChanged();
+    }
+
+    [RelayCommand]
     private void ToggleWebServicePreset(WebServicePreset? preset)
     {
         if (preset is null)

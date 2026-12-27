@@ -34,6 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -550,14 +552,24 @@ fun OnboardingScreen(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                OutlinedTextField(
-                                    value = childAge,
-                                    onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
-                                    label = { Text("Vek dieťaťa") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val parsedAge = childAge.toIntOrNull()?.coerceIn(3, 18) ?: 10
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Vek dieťaťa", style = MaterialTheme.typography.labelLarge, color = NordicCream)
+                                        Text("$parsedAge rokov", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NordicGold)
+                                    }
+                                    Slider(
+                                        value = parsedAge.toFloat(),
+                                        onValueChange = { childAge = it.toInt().coerceIn(3, 18).toString() },
+                                        valueRange = 3f..18f,
+                                        steps = 14,
+                                        colors = SliderDefaults.colors(thumbColor = NordicGold, activeTrackColor = NordicGold),
+                                    )
+                                }
                             }
                         }
 
@@ -624,14 +636,24 @@ fun OnboardingScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
-                                value = childAge,
-                                onValueChange = { childAge = it.filter(Char::isDigit).take(2) },
-                                label = { Text("Vek dieťaťa") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val parsedAge = childAge.toIntOrNull()?.coerceIn(3, 18) ?: 10
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Vek dieťaťa", style = MaterialTheme.typography.labelLarge, color = NordicCream)
+                                    Text("$parsedAge rokov", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NordicGold)
+                                }
+                                Slider(
+                                    value = parsedAge.toFloat(),
+                                    onValueChange = { childAge = it.toInt().coerceIn(3, 18).toString() },
+                                    valueRange = 3f..18f,
+                                    steps = 14,
+                                    colors = SliderDefaults.colors(thumbColor = NordicGold, activeTrackColor = NordicGold),
+                                )
+                            }
                             Text(
                                 text = "Zabezpečené tvojím rodičovským účtom + 5-min offline kódom (bez slabého PINu).",
                                 style = MaterialTheme.typography.labelSmall,

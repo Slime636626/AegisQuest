@@ -150,7 +150,8 @@ public sealed class GoogleAuthAndAppsScannerTests
         Assert.Equal(0, merged[0].DailyMinutes);
         Assert.Equal("Firefox", merged[1].Name);
         Assert.True(merged[1].IsAllowed);
-        Assert.Equal(60, merged[1].DailyMinutes);
+        Assert.True(merged[1].IsUnlimited);
+        Assert.Equal(0, merged[1].DailyMinutes);
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

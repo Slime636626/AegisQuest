@@ -123,7 +123,8 @@ public sealed class DesktopInstalledAppsScanner : IInstalledAppsScanner
                 Category = string.IsNullOrWhiteSpace(app.Category) ? "Ostatné" : app.Category.Trim(),
                 TargetPattern = pattern,
                 IsAllowed = true,
-                DailyMinutes = 60
+                IsUnlimited = true,
+                DailyMinutes = 0
             });
             existingPatterns.Add(pattern);
         }

@@ -65,7 +65,8 @@ class InstalledAppsAndBlockingTest {
 
         val chrome = merged.first { it.packageName == "com.android.chrome" }
         assertFalse(chrome.blocked)
-        assertEquals(60, chrome.dailyCapMinutes)
+        assertTrue(chrome.unlimited)
+        assertEquals(0, chrome.dailyCapMinutes)
         assertEquals(5, chrome.usedMinutesToday)
         assertTrue(chrome.isSystemApp)
         assertTrue(chrome.isInstalled)
@@ -73,6 +74,21 @@ class InstalledAppsAndBlockingTest {
         val removed = merged.first { it.packageName == "com.removed.game" }
         assertTrue(removed.blocked)
         assertFalse(removed.isInstalled)
+    }
+
+    @Test
+    fun `newly scanned game or social apps start allowed and unlimited`() {
+        val detected = listOf(
+            InstalledAppInfo(packageName = "com.roblox.client", label = "Roblox", category = "Hry", isSystemApp = false),
+            InstalledAppInfo(packageName = "com.zhiliaoapp.musically", label = "TikTok", category = "Sociálne", isSystemApp = false),
+        )
+        val merged = InstalledAppsScanner.mergeDetectedAppsWithRules(detected, emptyList())
+        assertEquals(2, merged.size)
+        merged.forEach { rule ->
+            assertFalse("App ${rule.label} must start allowed", rule.blocked)
+            assertTrue("App ${rule.label} must start unlimited", rule.unlimited)
+            assertEquals(0, rule.dailyCapMinutes)
+        }
     }
 
     @Test

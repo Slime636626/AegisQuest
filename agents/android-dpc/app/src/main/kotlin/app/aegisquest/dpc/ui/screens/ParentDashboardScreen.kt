@@ -942,6 +942,15 @@ private fun ParentAppsSubTab(
         }
     }
 
+    OutlinedButton(
+        onClick = onAutoCategorize,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NordicGold, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Použiť odporúčané limity kategórií", color = NordicGoldBright, fontWeight = FontWeight.SemiBold)
+    }
+
     // Category filter pills
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -963,32 +972,50 @@ private fun ParentAppsSubTab(
         }
     }
 
-    // Selected Category Quick Limit Slider
+    // Selected Category Quick Limit Slider + Explicit Confirm
     selectedCategory?.let { cat ->
         val limit = categoryLimits.firstOrNull { it.category == cat } ?: CategoryLimit(cat)
-        var sliderValue by remember(cat, limit.dailyLimitMinutes) {
-            mutableStateOf(if (limit.dailyLimitMinutes < 0) 180f else limit.dailyLimitMinutes.toFloat())
+        var isUnlimited by remember(cat, limit.dailyLimitMinutes) {
+            mutableStateOf(limit.dailyLimitMinutes < 0)
         }
+        var sliderValue by remember(cat, limit.dailyLimitMinutes) {
+            mutableStateOf(if (limit.dailyLimitMinutes < 0) 60f else limit.dailyLimitMinutes.coerceIn(15, 240).toFloat())
+        }
+        val snappedMinutes = ((sliderValue / 15f).toInt() * 15).coerceIn(15, 240)
         ParentCard {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Limit pre ${cat.labelSk}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
                 Text(
-                    text = if (limit.dailyLimitMinutes < 0) "Bez limitu" else "${limit.dailyLimitMinutes} min",
+                    text = if (isUnlimited) "Bez limitu" else "$snappedMinutes min",
                     style = MaterialTheme.typography.labelLarge,
                     color = NordicGoldBright,
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Slider(
-                value = sliderValue,
-                onValueChange = { sliderValue = it },
-                onValueChangeFinished = {
-                    val mins = sliderValue.toInt()
-                    onUpdateCategoryLimit(limit.copy(dailyLimitMinutes = if (mins >= 180) -1 else mins))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Bez limitu", style = MaterialTheme.typography.bodySmall, color = NordicCream)
+                Switch(
+                    checked = isUnlimited,
+                    onCheckedChange = { isUnlimited = it },
+                    colors = SwitchDefaults.colors(checkedThumbColor = NordicCarbon, checkedTrackColor = NordicSuccess),
+                )
+            }
+            if (!isUnlimited) {
+                Slider(
+                    value = sliderValue,
+                    onValueChange = { sliderValue = it },
+                    valueRange = 15f..240f,
+                    steps = 14,
+                    colors = SliderDefaults.colors(thumbColor = NordicGold, activeTrackColor = NordicGold),
+                )
+            }
+            Button(
+                onClick = {
+                    onUpdateCategoryLimit(limit.copy(dailyLimitMinutes = if (isUnlimited) -1 else snappedMinutes))
                 },
-                valueRange = 0f..180f,
-                colors = SliderDefaults.colors(thumbColor = NordicGold, activeTrackColor = NordicGold),
-            )
+                colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Potvrdiť", fontWeight = FontWeight.Bold) }
         }
     }
 
@@ -1683,24 +1710,26 @@ private fun ParentStatBox(label: String, value: String, color: Color, modifier: 
 private fun AddQuestDialog(onDismiss: () -> Unit, onSave: (String, String, Int, Int, Int, Boolean) -> Unit) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var xp by remember { mutableStateOf("30") }
-    var coins by remember { mutableStateOf("15") }
-    var minutes by remember { mutableStateOf("15") }
+    var xp by remember { mutableStateOf(30f) }
+    var coins by remember { mutableStateOf(15f) }
+    var minutes by remember { mutableStateOf(15f) }
     var requiresPhoto by remember { mutableStateOf(true) }
+
+    val xpVal = ((xp / 10f).toInt() * 10).coerceIn(10, 200)
+    val coinsVal = ((coins / 5f).toInt() * 5).coerceIn(5, 100)
+    val minutesVal = ((minutes / 5f).toInt() * 5).coerceIn(0, 120)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NordicSurface,
         title = { Text("Nová úloha", color = NordicCream, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Názov úlohy") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Popis (voliteľné)") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = xp, onValueChange = { xp = it.filter(Char::isDigit) }, label = { Text("XP") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Time Gems") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = { Text("Min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                }
+                LabeledSlider("XP odmena", "$xpVal XP", xp, 10f..200f, { xp = it })
+                LabeledSlider("Time Gems", "$coinsVal 💎", coins, 5f..100f, { coins = it })
+                LabeledSlider("Bonus minúty", "+$minutesVal min", minutes, 0f..120f, { minutes = it })
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Vyžadovať fotku", style = MaterialTheme.typography.bodyMedium, color = NordicCream)
                     Switch(checked = requiresPhoto, onCheckedChange = { requiresPhoto = it })
@@ -1709,10 +1738,10 @@ private fun AddQuestDialog(onDismiss: () -> Unit, onSave: (String, String, Int, 
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title.trim(), description.trim(), xp.toIntOrNull() ?: 30, coins.toIntOrNull() ?: 15, minutes.toIntOrNull() ?: 15, requiresPhoto) },
+                onClick = { onSave(title.trim(), description.trim(), xpVal, coinsVal, minutesVal, requiresPhoto) },
                 enabled = title.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) { Text("Pridať", fontWeight = FontWeight.Bold) }
+            ) { Text("Potvrdiť", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
     )
@@ -1726,8 +1755,11 @@ private fun RewardEditorDialog(
 ) {
     var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember(initial?.id) { mutableStateOf(initial?.description.orEmpty()) }
-    var cost by remember(initial?.id) { mutableStateOf((initial?.costCoins ?: 40).toString()) }
-    var minutes by remember(initial?.id) { mutableStateOf((initial?.bonusMinutes ?: 30).toString()) }
+    var cost by remember(initial?.id) { mutableStateOf((initial?.costCoins ?: 40).coerceIn(5, 200).toFloat()) }
+    var minutes by remember(initial?.id) { mutableStateOf((initial?.bonusMinutes ?: 30).coerceIn(0, 120).toFloat()) }
+
+    val costVal = ((cost / 5f).toInt() * 5).coerceIn(5, 200)
+    val minutesVal = ((minutes / 5f).toInt() * 5).coerceIn(0, 120)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1740,28 +1772,19 @@ private fun RewardEditorDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Názov odmeny") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Popis (voliteľné)") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = cost, onValueChange = { cost = it.filter(Char::isDigit) }, label = { Text("Cena (Time Gems)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = minutes, onValueChange = { minutes = it.filter(Char::isDigit) }, label = { Text("Bonus min") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                }
+                LabeledSlider("Cena (Time Gems)", "$costVal 💎", cost, 5f..200f, { cost = it })
+                LabeledSlider("Bonus minúty", "+$minutesVal min", minutes, 0f..120f, { minutes = it })
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSave(
-                        title.trim(),
-                        description.trim(),
-                        cost.toIntOrNull() ?: 40,
-                        minutes.toIntOrNull() ?: 0,
-                    )
-                },
+                onClick = { onSave(title.trim(), description.trim(), costVal, minutesVal) },
                 enabled = title.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) { Text("Uložiť", fontWeight = FontWeight.Bold) }
+            ) { Text("Potvrdiť", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
     )
@@ -1813,15 +1836,18 @@ private fun AddParentHabitDialog(
     var title by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(HabitKind.HABIT) }
-    var xp by remember { mutableStateOf("20") }
-    var coins by remember { mutableStateOf("15") }
+    var xp by remember { mutableStateOf(20f) }
+    var coins by remember { mutableStateOf(15f) }
+
+    val xpVal = ((xp / 5f).toInt() * 5).coerceIn(10, 150)
+    val coinsVal = ((coins / 5f).toInt() * 5).coerceIn(0, 100)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NordicSurface,
         title = { Text("Nový návyk od rodiča", color = NordicCream, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Názov") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Poznámka pre dieťa") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1829,18 +1855,16 @@ private fun AddParentHabitDialog(
                         FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.labelSk) })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = xp, onValueChange = { xp = it.filter(Char::isDigit) }, label = { Text("XP") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = coins, onValueChange = { coins = it.filter(Char::isDigit) }, label = { Text("Time Gems") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                }
+                LabeledSlider("XP odmena", "$xpVal XP", xp, 10f..150f, { xp = it })
+                LabeledSlider("Time Gems", "$coinsVal 💎", coins, 0f..100f, { coins = it })
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(title.trim(), note.trim(), kind, xp.toIntOrNull() ?: 20, coins.toIntOrNull() ?: 15) },
+                onClick = { onSave(title.trim(), note.trim(), kind, xpVal, coinsVal) },
                 enabled = title.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) { Text("Pridať", fontWeight = FontWeight.Bold) }
+            ) { Text("Potvrdiť", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
     )
@@ -1849,7 +1873,8 @@ private fun AddParentHabitDialog(
 @Composable
 private fun AddChildDialog(onDismiss: () -> Unit, onSave: (String, Int) -> Unit) {
     var name by remember { mutableStateOf("") }
-    var age by remember { mutableStateOf("10") }
+    var age by remember { mutableStateOf(10f) }
+    val ageVal = age.toInt().coerceIn(3, 18)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1858,16 +1883,44 @@ private fun AddChildDialog(onDismiss: () -> Unit, onSave: (String, Int) -> Unit)
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Meno dieťaťa") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = age, onValueChange = { age = it.filter(Char::isDigit).take(2) }, label = { Text("Vek") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                LabeledSlider("Vek dieťaťa", "$ageVal rokov", age, 3f..18f, { age = it }, steps = 14)
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name.trim(), age.toIntOrNull()?.coerceIn(3, 18) ?: 10) },
+                onClick = { onSave(name.trim(), ageVal) },
                 enabled = name.trim().isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-            ) { Text("Pridať", fontWeight = FontWeight.Bold) }
+            ) { Text("Potvrdiť", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušiť", color = NordicMuted) } },
     )
+}
+
+@Composable
+private fun LabeledSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    steps: Int = 0,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = NordicCream)
+            Text(valueLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = NordicGoldBright)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            steps = steps,
+            colors = SliderDefaults.colors(thumbColor = NordicGold, activeTrackColor = NordicGold),
+        )
+    }
 }
