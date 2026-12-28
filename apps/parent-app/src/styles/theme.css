@@ -1637,6 +1637,11 @@ details.editor-details[open] > summary {
   .main {
     padding: var(--space-5) var(--space-4) var(--space-8);
   }
+
+  .topbar {
+    margin: -20px -16px 4px;
+    padding: 12px 16px;
+  }
 }
 
 /* Mobile Breakpoint: 1-column stack */
@@ -1645,13 +1650,18 @@ details.editor-details[open] > summary {
     grid-template-columns: 1fr;
   }
 
+  .bento-grid > .span-12,
+  .bento-grid > .span-8,
+  .bento-grid > .span-6,
+  .bento-grid > .span-4,
+  .bento-grid > .span-3,
   .bento-grid > *,
   .span-12,
   .span-8,
   .span-6,
   .span-4,
   .span-3 {
-    grid-column: span 1 / span 1;
+    grid-column: 1 / -1 !important;
   }
 
   .kpi-grid,
