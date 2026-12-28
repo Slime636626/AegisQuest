@@ -6,40 +6,52 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
-        <!-- Dark: Nordic Carbon & Gold (strictly zero dark navy) -->
+        <!-- Dark: Nordic Carbon & Gold 4-Level Tonal Surface Ladder (ZERO dark navy) -->
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="AqCanvasBrush" Color="#141413" />
-          <SolidColorBrush x:Key="AqSurfaceBrush" Color="#20201E" />
-          <SolidColorBrush x:Key="AqElevatedBrush" Color="#292926" />
-          <SolidColorBrush x:Key="AqBorderBrush" Color="#34342F" />
+          <SolidColorBrush x:Key="AqCanvasBrush" Color="#111110" />
+          <SolidColorBrush x:Key="AqSidebarBrush" Color="#161614" />
+          <SolidColorBrush x:Key="AqSurfaceBrush" Color="#1C1C1A" />
+          <SolidColorBrush x:Key="AqSubtleBrush" Color="#242421" />
+          <SolidColorBrush x:Key="AqElevatedBrush" Color="#2B2B27" />
+          <SolidColorBrush x:Key="AqBorderBrush" Color="#2A2A27" />
           <SolidColorBrush x:Key="AqInkBrush" Color="#F5F5F0" />
-          <SolidColorBrush x:Key="AqInkMutedBrush" Color="#A8A8A0" />
+          <SolidColorBrush x:Key="AqInkSecondaryBrush" Color="#B8B8B0" />
+          <SolidColorBrush x:Key="AqInkMutedBrush" Color="#86867E" />
+          <SolidColorBrush x:Key="AqInkFaintBrush" Color="#5C5C55" />
           <SolidColorBrush x:Key="AqGoldBrush" Color="#EAB308" />
           <SolidColorBrush x:Key="AqGoldBrightBrush" Color="#FACC15" />
           <SolidColorBrush x:Key="AqGoldDarkBrush" Color="#CA8A04" />
+          <SolidColorBrush x:Key="AqGoldSoftBrush" Color="#21EAB308" />
           <SolidColorBrush x:Key="AqPurpleBrush" Color="#C084FC" />
           <SolidColorBrush x:Key="AqOrangeBrush" Color="#F97316" />
           <SolidColorBrush x:Key="AqGreenBrush" Color="#22C55E" />
           <SolidColorBrush x:Key="AqSafeGreenBrush" Color="#15803D" />
           <SolidColorBrush x:Key="AqDangerBrush" Color="#EF4444" />
+          <SolidColorBrush x:Key="AqDangerSoftBrush" Color="#24EF4444" />
         </ResourceDictionary>
 
-        <!-- Light: Nordic Warm Paper & Gold -->
+        <!-- Light: Nordic Warm Paper & Gold 4-Level Tonal Surface Ladder -->
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="AqCanvasBrush" Color="#F7F6F2" />
+          <SolidColorBrush x:Key="AqCanvasBrush" Color="#F5F4F0" />
+          <SolidColorBrush x:Key="AqSidebarBrush" Color="#EFECE6" />
           <SolidColorBrush x:Key="AqSurfaceBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="AqElevatedBrush" Color="#EFEDE7" />
-          <SolidColorBrush x:Key="AqBorderBrush" Color="#DDD9CE" />
+          <SolidColorBrush x:Key="AqSubtleBrush" Color="#F2F0EA" />
+          <SolidColorBrush x:Key="AqElevatedBrush" Color="#E9E6DE" />
+          <SolidColorBrush x:Key="AqBorderBrush" Color="#E2DFD7" />
           <SolidColorBrush x:Key="AqInkBrush" Color="#141413" />
-          <SolidColorBrush x:Key="AqInkMutedBrush" Color="#57564F" />
+          <SolidColorBrush x:Key="AqInkSecondaryBrush" Color="#42413C" />
+          <SolidColorBrush x:Key="AqInkMutedBrush" Color="#6E6D66" />
+          <SolidColorBrush x:Key="AqInkFaintBrush" Color="#9B9990" />
           <SolidColorBrush x:Key="AqGoldBrush" Color="#CA8A04" />
           <SolidColorBrush x:Key="AqGoldBrightBrush" Color="#A16207" />
           <SolidColorBrush x:Key="AqGoldDarkBrush" Color="#A16207" />
+          <SolidColorBrush x:Key="AqGoldSoftBrush" Color="#1FCA8A04" />
           <SolidColorBrush x:Key="AqPurpleBrush" Color="#7E22CE" />
           <SolidColorBrush x:Key="AqOrangeBrush" Color="#C2410C" />
           <SolidColorBrush x:Key="AqGreenBrush" Color="#15803D" />
           <SolidColorBrush x:Key="AqSafeGreenBrush" Color="#15803D" />
           <SolidColorBrush x:Key="AqDangerBrush" Color="#DC2626" />
+          <SolidColorBrush x:Key="AqDangerSoftBrush" Color="#1FDC2626" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -53,14 +65,54 @@
       <Setter Property="Foreground" Value="{DynamicResource AqInkBrush}" />
     </Style>
 
+    <!-- Typography scale -->
+    <Style Selector="TextBlock.h1">
+      <Setter Property="FontSize" Value="26" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.h2">
+      <Setter Property="FontSize" Value="18" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.kpi">
+      <Setter Property="FontSize" Value="32" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource AqGoldBrightBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkMutedBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.muted">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkMutedBrush}" />
+    </Style>
+
+    <!-- Elevated surface card (no nested bordered cards inside!) -->
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource AqSurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Padding" Value="18" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="20" />
     </Style>
 
+    <!-- Inset grouped row (hairline bottom divider instead of box soup) -->
+    <Style Selector="Border.inset-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="4,12" />
+    </Style>
+
+    <!-- 3-Tier Button Hierarchy -->
     <Style Selector="Button.gold">
       <Setter Property="Background" Value="{DynamicResource AqGoldBrush}" />
       <Setter Property="Foreground" Value="#141413" />
@@ -71,7 +123,7 @@
 
     <Style Selector="Button.gold:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AqGoldBrightBrush}" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="Foreground" Value="#141413" />
     </Style>
 
     <Style Selector="Button.secondary">
@@ -83,19 +135,36 @@
       <Setter Property="Padding" Value="14,9" />
     </Style>
 
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkSecondaryBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,7" />
+    </Style>
+
     <Style Selector="Button.danger">
-      <Setter Property="Background" Value="{DynamicResource AqDangerBrush}" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="Background" Value="{DynamicResource AqDangerSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AqDangerBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="14,9" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+
+    <Style Selector="Button.danger-ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AqDangerBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,7" />
     </Style>
 
     <Style Selector="TextBox">
-      <Setter Property="Background" Value="{DynamicResource AqCanvasBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AqSubtleBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AqInkBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,9" />
     </Style>
   </Application.Styles>
 </Application>

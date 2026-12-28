@@ -1,12 +1,105 @@
-# AegisQuest UI Design System & Grid Rules
+# AegisQuest Master UI/UX Design Rulebook
 
-These rules are **mandatory** across **Parent Web (`apps/parent-app`)**, **Android Jetpack Compose (`agents/android-dpc`)**, and **Desktop Avalonia (`apps/desktop-native`)**.
+> **"Shield for Parents, Adventure for Kids." / „Štít pre rodičov, dobrodružstvo pre deti."**
+>
+> **Mandatory** across **Parent Web (`apps/parent-app`)**, **Android Jetpack Compose (`agents/android-dpc`)**, and **Desktop Avalonia (`apps/desktop-native`)**.
+>
+> Synthesizes **4 authoritative design rulebooks** into one calm, high-craft system so AegisQuest never looks scattered ("rozlietané"), border-heavy, or visually loud:
+> 1. **Refactoring UI** (Adam Wathan & Steve Schoger) — weight/contrast hierarchy, constrained spacing, no border soup, strict button hierarchy, layered shadows.
+> 2. **Apple Human Interface Guidelines (HIG 2025/2026)** — deference & clarity, translucent frosted glass chrome, Inset Grouped Lists, 4-tier label hierarchy, base vs elevated surfaces.
+> 3. **Linear / Vercel Geist / Stripe Dashboard Craft** — 4-level tonal surface ladder, single Gold accent discipline, tight display tracking, tabular numerals, glowing status dots, tinted active nav pills, `120ms` micro-interactions.
+> 4. **Material Design 3 (M3) Canonical Layout & Surface Containers** — `surfaceContainerLowest..Highest` mapping for Compose/Avalonia, M3 type scale, strict `8dp` grid, `HorizontalDivider` inset rows, one prominent action per screen.
 
 ---
 
-## 1. 8px Spatial Rhythm
+## 1. Visual Philosophy & The 4 Rulebooks
 
-All padding, margins, gaps, and component spacing MUST derive from the 8px spatial scale. Arbitrary magic pixel values are forbidden.
+### 1.1 Refactoring UI Principles
+- **Hierarchy via Weight & Contrast, Not Just Size:** Differentiate primary, secondary, and tertiary info using font weight (`600` / `500` / `400`) and our **4-tier ink ladder** before increasing font size.
+- **Generous Constrained Whitespace:** Start with too much whitespace and tighten deliberately. Every gap uses the `8px` spatial scale — never arbitrary magic pixel values.
+- **Kill Card-Inside-Card Border Soup:** **NEVER** nest a bordered card inside another bordered card. Inside a `.card`, group related rows with **Inset Grouped Lists** using subtle `1px` internal hairlines (`border-bottom: 1px solid var(--border)`). Use a tonal fill (`--bg-subtle`), not an extra box outline, when subtle grouping is needed.
+- **Strict 3-Tier Button Hierarchy:** Maximum **1 solid primary Gold CTA** per screen/section. Row actions use calm secondary or ghost buttons; destructive list actions use muted danger ghost buttons.
+- **Layered Diffuse Shadows & Optical Alignment:** Never use a single harsh black drop-shadow. Pair a tight contact shadow with a broad soft ambient shadow (light mode) or crisp inner top-rim highlight (dark mode). Align icons and text optically rather than relying blindly on bounding boxes.
+
+### 1.2 Apple HIG (2025/2026)
+- **Deference & Clarity:** Content comes first; chrome recedes quietly into the background.
+- **Translucent Frosted Glass Chrome:**
+  - Sticky topbar: `backdrop-filter: blur(14px)` over a translucent canvas tint (`rgba(17, 17, 16, 0.78)` dark / `rgba(245, 244, 240, 0.80)` light) + `1px` bottom hairline.
+  - Modal backdrops: `backdrop-filter: blur(8px)` over a soft neutral scrim.
+- **Inset Grouped Lists:** Rounded outer container with flush rows separated by inset `1px` hairline dividers (no divider on the last row).
+- **4-Tier Semantic Label Hierarchy:** Primary (`--text-primary`), Secondary (`--text-secondary`), Tertiary/Muted (`--text-muted`), Quaternary/Faint (`--text-faint`).
+- **Base vs Elevated Surfaces:** Native Dark / Light / System parity with consistent semantic role mapping and minimum **`44px`** (Web/Desktop) / **`48dp`** (Android) touch targets.
+
+### 1.3 Linear / Vercel Geist / Stripe Dashboard Craft
+- **Single Gold Accent Discipline:** Gold (`#EAB308` / `#FACC15` dark, `#CA8A04` / `#A16207` light) is reserved strictly for the primary CTA, active nav indicator, coin rewards, and focus rings — never sprayed across decorative headings or unrelated boxes.
+- **Tight Display Tracking & Tabular Numerals:** `-0.028em` letter-spacing on page headlines and KPI numerals; `font-weight: 500/600` (avoid clunky `800/900` everywhere); `font-variant-numeric: tabular-nums` on every timer, KPI, currency balance, limit, and pairing code; monospace (`ui-monospace`) for codes and metadata.
+- **Glowing Status Dots:** `8px` semantic indicator dots paired with soft tinted status pills (subtle translucent fill + subtle glow on live/online states).
+- **Calm Sidebar Navigation:** Active item uses a **tinted pill** (`rgba(234, 179, 8, 0.13)`) + crisp gold icon/text + **`3px` left accent indicator** — **NO** loud solid yellow brick.
+- **Crisp Micro-Interactions:** `120ms cubic-bezier(0.2, 0, 0, 1)` on hover, press, focus, and state transitions. Always honor `prefers-reduced-motion: reduce`.
+
+### 1.4 Material Design 3 (M3) Canonical Layout & Surface Containers
+- Map M3 `surfaceContainerLowest..Highest` directly to AegisQuest's 4-level tonal ladder (Section 2).
+- M3 type scale (`Display`, `Headline`, `Title`, `Body`, `Label`) with tight negative tracking on `Display` / `Headline`.
+- Strict `8dp` spatial rhythm, `HorizontalDivider` inset list rows (`paddingStart` aligned with text start), and **one prominent action per screen**.
+
+---
+
+## 2. 4-Level Tonal Surface Ladder & Semantic Tokens
+
+> **HARD PROHIBITION:** Legacy dark navy colors (`#0F172A`, `#1E1B4B`) and hardcoded leaked light hexes (`#F4F4F0`, `#EAEAE3`, `#FECACA`) are **strictly forbidden** in component rules across all platforms. Always reference semantic tokens.
+
+### 2.1 Dark Mode — Nordic Carbon & Gold (Default / Child Space)
+
+| Level / Role | CSS Token | Hex / Value | M3 Role (Compose / Avalonia) |
+| :--- | :--- | :--- | :--- |
+| **L0 — Canvas** | `--bg-canvas` | `#111110` | `surfaceContainerLowest` |
+| **Ambient Glow** | `--bg-ambient` | `radial-gradient(ellipse 80% 40% at 50% -10%, rgba(234, 179, 8, 0.055), transparent 70%)` | Top window backdrop overlay |
+| **L1 — Sidebar** | `--bg-sidebar` | `#161614` | `surfaceContainerLow` |
+| **L2 — Surface (Cards)** | `--bg-surface` | `#1C1C1A` | `surfaceContainer` |
+| **L2 Hairline & Rim** | `--border` / `--card-rim` | `rgba(255, 255, 255, 0.075)` / `inset 0 1px 0 rgba(255, 255, 255, 0.04)` | `outlineVariant` |
+| **L3 — Subtle (Inset / Hover / Tracks)** | `--bg-subtle` | `#242421` | `surfaceContainerHigh` |
+| **L4 — Elevated (Active / Secondary Btn)** | `--bg-elevated` | `#2B2B27` | `surfaceContainerHighest` |
+| **Ink 1 — Primary** | `--text-primary` | `#F5F5F0` | `onSurface` |
+| **Ink 2 — Secondary** | `--text-secondary` | `#B8B8B0` | `onSurfaceVariant` |
+| **Ink 3 — Muted (Tertiary)** | `--text-muted` | `#86867E` | `outline` |
+| **Ink 4 — Faint (Quaternary)** | `--text-faint` | `#5C5C55` | Disabled / decorative |
+| **Gold Primary / Bright** | `--gold` / `--gold-bright` | `#EAB308` / `#FACC15` | `primary` |
+| **Gold Soft Nav Pill** | `--gold-soft` | `rgba(234, 179, 8, 0.13)` | `primaryContainer` |
+| **On Gold** | `--on-gold` | `#141413` | `onPrimary` |
+
+### 2.2 Light Mode — Nordic Warm Paper & Gold (Parent Light Option)
+
+| Level / Role | CSS Token | Hex / Value | M3 Role (Compose / Avalonia) |
+| :--- | :--- | :--- | :--- |
+| **L0 — Canvas** | `--bg-canvas` | `#F5F4F0` | `surfaceContainerLowest` |
+| **L1 — Sidebar** | `--bg-sidebar` | `#EFECE6` | `surfaceContainerLow` |
+| **L2 — Surface (Cards)** | `--bg-surface` | `#FFFFFF` | `surfaceContainer` |
+| **L2 Hairline & Shadow** | `--border` / `--shadow-card` | `rgba(20, 20, 19, 0.08)` / `0 1px 2px rgba(20,20,19,0.04), 0 8px 24px -4px rgba(20,20,19,0.06)` | `outlineVariant` |
+| **L3 — Subtle (Inset / Hover / Tracks)** | `--bg-subtle` | `#F2F0EA` | `surfaceContainerHigh` |
+| **L4 — Elevated (Active / Secondary Btn)** | `--bg-elevated` | `#E9E6DE` | `surfaceContainerHighest` |
+| **Ink 1 — Primary** | `--text-primary` | `#141413` | `onSurface` |
+| **Ink 2 — Secondary** | `--text-secondary` | `#42413C` | `onSurfaceVariant` |
+| **Ink 3 — Muted (Tertiary)** | `--text-muted` | `#6E6D66` | `outline` |
+| **Ink 4 — Faint (Quaternary)** | `--text-faint` | `#9B9990` | Disabled / decorative |
+| **Gold Primary / Strong** | `--gold` / `--gold-strong` | `#CA8A04` / `#A16207` | `primary` |
+| **Gold Soft Nav Pill** | `--gold-soft` | `rgba(202, 138, 4, 0.12)` | `primaryContainer` |
+| **On Gold** | `--on-gold` | `#141413` (on `#EAB308` CTA fill) | `onPrimary` |
+
+---
+
+## 3. Strict 3-Tier Button Hierarchy
+
+| Tier | Class / Role | Visual Spec | Usage Cap |
+| :--- | :--- | :--- | :--- |
+| **Tier 1 — Primary** | `.btn-primary` | Solid Gold (`#EAB308`) fill, `--on-gold` (`#141413`) ink, `font-weight: 600` | **Max 1 per screen/section** (e.g., Save, Create Quest, Approve) |
+| **Tier 2 — Secondary** | `.btn-secondary` | `--bg-elevated` / `--bg-surface` fill, `1px solid var(--border-strong)`, `--text-primary` ink | Row confirmations, Cancel, Retake Photo, Filters |
+| **Tier 3 — Ghost / Danger Ghost** | `.btn-ghost` / `.btn-danger-ghost` | Transparent fill; muted text (`--text-secondary` or muted danger red), soft tint on hover only | Inline row actions, Delete/Remove inside grouped lists (avoid screaming solid red buttons in lists) |
+
+---
+
+## 4. 8px Spatial Rhythm
+
+All padding, margins, gaps, and component spacing MUST derive from the `8px` spatial scale. Arbitrary magic pixel values are forbidden.
 
 | Token | Value | Primary Usage |
 | :--- | :--- | :--- |
@@ -20,7 +113,7 @@ All padding, margins, gaps, and component spacing MUST derive from the 8px spati
 
 ---
 
-## 2. 12-Column Responsive Bento Grid (Web)
+## 5. 12-Column Responsive Bento Grid (Web)
 
 - Root page canvas: `max-width: var(--max-content)` (`1240px`), centered horizontally with consistent outer gutter.
 - `.bento-grid`:
@@ -36,13 +129,13 @@ All padding, margins, gaps, and component spacing MUST derive from the 8px spati
 
 ---
 
-## 3. Standardized Card Anatomy
+## 6. Standardized Card Anatomy
 
-Every `.card` MUST follow one authoritative surface contract:
+Every `.card` MUST follow one authoritative surface contract (NO nested bordered cards inside `.card`!):
 
 - **Border radius:** `18px`
 - **Padding:** `20px 24px` (`var(--space-5) var(--space-6)`)
-- **Border:** `1px solid var(--border)`
+- **Surface:** `background: var(--bg-surface); border: 1px solid var(--border);` + `--card-rim` (dark) or `--shadow-card` (light).
 - **Grid cell height:** `height: 100%` inside `.bento-grid` with `display: flex; flex-direction: column; gap: 14px;`
 - **Three predictable zones:**
   1. `.card-head` — Title (plus optional `.card-subtitle` / `.eyebrow`) on the left, right-aligned action or status pill (`.card-head-meta`).
@@ -51,41 +144,34 @@ Every `.card` MUST follow one authoritative surface contract:
 
 ---
 
-## 4. Fixed-Rail Dense Rows (No Scattering)
+## 7. Fixed-Rail Dense Rows (No Scattering)
 
 Controls MUST snap to predictable vertical column rails regardless of label length:
 
-- **`.kpi-grid`** — 4 equal-height `.kpi-card` metric tiles with `font-variant-numeric: tabular-nums`.
+- **`.kpi-grid`** — 4 equal-height `.kpi-card` metric tiles with `font-variant-numeric: tabular-nums` and `-0.028em` display tracking.
 - **`.app-row-grid`** — Fixed CSS grid columns: `app identity & category | slider + live badge | confirm + toggle/status`.
 - **`.cat-row-grid`** — Fixed CSS grid columns: `category name & count | slider + badge | confirm`.
-- **`.setting-row`** — Left-aligned label + subtitle, right-aligned control, `min-height: 52px`, subtle hairline divider.
+- **`.setting-row`** — Inset grouped list row: left-aligned label + subtitle, right-aligned control, `min-height: 52px`, single `1px` bottom hairline divider (none on last row).
 - **`.form-grid` / `.form-grid-3`** — Structured, labelled `.field` inputs (never loose unaligned inputs).
-- **`.tile-grid-2` / `.tile-grid-3` / `.tile-grid-4`** — Equal-height cards for routines, shop items, children, devices, and web preset toggles.
+- **`.tile-grid-2` / `.tile-grid-3` / `.tile-grid-4`** — Equal-height tiles for routines, shop items, children, devices, and web preset toggles.
 
 ---
 
-## 5. Zero Inline Layout Sprawl
+## 8. Zero Inline Layout Sprawl
 
-- Inline `style="..."` attributes are **forbidden** for layout, spacing, typography, or colors in `apps/parent-app/src/app.ts`.
+- Inline `style="..."` attributes are **forbidden** for layout, spacing, typography, or colors in `apps/parent-app/src/app.ts` (keep count **`<= 15`**).
 - Inline `style="..."` is permitted **ONLY** for runtime-computed data values (e.g., `width:${pct}%` on progress bar fills, dynamic color tint variables, or map container height).
 - All structural and visual styling MUST live in semantic classes inside `apps/parent-app/src/styles/theme.css`.
 
 ---
 
-## 6. Nordic Carbon & Gold (Dark) + Warm Paper & Gold (Light) Tokens
+## 9. Accessibility, Typography & Ergonomics
 
-- All backgrounds, surfaces, borders, text, alerts, and previews MUST reference semantic CSS custom properties (`--bg-canvas`, `--bg-surface`, `--bg-subtle`, `--border`, `--border-strong`, `--text-primary`, `--gold`, `--on-gold`, `--danger-border`, etc.).
-- Hardcoded light surface/border hexes (e.g., `#F4F4F0`, `#EAEAE3`, `#FECACA`) are **forbidden** inside component rules.
-- Legacy dark navy colors (`#0F172A`, `#1E1B4B`) are **strictly forbidden** across all platforms.
-- Both Automatic System theme and explicit Dark/Light overrides MUST render cleanly with accessible contrast.
-
----
-
-## 7. Accessibility & Ergonomics
-
-- **Touch targets:** Minimum `44px` height/width for all interactive buttons, toggles, and chips.
+- **Type Scale:** Display/KPI (`28–32px`, `weight: 600`, `letter-spacing: -0.028em`), Headline (`20–24px`, `weight: 600`, `letter-spacing: -0.02em`), Title (`15–17px`, `weight: 600`), Body (`14–15px`, `weight: 400`, `line-height: 1.5`), Label/Meta (`12–13px`, `weight: 500`).
+- **Touch targets:** Minimum **`44px`** (Web/Desktop) / **`48dp`** (Android) height/width for all interactive buttons, toggles, and chips.
 - **Tabular numbers:** `font-variant-numeric: tabular-nums` on all countdown timers, counters, limits, percentages, and currency balances.
 - **Focus visibility:** Clear `:focus-visible` gold focus ring on every interactive control.
-- **Reduced motion:** Respect `@media (prefers-reduced-motion: reduce)` for transitions and animations.
+- **Micro-interactions & Reduced Motion:** Default transition `120ms cubic-bezier(0.2, 0, 0, 1)`; always respect `@media (prefers-reduced-motion: reduce)`.
 - **3-Click Rule:** Core parent actions (block/allow app, adjust limit, approve request, toggle routine) MUST be reachable in `<= 3` clicks.
 - **Sliders + Confirm:** Prefer visual sliders paired with an explicit confirm button over raw numeric text inputs for time limits.
+- **Kid-Friendly Language (Child UI):** Zero technical jargon (`IPC`, `ES256`, `Nonce`, `Policy Version`, `Geofence`, `Device ID`, `SSID`, `DNS`, `SNI`, `DoH`, `QUIC`, `VPN`, `android-webview`, `Offline náhľad`, `Agent nedostupný`).

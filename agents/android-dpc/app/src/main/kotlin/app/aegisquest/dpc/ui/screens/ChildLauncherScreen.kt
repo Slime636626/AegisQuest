@@ -545,9 +545,9 @@ private fun androidx.compose.foundation.layout.RowScope.ChildNavItem(
             )
         },
         colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = NordicCarbon,
+            selectedIconColor = NordicGoldBright,
             selectedTextColor = NordicGoldBright,
-            indicatorColor = NordicGold,
+            indicatorColor = NordicGold.copy(alpha = 0.14f),
             unselectedIconColor = NordicMuted,
             unselectedTextColor = NordicMuted,
         ),

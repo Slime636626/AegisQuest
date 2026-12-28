@@ -665,9 +665,9 @@ private fun androidx.compose.foundation.layout.RowScope.ParentNavItem(
             )
         },
         colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = NordicCarbon,
+            selectedIconColor = NordicGoldBright,
             selectedTextColor = NordicGoldBright,
-            indicatorColor = NordicGold,
+            indicatorColor = NordicGold.copy(alpha = 0.14f),
             unselectedIconColor = NordicMuted,
             unselectedTextColor = NordicMuted,
         ),
@@ -1728,10 +1728,10 @@ private fun ParentCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(NordicSurface, RoundedCornerShape(18.dp))
-            .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         content()
     }
@@ -1741,12 +1741,12 @@ private fun ParentCard(content: @Composable () -> Unit) {
 private fun ParentStatBox(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .background(NordicSurface, RoundedCornerShape(18.dp))
-            .border(1.dp, NordicBorder, RoundedCornerShape(18.dp))
-            .padding(16.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = color)
         Text(label, style = MaterialTheme.typography.labelSmall, color = NordicMuted)
     }
 }

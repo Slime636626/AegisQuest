@@ -3,6 +3,7 @@ package app.aegisquest.dpc.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -13,6 +14,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 enum class ThemePreference {
@@ -31,50 +35,137 @@ fun resolveDarkTheme(
 }
 
 data class AegisColorPalette(
-    val carbon: Color,
+    val surfaceLowest: Color,
+    val surfaceLow: Color,
     val surface: Color,
-    val surfaceElevated: Color,
-    val border: Color,
+    val surfaceSubtle: Color,
+    val surfaceHigh: Color,
+    val hairline: Color,
+    val inkPrimary: Color,
+    val inkSecondary: Color,
+    val inkMuted: Color,
+    val inkFaint: Color,
     val gold: Color,
     val goldBright: Color,
     val purple: Color,
     val orange: Color,
-    val cream: Color,
-    val muted: Color,
     val danger: Color,
     val success: Color,
-)
+) {
+    // Backward-compatible semantic aliases
+    val carbon: Color get() = surfaceLowest
+    val surfaceElevated: Color get() = surfaceHigh
+    val border: Color get() = hairline
+    val cream: Color get() = inkPrimary
+    val muted: Color get() = inkMuted
+}
 
-// Nordic Carbon & Gold Dark Palette
+// Dark Mode — Nordic Carbon & Gold (4-level tonal ladder, ZERO dark navy)
 val DarkAegisPalette = AegisColorPalette(
-    carbon = Color(0xFF141413),
-    surface = Color(0xFF20201E),
-    surfaceElevated = Color(0xFF292926),
-    border = Color(0xFF34342F),
+    surfaceLowest = Color(0xFF111110),
+    surfaceLow = Color(0xFF161614),
+    surface = Color(0xFF1C1C1A),
+    surfaceSubtle = Color(0xFF242421),
+    surfaceHigh = Color(0xFF2B2B27),
+    hairline = Color(0x14FFFFFF), // ~7.8% white hairline
+    inkPrimary = Color(0xFFF5F5F0),
+    inkSecondary = Color(0xFFB8B8B0),
+    inkMuted = Color(0xFF86867E),
+    inkFaint = Color(0xFF5C5C55),
     gold = Color(0xFFEAB308),
     goldBright = Color(0xFFFACC15),
     purple = Color(0xFFC084FC),
     orange = Color(0xFFF97316),
-    cream = Color(0xFFF5F5F0),
-    muted = Color(0xFFA8A8A0),
     danger = Color(0xFFEF4444),
     success = Color(0xFF22C55E),
 )
 
-// Nordic Warm Paper & Gold Light Palette
+// Light Mode — Nordic Warm Paper & Gold (4-level tonal ladder)
 val LightAegisPalette = AegisColorPalette(
-    carbon = Color(0xFFF7F6F2),
+    surfaceLowest = Color(0xFFF5F4F0),
+    surfaceLow = Color(0xFFEFECE6),
     surface = Color(0xFFFFFFFF),
-    surfaceElevated = Color(0xFFEFEDE7),
-    border = Color(0xFFDDD9CE),
+    surfaceSubtle = Color(0xFFF2F0EA),
+    surfaceHigh = Color(0xFFE9E6DE),
+    hairline = Color(0x16141413), // ~8.6% carbon hairline
+    inkPrimary = Color(0xFF141413),
+    inkSecondary = Color(0xFF42413C),
+    inkMuted = Color(0xFF6E6D66),
+    inkFaint = Color(0xFF9B9990),
     gold = Color(0xFFCA8A04),
     goldBright = Color(0xFFA16207),
     purple = Color(0xFF7E22CE),
     orange = Color(0xFFC2410C),
-    cream = Color(0xFF141413),
-    muted = Color(0xFF57564F),
     danger = Color(0xFFDC2626),
     success = Color(0xFF15803D),
+)
+
+val AegisTypography = Typography(
+    displayLarge = TextStyle(
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.9).sp,
+    ),
+    headlineLarge = TextStyle(
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.7).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.4).sp,
+    ),
+    titleLarge = TextStyle(
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleMedium = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.2).sp,
+    ),
+    titleSmall = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+    ),
+    bodyLarge = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Normal,
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Normal,
+    ),
+    bodySmall = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Normal,
+    ),
+    labelLarge = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
+    ),
+    labelMedium = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontWeight = FontWeight.Medium,
+    ),
 )
 
 val LocalAegisColors = staticCompositionLocalOf { DarkAegisPalette }
@@ -142,36 +233,52 @@ val NordicSuccess: Color
 
 private val AegisDarkColors = darkColorScheme(
     primary = DarkAegisPalette.gold,
-    onPrimary = DarkAegisPalette.carbon,
+    onPrimary = Color(0xFF141413),
+    primaryContainer = Color(0x21EAB308),
+    onPrimaryContainer = DarkAegisPalette.goldBright,
     secondary = DarkAegisPalette.purple,
-    onSecondary = DarkAegisPalette.carbon,
+    onSecondary = Color(0xFF141413),
     tertiary = DarkAegisPalette.orange,
-    onTertiary = DarkAegisPalette.carbon,
-    background = DarkAegisPalette.carbon,
-    onBackground = DarkAegisPalette.cream,
+    onTertiary = Color(0xFF141413),
+    background = DarkAegisPalette.surfaceLowest,
+    onBackground = DarkAegisPalette.inkPrimary,
     surface = DarkAegisPalette.surface,
-    onSurface = DarkAegisPalette.cream,
-    surfaceVariant = DarkAegisPalette.surfaceElevated,
-    onSurfaceVariant = DarkAegisPalette.muted,
-    outline = DarkAegisPalette.border,
+    onSurface = DarkAegisPalette.inkPrimary,
+    surfaceVariant = DarkAegisPalette.surfaceHigh,
+    onSurfaceVariant = DarkAegisPalette.inkSecondary,
+    surfaceContainerLowest = DarkAegisPalette.surfaceLowest,
+    surfaceContainerLow = DarkAegisPalette.surfaceLow,
+    surfaceContainer = DarkAegisPalette.surface,
+    surfaceContainerHigh = DarkAegisPalette.surfaceSubtle,
+    surfaceContainerHighest = DarkAegisPalette.surfaceHigh,
+    outline = DarkAegisPalette.inkMuted,
+    outlineVariant = DarkAegisPalette.hairline,
     error = DarkAegisPalette.danger,
-    onError = DarkAegisPalette.cream,
+    onError = DarkAegisPalette.inkPrimary,
 )
 
 private val AegisLightColors = lightColorScheme(
     primary = LightAegisPalette.gold,
     onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0x1FCA8A04),
+    onPrimaryContainer = LightAegisPalette.goldBright,
     secondary = LightAegisPalette.purple,
     onSecondary = Color(0xFFFFFFFF),
     tertiary = LightAegisPalette.orange,
     onTertiary = Color(0xFFFFFFFF),
-    background = LightAegisPalette.carbon,
-    onBackground = LightAegisPalette.cream,
+    background = LightAegisPalette.surfaceLowest,
+    onBackground = LightAegisPalette.inkPrimary,
     surface = LightAegisPalette.surface,
-    onSurface = LightAegisPalette.cream,
-    surfaceVariant = LightAegisPalette.surfaceElevated,
-    onSurfaceVariant = LightAegisPalette.muted,
-    outline = LightAegisPalette.border,
+    onSurface = LightAegisPalette.inkPrimary,
+    surfaceVariant = LightAegisPalette.surfaceHigh,
+    onSurfaceVariant = LightAegisPalette.inkSecondary,
+    surfaceContainerLowest = LightAegisPalette.surfaceLowest,
+    surfaceContainerLow = LightAegisPalette.surfaceLow,
+    surfaceContainer = LightAegisPalette.surface,
+    surfaceContainerHigh = LightAegisPalette.surfaceSubtle,
+    surfaceContainerHighest = LightAegisPalette.surfaceHigh,
+    outline = LightAegisPalette.inkMuted,
+    outlineVariant = LightAegisPalette.hairline,
     error = LightAegisPalette.danger,
     onError = Color(0xFFFFFFFF),
 )
@@ -191,9 +298,9 @@ fun AegisQuestTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 @Suppress("DEPRECATION")
-                window.statusBarColor = palette.carbon.toArgb()
+                window.statusBarColor = palette.surfaceLowest.toArgb()
                 @Suppress("DEPRECATION")
-                window.navigationBarColor = palette.surface.toArgb()
+                window.navigationBarColor = palette.surfaceLow.toArgb()
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !useDark
                 controller.isAppearanceLightNavigationBars = !useDark
@@ -204,6 +311,7 @@ fun AegisQuestTheme(
     CompositionLocalProvider(LocalAegisColors provides palette) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = AegisTypography,
             content = content,
         )
     }

@@ -894,7 +894,7 @@ export function mountParentApp(root: HTMLElement): void {
              </div>`
           : ''
       }
-      <section class="card setting-row">
+      <section class="shield-banner span-12">
         <div class="row-wrap">
           <div class="brand-mark">${icons.shield(20)}</div>
           <div>
@@ -915,25 +915,25 @@ export function mountParentApp(root: HTMLElement): void {
       </section>
 
       <div class="kpi-grid span-12">
-        <div class="card">
+        <div class="card kpi-card">
           <span class="kpi-label">${esc(gl(L, 'activeChildren'))}</span>
           <span class="kpi-value tabular">${state.children.length}</span>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <span class="kpi-label">${esc(gl(L, 'pendingApprovals'))}</span>
           <span class="kpi-value kpi-value-pending">${pendingCount()}</span>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <span class="kpi-label">${esc(gl(L, 'devicesOnline'))}</span>
           <span class="kpi-value kpi-value-safe">${onlineDevices}/${totalDevices}</span>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <span class="kpi-label">${esc(gl(L, 'blockedServices'))}</span>
           <span class="kpi-value tabular">${state.networkPolicy.blockedServices.length}</span>
         </div>
       </div>
 
-      <div class="tile-grid-2 span-12">
+      <div class="stack-lg span-8">
         ${state.children
           .map((child) => {
             const sp = poolPercent(child.sharedPool);
@@ -975,7 +975,7 @@ export function mountParentApp(root: HTMLElement): void {
                   <div class="row-wrap">
                     <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
                     <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
-                    <button class="btn" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
+                    <button class="btn btn-secondary" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
                   </div>
                 </div>
 
@@ -989,7 +989,7 @@ export function mountParentApp(root: HTMLElement): void {
                   </div>
                 </div>
 
-                <div class="stack-sm card-divider">
+                <div class="inset-group">
                   ${
                     child.devices.length === 0
                       ? `<div class="muted-text">${esc(gl(L, 'noDevicesYet'))}</div>`
@@ -999,19 +999,7 @@ export function mountParentApp(root: HTMLElement): void {
                             const dpColor =
                               dp >= 100 ? 'var(--danger)' : dp >= 80 ? 'var(--pending)' : 'var(--text-guard)';
                             return `
-                              <div class="toolbar">
-                  <div class="row-wrap">
-                    <span class="status-pill pill-neutral tabular">🪙 ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
-                    <span class="status-pill pill-pending tabular">💎 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
-                  </div>
-                  <div class="row-wrap">
-                    <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
-                    <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
-                    <button class="btn" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
-                  </div>
-                </div>
-
-                <div class="progress-wrap">
+                              <div class="inset-row progress-wrap">
                                 <div class="row text-sm">
                                   <span class="device-label">
                                     <span class="status-dot ${dev.online ? 'status-dot-online' : 'status-dot-offline'}"></span>
@@ -1037,33 +1025,33 @@ export function mountParentApp(root: HTMLElement): void {
           .join('')}
       </div>
 
-      <section class="card" aria-label="${esc(gl(L, 'parentMessageCardTitle'))}">
-        <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
-        <div class="toolbar">
-          <select id="pm-child-select" class="select inline-input-sm">
-            ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
-          </select>
-          <input id="pm-text-input" class="input grow" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
-          <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
+      <div class="stack-lg span-4">
+        <section class="card" aria-label="${esc(gl(L, 'parentMessageCardTitle'))}">
+          <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
+          <div class="stack-sm">
+            <select id="pm-child-select" class="select">
+              ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+            </select>
+            <input id="pm-text-input" class="input" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
+            <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
+          </div>
+        </section>
+
+        ${renderTotpCard(L)}
+      </div>
+
+      <section class="card span-6" aria-label="${esc(gl(L, 'coParentsTitle'))}">
+        <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'coParentsTitle'))}</h2>
+        <div class="row-wrap">
+          ${(state.coParentEmails ?? []).map((em) => `<span class="chip">${esc(em)}</span>`).join('')}
+        </div>
+        <div class="row">
+          <input id="coparent-email-input" class="input" type="email" placeholder="${esc(gl(L, 'coParentPlaceholder'))}" />
+          <button class="btn btn-secondary" data-action="add-coparent">${esc(gl(L, 'addCoParentBtn'))}</button>
         </div>
       </section>
 
-      <div class="tile-grid-2 span-12">
-        ${renderTotpCard(L)}
-
-        <section class="card" aria-label="${esc(gl(L, 'coParentsTitle'))}">
-          <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'coParentsTitle'))}</h2>
-          <div class="row-wrap">
-            ${(state.coParentEmails ?? []).map((em) => `<span class="chip">${esc(em)}</span>`).join('')}
-          </div>
-          <div class="row">
-            <input id="coparent-email-input" class="input" type="email" placeholder="${esc(gl(L, 'coParentPlaceholder'))}" />
-            <button class="btn btn-safe" data-action="add-coparent">${esc(gl(L, 'addCoParentBtn'))}</button>
-          </div>
-        </section>
-      </div>
-
-      <section class="card" aria-label="${esc(gl(L, 'auditLogTitle'))}">
+      <section class="card span-6" aria-label="${esc(gl(L, 'auditLogTitle'))}">
         <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'auditLogTitle'))}</h2>
         ${
           (state.auditLog ?? []).length === 0
