@@ -801,21 +801,21 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     return `
       <section class="card">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           <div>
             <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'emptyFamilyTitle'))}</h2>
-            <p style="margin:4px 0 0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'emptyFamilySubtitle'))}</p>
+            <p class="card-subtitle">${esc(gl(L, 'emptyFamilySubtitle'))}</p>
           </div>
         </div>
-        <div class="grid-2">
-          <div class="card" style="box-shadow:none;background:var(--bg-canvas)">
-            <strong style="font-size:14px">${esc(gl(L, 'createFamilyTitle'))}</strong>
+        <div class="tile-grid-2 span-12">
+          <div class="card card-subtle">
+            <strong class="text-strong-md">${esc(gl(L, 'createFamilyTitle'))}</strong>
             <input id="setup-family-name" class="input" placeholder="${esc(gl(L, 'familyNamePlaceholder'))}" />
             <button class="btn btn-primary" data-action="create-family">${esc(gl(L, 'createFamilyBtn'))}</button>
           </div>
-          <div class="card" style="box-shadow:none;background:var(--bg-canvas)">
-            <strong style="font-size:14px">${esc(gl(L, 'addChildTitle'))}</strong>
-            <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="card card-subtle">
+            <strong class="text-strong-md">${esc(gl(L, 'addChildTitle'))}</strong>
+            <div class="stack-sm">
               <input id="setup-child-name" class="input" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
               <div class="aq-slider-group">
                 <div class="aq-slider-header">
@@ -839,15 +839,15 @@ export function mountParentApp(root: HTMLElement): void {
     const pct = Math.max(0, Math.min(100, (totpSecondsLeft / 300) * 100));
     return `
       <section class="card" aria-label="${esc(gl(L, 'totpCardTitle'))}">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           <h2 class="card-title">${icons.key(18)} ${esc(gl(L, 'totpCardTitle'))}</h2>
           <span class="status-pill pill-pending tabular" data-live-totp-secs>Platný ešte ${esc(formatLiveCountdown(totpSecondsLeft))} (${totpSecondsLeft}s)</span>
         </div>
         <div class="live-totp-track">
           <div class="live-totp-fill" data-live-totp-bar style="width:${pct.toFixed(1)}%"></div>
         </div>
-        <div class="row" style="flex-wrap:wrap">
-          <span class="tabular" data-live-totp-code style="font-size:28px;font-weight:800;letter-spacing:0.14em;color:var(--text-guard)">
+        <div class="toolbar">
+          <span class="tabular totp-code" data-live-totp-code>
             ${esc(formatTotpDisplay(currentTotpCode))}
           </span>
           <button class="btn" data-action="copy-totp-uri">${esc(gl(L, 'totpCopyUriBtn'))}</button>
@@ -860,9 +860,9 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     if (!api.getToken() && !activeUserUid) {
       return `
-        <section class="card" style="max-width:540px">
+        <section class="card auth-card">
           <h2 class="card-title">${icons.shield(20)} ${esc(gl(L, 'welcomeTitle'))}</h2>
-          <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'welcomeSubtitle'))}</p>
+          <p class="muted-body">${esc(gl(L, 'welcomeSubtitle'))}</p>
           <div class="row-wrap">
             <button class="btn btn-primary" data-action="open-auth">${esc(gl(L, 'signIn'))}</button>
             <button class="btn" data-action="open-register">${esc(gl(L, 'register'))}</button>
@@ -894,12 +894,12 @@ export function mountParentApp(root: HTMLElement): void {
              </div>`
           : ''
       }
-      <section class="card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <section class="card setting-row">
         <div class="row-wrap">
           <div class="brand-mark">${icons.shield(20)}</div>
           <div>
-            <div style="font-size:15px;font-weight:700">${esc(gl(L, 'webShieldLabel'))}</div>
-            <div style="font-size:12px;color:var(--text-muted)">
+            <div class="text-strong-lg">${esc(gl(L, 'webShieldLabel'))}</div>
+            <div class="muted-text">
               ${webEnabled ? esc(gl(L, 'webShieldOn')) : esc(gl(L, 'webShieldOff'))}
               · ${activeRoutinesCount} ${esc(gl(L, 'activeRoutinesLabel'))}
             </div>
@@ -914,18 +914,18 @@ export function mountParentApp(root: HTMLElement): void {
         ></button>
       </section>
 
-      <div class="grid-4">
+      <div class="kpi-grid span-12">
         <div class="card">
           <span class="kpi-label">${esc(gl(L, 'activeChildren'))}</span>
           <span class="kpi-value tabular">${state.children.length}</span>
         </div>
         <div class="card">
           <span class="kpi-label">${esc(gl(L, 'pendingApprovals'))}</span>
-          <span class="kpi-value tabular" style="color: var(--pending)">${pendingCount()}</span>
+          <span class="kpi-value kpi-value-pending">${pendingCount()}</span>
         </div>
         <div class="card">
           <span class="kpi-label">${esc(gl(L, 'devicesOnline'))}</span>
-          <span class="kpi-value tabular" style="color: var(--safe)">${onlineDevices}/${totalDevices}</span>
+          <span class="kpi-value kpi-value-safe">${onlineDevices}/${totalDevices}</span>
         </div>
         <div class="card">
           <span class="kpi-label">${esc(gl(L, 'blockedServices'))}</span>
@@ -933,7 +933,7 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
       </div>
 
-      <div class="grid-2">
+      <div class="tile-grid-2 span-12">
         ${state.children
           .map((child) => {
             const sp = poolPercent(child.sharedPool);
@@ -943,21 +943,21 @@ export function mountParentApp(root: HTMLElement): void {
             return `
               <section class="card" aria-label="${esc(child.name)}">
                 <div class="row">
-                  <div class="row-wrap" style="flex:1;min-width:0">
+                  <div class="avatar-row">
                     <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(child.avatar, 64)}</div>
                     <div>
                       <h2 class="card-title">${esc(child.name)} · ${child.age}y</h2>
-                      <div style="font-size:12px;color:var(--text-muted)">
+                      <div class="muted-text">
                         ${icons.mapPin(13)} ${esc(child.zone)}
-                        ${child.avatarClass ? ` · <span class="status-pill pill-neutral" style="padding:2px 8px;font-size:11px">${esc(child.avatarClass)}</span>` : ''}
+                        ${child.avatarClass ? ` · <span class="status-pill pill-neutral badge-sm">${esc(child.avatarClass)}</span>` : ''}
                         ${
                           typeof child.childSelfDailyLimitMinutes === 'number' &&
                           child.childSelfDailyLimitMinutes < child.sharedPool.limitMinutes
-                            ? ` <span class="status-pill pill-safe" style="padding:2px 8px;font-size:11px">${esc(gl(L, 'childSelfLimitBadge'))}: ${child.childSelfDailyLimitMinutes}m</span>`
+                            ? ` <span class="status-pill pill-safe badge-sm">${esc(gl(L, 'childSelfLimitBadge'))}: ${child.childSelfDailyLimitMinutes}m</span>`
                             : ''
                         }
                       </div>
-                      <div style="font-size:11px;color:var(--text-muted);margin-top:2px" data-live-sync-age>
+                      <div class="muted-sm" data-live-sync-age>
                         ${state.stateUpdatedAtMs ? `Posledná synchronizácia pred ${Math.max(0, Math.floor((Date.now() - state.stateUpdatedAtMs) / 1000))}s` : ''}
                       </div>
                     </div>
@@ -967,58 +967,58 @@ export function mountParentApp(root: HTMLElement): void {
                   </span>
                 </div>
 
-                <div class="row-wrap" style="justify-content:space-between;padding-top:4px">
+                <div class="toolbar">
                   <div class="row-wrap">
                     <span class="status-pill pill-neutral tabular">🪙 ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
                     <span class="status-pill pill-pending tabular">💎 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
                   </div>
                   <div class="row-wrap">
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
+                    <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
+                    <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
                     <button class="btn" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
                   </div>
                 </div>
 
                 <div class="progress-wrap">
-                  <div class="row" style="font-size:12px">
+                  <div class="row text-xs">
                     <strong>${esc(gl(L, 'sharedPool'))}</strong>
-                    <span class="tabular" style="color:var(--text-muted)">${sp}%</span>
+                    <span class="tabular muted-text">${sp}%</span>
                   </div>
                   <div class="progress-track">
                     <div class="progress-fill ${spBarClass}" data-live-child-bar="${esc(child.id)}" style="width:${sp}%"></div>
                   </div>
                 </div>
 
-                <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--border)">
+                <div class="stack-sm card-divider">
                   ${
                     child.devices.length === 0
-                      ? `<div style="font-size:12px;color:var(--text-muted)">${esc(gl(L, 'noDevicesYet'))}</div>`
+                      ? `<div class="muted-text">${esc(gl(L, 'noDevicesYet'))}</div>`
                       : child.devices
                           .map((dev) => {
                             const dp = poolPercent(dev.devicePool);
                             const dpColor =
                               dp >= 100 ? 'var(--danger)' : dp >= 80 ? 'var(--pending)' : 'var(--text-guard)';
                             return `
-                              <div class="row-wrap" style="justify-content:space-between;padding-top:4px">
+                              <div class="toolbar">
                   <div class="row-wrap">
                     <span class="status-pill pill-neutral tabular">🪙 ${child.cosmeticGems ?? 50} ${esc(gl(L, 'cosmeticGemsLabel'))}</span>
                     <span class="status-pill pill-pending tabular">💎 ${child.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
                   </div>
                   <div class="row-wrap">
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
-                    <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
+                    <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="10">+10 💎</button>
+                    <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(child.id)}" data-amount="25">+25 💎</button>
                     <button class="btn" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
                   </div>
                 </div>
 
                 <div class="progress-wrap">
-                                <div class="row" style="font-size:13px">
-                                  <span style="display:inline-flex;align-items:center;gap:6px">
-                                    <span style="width:8px;height:8px;border-radius:50%;background:${dev.online ? 'var(--safe)' : 'var(--danger)'}"></span>
+                                <div class="row text-sm">
+                                  <span class="device-label">
+                                    <span class="status-dot ${dev.online ? 'status-dot-online' : 'status-dot-offline'}"></span>
                                     <strong>${esc(dev.name)}</strong>
                                     <span class="status-pill pill-neutral">${esc(dev.platform)}</span>
                                   </span>
-                                  <span class="tabular" style="font-size:12px;color:var(--text-muted)">
+                                  <span class="tabular muted-text">
                                     ${esc(gl(L, 'perDevicePool'))}: ${dev.devicePool.usedMinutes}/${dev.devicePool.limitMinutes}m
                                   </span>
                                 </div>
@@ -1039,16 +1039,16 @@ export function mountParentApp(root: HTMLElement): void {
 
       <section class="card" aria-label="${esc(gl(L, 'parentMessageCardTitle'))}">
         <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
-        <div class="row" style="flex-wrap:wrap">
-          <select id="pm-child-select" class="select" style="max-width:180px">
+        <div class="toolbar">
+          <select id="pm-child-select" class="select inline-input-sm">
             ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
           </select>
-          <input id="pm-text-input" class="input" style="flex:1;min-width:220px" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
+          <input id="pm-text-input" class="input grow" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
           <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
         </div>
       </section>
 
-      <div class="grid-2">
+      <div class="tile-grid-2 span-12">
         ${renderTotpCard(L)}
 
         <section class="card" aria-label="${esc(gl(L, 'coParentsTitle'))}">
@@ -1067,7 +1067,7 @@ export function mountParentApp(root: HTMLElement): void {
         <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'auditLogTitle'))}</h2>
         ${
           (state.auditLog ?? []).length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noAuditYet'))}</div>`
+            ? `<div class="muted-body">${esc(gl(L, 'noAuditYet'))}</div>`
             : `<div class="table-wrap">
                  <table>
                    <thead><tr><th>Time</th><th>Parent</th><th>Action</th></tr></thead>
@@ -1097,7 +1097,7 @@ export function mountParentApp(root: HTMLElement): void {
         state.children.length > 0
           ? `<section class="card">
                <h2 class="card-title">${icons.check(18)} ${esc(gl(L, 'createQuestTitle'))}</h2>
-               <div class="grid-3">
+               <div class="form-grid-3">
                  <select id="quest-child-select" class="select">
                    ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
                  </select>
@@ -1110,23 +1110,23 @@ export function mountParentApp(root: HTMLElement): void {
                    <option value="HABIT">HABIT</option>
                  </select>
                </div>
-                 <div class="row-wrap" style="justify-content:space-between;align-items:flex-end;gap:14px">
-                   <div class="row-wrap" style="flex:1;gap:16px">
-                     <div class="aq-slider-group" style="max-width:220px">
+                 <div class="toolbar">
+                   <div class="action-group grow">
+                     <div class="aq-slider-group slider-field">
                        <div class="aq-slider-header">
                          <label class="aq-slider-label" for="quest-coins-input">${esc(gl(L, 'parentCoinsLabel'))}</label>
                          <span class="slider-val tabular" data-slider-badge-for="quest-coins-input">30 💎</span>
                        </div>
                        <input id="quest-coins-input" class="aq-slider" type="range" min="5" max="100" step="5" value="30" data-slider-unit=" 💎" />
                      </div>
-                     <div class="aq-slider-group" style="max-width:220px">
+                     <div class="aq-slider-group slider-field">
                        <div class="aq-slider-header">
                          <label class="aq-slider-label" for="quest-xp-input">XP</label>
                          <span class="slider-val tabular" data-slider-badge-for="quest-xp-input">50 XP</span>
                        </div>
                        <input id="quest-xp-input" class="aq-slider" type="range" min="10" max="200" step="10" value="50" data-slider-unit=" XP" />
                      </div>
-                     <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;min-height:44px">
+                     <label class="checkbox-label">
                        <input id="quest-requires-photo" type="checkbox" ${questRequiresPhoto ? 'checked' : ''} />
                        ${esc(gl(L, 'requiresPhotoLabel'))}
                      </label>
@@ -1141,8 +1141,8 @@ export function mountParentApp(root: HTMLElement): void {
         <h2 class="card-title">${icons.camera(18)} ${esc(gl(L, 'questProofs'))}</h2>
         ${
           state.questProofs.length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noProofsYet'))}</div>`
-            : `<div class="grid-2">
+            ? `<div class="muted-body">${esc(gl(L, 'noProofsYet'))}</div>`
+            : `<div class="tile-grid-2 span-12">
                  ${state.questProofs
                    .map((item) => {
                      const badgeClass =
@@ -1153,11 +1153,11 @@ export function mountParentApp(root: HTMLElement): void {
                            : 'pill-pending';
                      const badgeLabel = gl(L, item.status);
                      return `
-                       <article class="card" style="box-shadow:none;background:var(--bg-canvas)">
+                       <article class="card card-subtle">
                          <div class="row">
                            <div>
-                             <div style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(item.childName)} · ${esc(item.questType)} · ${esc(item.submittedAt)}</div>
-                             <h3 style="margin:2px 0 0;font-size:15px">${esc(item.title)}</h3>
+                             <div class="text-xs-strong">${esc(item.childName)} · ${esc(item.questType)} · ${esc(item.submittedAt)}</div>
+                             <h3 class="heading-compact">${esc(item.title)}</h3>
                            </div>
                            <div class="row-wrap">
                              ${
@@ -1172,12 +1172,12 @@ export function mountParentApp(root: HTMLElement): void {
                          <div class="proof-preview">
                            ${
                              item.proofDataUrl
-                               ? `<img class="proof-thumb" style="object-fit:cover" src="${esc(item.proofDataUrl)}" alt="${esc(gl(L, 'photoProofAlt'))}" />`
+                               ? `<img class="proof-thumb proof-thumb-img" src="${esc(item.proofDataUrl)}" alt="${esc(gl(L, 'photoProofAlt'))}" />`
                                : `<div class="proof-thumb">${icons.camera(22)}</div>`
                            }
-                           <div style="font-size:13px">
+                           <div class="text-sm">
                              <div>${esc(item.proofCaption)}</div>
-                             <div style="margin-top:4px;font-size:12px;color:var(--safe);font-weight:600" class="tabular">
+                             <div class="text-safe-sm tabular">
                                +${item.rewardCoins} Coins · +${item.rewardMinutes} min
                              </div>
                            </div>
@@ -1202,7 +1202,7 @@ export function mountParentApp(root: HTMLElement): void {
                                </div>
                              `
                              : item.parentComment
-                               ? `<div style="font-size:12px;color:var(--text-muted)">Note: ${esc(item.parentComment)}</div>`
+                               ? `<div class="muted-text">Note: ${esc(item.parentComment)}</div>`
                                : ''
                          }
                        </article>
@@ -1217,7 +1217,7 @@ export function mountParentApp(root: HTMLElement): void {
         <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'askRequests'))}</h2>
         ${
           state.askRequests.length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noRequestsYet'))}</div>`
+            ? `<div class="muted-body">${esc(gl(L, 'noRequestsYet'))}</div>`
             : state.askRequests
                 .map((req) => {
                   const badgeClass =
@@ -1227,11 +1227,11 @@ export function mountParentApp(root: HTMLElement): void {
                         ? 'pill-danger'
                         : 'pill-pending';
                   return `
-                    <div class="row" style="flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border)">
+                    <div class="row list-divider-row">
                       <div>
                         <strong>${esc(req.childName)}</strong> requested
                         <strong>+${req.requestedMinutes} min</strong> for <strong>${esc(req.appName)}</strong>
-                        <div style="font-size:13px;color:var(--text-muted)">"${esc(req.reason)}" · ${esc(req.submittedAt)}</div>
+                        <div class="muted-body">"${esc(req.reason)}" · ${esc(req.submittedAt)}</div>
                       </div>
                       <div class="row-wrap">
                         ${
@@ -1263,27 +1263,27 @@ export function mountParentApp(root: HTMLElement): void {
             );
             if (pending.length === 0) return '';
             return `
-              <div class="card" style="box-shadow:none;background:var(--pending-soft);border-color:var(--gold)">
-                <strong style="font-size:13px">${esc(gl(L, 'valuationQueueTitle'))} (${pending.length})</strong>
-                <div style="display:flex;flex-direction:column;gap:10px">
+              <div class="card card-highlight">
+                <strong class="text-strong-sm">${esc(gl(L, 'valuationQueueTitle'))} (${pending.length})</strong>
+                <div class="stack-md">
                   ${pending
                     .map((h) => {
                       const coinsVal = draftValuationCoins.get(h.habitId) ?? h.rewardCoins ?? 10;
                       return `
-                        <div class="routine-card" style="background:var(--bg-surface)">
-                          <div class="row" style="flex-wrap:wrap">
+                        <div class="routine-card">
+                          <div class="toolbar">
                             <strong>
                               ${esc(h.icon)} ${esc(h.title)}
-                              <span class="status-pill pill-neutral" style="margin-left:6px">
+                              <span class="status-pill pill-neutral badge-gap">
                                 ${h.kind === 'GOAL' ? esc(gl(L, 'kindGoalBadge')) : esc(gl(L, 'kindHabitBadge'))}
                               </span>
                             </strong>
                             <div class="row-wrap">
-                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="0">${esc(gl(L, 'weightNone'))}</button>
-                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="10">${esc(gl(L, 'weightLight'))}</button>
-                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="20">${esc(gl(L, 'weightMedium'))}</button>
-                              <button class="chip" style="cursor:pointer" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="40">${esc(gl(L, 'weightHeavy'))}</button>
-                              <div class="aq-slider-group" style="max-width:200px;min-width:140px">
+                              <button class="chip chip-btn" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="0">${esc(gl(L, 'weightNone'))}</button>
+                              <button class="chip chip-btn" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="10">${esc(gl(L, 'weightLight'))}</button>
+                              <button class="chip chip-btn" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="20">${esc(gl(L, 'weightMedium'))}</button>
+                              <button class="chip chip-btn" data-action="val-preset" data-id="${esc(h.habitId)}" data-coins="40">${esc(gl(L, 'weightHeavy'))}</button>
+                              <div class="aq-slider-group slider-field">
                                 <div class="aq-slider-header">
                                   <label class="aq-slider-label" for="val-coins-${esc(h.habitId)}">${esc(gl(L, 'parentCoinsLabel'))}</label>
                                   <span class="slider-val tabular" data-slider-badge-for="val-coins-${esc(h.habitId)}">${coinsVal} 💎</span>
@@ -1304,20 +1304,20 @@ export function mountParentApp(root: HTMLElement): void {
         }
         ${
           state.children.length > 0
-            ? `<div class="row" style="flex-wrap:wrap">
-                 <select id="habit-child-select" class="select" style="max-width:160px">
+            ? `<div class="toolbar">
+                 <select id="habit-child-select" class="select inline-input-sm">
                    ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
                  </select>
-                 <input id="habit-title-input" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'habitTitlePlaceholder'))}" />
-                 <input id="habit-note-input" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'habitNotePlaceholder'))}" />
-                 <div class="aq-slider-group" style="max-width:180px">
+                 <input id="habit-title-input" class="input grow" placeholder="${esc(gl(L, 'habitTitlePlaceholder'))}" />
+                 <input id="habit-note-input" class="input grow" placeholder="${esc(gl(L, 'habitNotePlaceholder'))}" />
+                 <div class="aq-slider-group slider-narrow">
                    <div class="aq-slider-header">
                      <label class="aq-slider-label" for="habit-xp-input">XP</label>
                      <span class="slider-val tabular" data-slider-badge-for="habit-xp-input">25 XP</span>
                    </div>
                    <input id="habit-xp-input" class="aq-slider" type="range" min="10" max="150" step="5" value="25" data-slider-unit=" XP" />
                  </div>
-                 <div class="aq-slider-group" style="max-width:180px">
+                 <div class="aq-slider-group slider-narrow">
                    <div class="aq-slider-header">
                      <label class="aq-slider-label" for="habit-coins-input">${esc(gl(L, 'parentCoinsLabel'))}</label>
                      <span class="slider-val tabular" data-slider-badge-for="habit-coins-input">15 💎</span>
@@ -1330,8 +1330,8 @@ export function mountParentApp(root: HTMLElement): void {
         }
         ${
           (state.habits ?? []).length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noHabitsYet'))}</div>`
-            : `<div class="grid-2">
+            ? `<div class="muted-body">${esc(gl(L, 'noHabitsYet'))}</div>`
+            : `<div class="tile-grid-2 span-12">
                  ${(state.habits ?? [])
                    .map(
                      (h) => `
@@ -1339,7 +1339,7 @@ export function mountParentApp(root: HTMLElement): void {
                          <div class="row">
                            <strong>
                              ${esc(h.icon)} ${esc(h.title)}
-                             <span class="status-pill pill-neutral" style="margin-left:6px">
+                             <span class="status-pill pill-neutral badge-gap">
                                ${h.kind === 'GOAL' ? esc(gl(L, 'kindGoalBadge')) : esc(gl(L, 'kindHabitBadge'))}
                              </span>
                            </strong>
@@ -1348,7 +1348,7 @@ export function mountParentApp(root: HTMLElement): void {
                              <button class="btn btn-danger" data-action="delete-habit" data-id="${esc(h.habitId)}">${esc(gl(L, 'deleteRoutineBtn'))}</button>
                            </div>
                          </div>
-                         <div style="font-size:12px;color:var(--text-muted)">
+                         <div class="muted-text">
                            ${h.createdBy === 'PARENT' ? 'Parent' : 'Child'} · +${h.rewardXp} XP · +${h.rewardCoins} coins
                            ${h.parentNote ? ` · "${esc(h.parentNote)}"` : ''}
                          </div>
@@ -1385,7 +1385,7 @@ export function mountParentApp(root: HTMLElement): void {
         : buildDefaultCategoryLimits();
 
     return `
-      <div class="row" style="flex-wrap:wrap">
+      <div class="toolbar">
         <div class="segmented-control" role="tablist" aria-label="Apps and Web Filter">
           <button class="seg-btn ${rulesSegment === 'apps' ? 'active' : ''}" data-action="rules-segment" data-segment="apps">
             ${esc(gl(L, 'segmentApps'))}
@@ -1400,14 +1400,14 @@ export function mountParentApp(root: HTMLElement): void {
         rulesSegment === 'apps'
           ? `
             <section class="card" aria-label="${esc(gl(L, 'categoryLimitsTitle'))}">
-              <div class="row" style="flex-wrap:wrap">
+              <div class="toolbar">
                 <h2 class="card-title">${icons.rules(18)} ${esc(gl(L, 'categoryLimitsTitle'))}</h2>
                 <div class="row-wrap">
                   <button class="btn btn-primary aq-slider-btn" data-action="apply-category-presets">${esc(gl(L, 'applyPresetsBtn'))}</button>
                   <button class="btn aq-slider-btn" data-action="save-categories">${esc(gl(L, 'saveCategoriesBtn'))}</button>
                 </div>
               </div>
-              <div class="grid-2">
+              <div class="tile-grid-2 span-12">
                 ${categoryLimits
                   .map((cl) => {
                     const label = L === 'sk' ? cl.labelSk : cl.labelEn;
@@ -1421,16 +1421,15 @@ export function mountParentApp(root: HTMLElement): void {
                         : `${cl.dailyLimitMinutes} min`;
                     const sliderId = `cat-slider-${cl.category}`;
                     return `
-                      <div class="card" style="box-shadow:none;background:var(--bg-canvas);padding:14px">
-                        <div class="row" style="flex-wrap:wrap">
-                          <label for="${esc(sliderId)}" style="font-size:13px;font-weight:600">${esc(label)}</label>
+                      <div class="card card-subtle">
+                        <div class="toolbar">
+                          <label class="text-strong-sm" for="${esc(sliderId)}">${esc(label)}</label>
                           <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" data-slider-badge-for="${esc(sliderId)}">${valueText}</span>
                         </div>
                         <div class="aq-slider-row">
                           <input
                             id="${esc(sliderId)}"
-                            class="aq-slider"
-                            style="flex:1;min-width:120px"
+                            class="aq-slider grow"
                             type="range"
                             min="15"
                             max="240"
@@ -1465,10 +1464,10 @@ export function mountParentApp(root: HTMLElement): void {
             </section>
 
             <section class="card" aria-label="${esc(gl(L, 'installedAppsTitle'))}">
-              <div class="row" style="flex-wrap:wrap">
+              <div class="toolbar">
                 <div>
                   <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'installedAppsTitle'))}</h2>
-                  <div style="font-size:12px;color:var(--text-muted)">${esc(gl(L, 'installedAppsSubtitle'))}</div>
+                  <div class="muted-text">${esc(gl(L, 'installedAppsSubtitle'))}</div>
                 </div>
                 ${
                   appLimits.length > 0
@@ -1478,8 +1477,8 @@ export function mountParentApp(root: HTMLElement): void {
               </div>
               ${
                 appLimits.length === 0
-                  ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noInstalledAppsYet'))}</div>`
-                  : `<div style="display:flex;flex-direction:column;gap:10px">
+                  ? `<div class="muted-body">${esc(gl(L, 'noInstalledAppsYet'))}</div>`
+                  : `<div class="stack-md">
                        ${appLimits
                          .map((rule) => {
                            const usedToday = appUsageByPkg.get(rule.packageName) ?? 0;
@@ -1498,27 +1497,27 @@ export function mountParentApp(root: HTMLElement): void {
                                ? esc(gl(L, 'unlimitedAllowedPill'))
                                : `${sliderVal} min`;
                            return `
-                             <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-direction:column;align-items:stretch;gap:10px">
-                               <div class="row" style="flex-wrap:wrap">
-                                 <div style="min-width:180px;flex:1">
-                                   <div style="font-size:13px;font-weight:600">
+                             <div class="service-tile service-tile-col ${isBlocked ? 'blocked' : ''}">
+                               <div class="toolbar">
+                                 <div class="grow">
+                                   <div class="text-strong-sm">
                                      <label for="${esc(sliderId)}">${esc(rule.label)}</label>
-                                     ${rule.category ? `<span class="status-pill pill-neutral" style="margin-left:6px">${esc(rule.category)}</span>` : ''}
-                                     <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" style="margin-left:6px" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
+                                     ${rule.category ? `<span class="status-pill pill-neutral badge-gap">${esc(rule.category)}</span>` : ''}
+                                     <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular badge-gap" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
                                      ${
                                        typeof rule.childSelfCapMinutes === 'number' &&
                                        rule.childSelfCapMinutes > 0 &&
                                        !isUnlimited &&
                                        rule.childSelfCapMinutes < rule.dailyLimitMinutes
-                                         ? `<span class="status-pill pill-safe" style="margin-left:6px">${esc(gl(L, 'childSelfLimitBadge'))}: ${rule.childSelfCapMinutes}m</span>`
+                                         ? `<span class="status-pill pill-safe badge-gap">${esc(gl(L, 'childSelfLimitBadge'))}: ${rule.childSelfCapMinutes}m</span>`
                                          : ''
                                      }
                                    </div>
-                                   <div style="font-size:11px;color:var(--text-muted)">
+                                   <div class="muted-sm">
                                      ${developerMode ? `${esc(rule.packageName)} · ` : ''}<span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
                                      ${
                                        !isBlocked && !isUnlimited
-                                         ? ` · <span class="tabular" style="font-weight:600;color:var(--gold-bright)" data-live-app-rem="${esc(rule.packageName)}">${esc(formatLiveCountdown(Math.max(0, rule.dailyLimitMinutes * 60 - (rule.usedSecondsToday ?? usedToday * 60))))}</span>`
+                                         ? ` · <span class="tabular live-app-rem" data-live-app-rem="${esc(rule.packageName)}">${esc(formatLiveCountdown(Math.max(0, rule.dailyLimitMinutes * 60 - (rule.usedSecondsToday ?? usedToday * 60))))}</span>`
                                          : ''
                                      }
                                    </div>
@@ -1526,8 +1525,7 @@ export function mountParentApp(root: HTMLElement): void {
                                  <div class="aq-slider-row">
                                    <input
                                      id="${esc(sliderId)}"
-                                     class="aq-slider"
-                                     style="width:150px"
+                                     class="aq-slider slider-compact"
                                      type="range"
                                      min="15"
                                      max="240"
@@ -1580,10 +1578,10 @@ export function mountParentApp(root: HTMLElement): void {
           `
           : `
             <section class="card">
-              <div class="row" style="flex-wrap:wrap">
+              <div class="toolbar">
                 <div>
                   <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'webShieldLabel'))}</h2>
-                  <div style="font-size:12px;color:var(--text-muted)">
+                  <div class="muted-text">
                     ${webFilter.enabled ? esc(gl(L, 'webShieldOn')) : esc(gl(L, 'webShieldOff'))}
                   </div>
                 </div>
@@ -1599,7 +1597,7 @@ export function mountParentApp(root: HTMLElement): void {
                 </div>
               </div>
 
-              <div style="font-size:13px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'webPresetsTitle'))}</div>
+              <div class="text-sm-muted">${esc(gl(L, 'webPresetsTitle'))}</div>
               <div class="row-wrap">
                 ${WEB_FILTER_PRESETS.map((p) => {
                   const isBlocked = blockedSet.has(p.id);
@@ -1609,33 +1607,16 @@ export function mountParentApp(root: HTMLElement): void {
                 }).join('')}
               </div>
 
-              <div class="row" style="padding-top:8px;border-top:1px solid var(--border)">
+              <div class="card-foot">
                 <input id="block-input" class="input" placeholder="${esc(gl(L, 'blockSitePlaceholder'))}" />
                 <button class="btn btn-danger" data-action="add-block">${esc(gl(L, 'blockSiteBtn'))}</button>
               </div>
               <div class="row-wrap">
                 ${pol.blockedDomains
                   .map(
-                    (d) => `<span class="chip">${esc(d)} <button class="chip-remove" data-action="remove-block" data-domain="${esc(d)}" aria-label="Remove ${esc(d)}">×</button></span>`,
+                    (d) => `<span class="chip chip-remove">${esc(d)} <button  data-action="remove-block" data-domain="${esc(d)}" aria-label="Remove ${esc(d)}">×</button></span>`,
                   )
                   .join('')}
-              </div>
-            </section>
-
-            <section class="card" aria-label="${esc(gl(L, 'blockedPagePreviewTitle'))}">
-              <h3 class="card-title">${icons.shield(18)} ${esc(gl(L, 'blockedPagePreviewTitle'))}</h3>
-              <div style="background:#141413;color:#FAFAF9;border-radius:16px;padding:28px 24px;text-align:center;border:1px solid #343430;display:flex;flex-direction:column;align-items:center;gap:12px">
-                <div style="width:52px;height:52px;border-radius:14px;background:#20201E;border:2px solid #EAB308;display:grid;place-items:center;color:#EAB308">
-                  ${icons.shield(28)}
-                </div>
-                <div style="font-size:18px;font-weight:700">${esc(gl(L, 'blockedPageHeading'))}</div>
-                <span style="padding:5px 14px;border-radius:999px;border:1px solid #EAB308;color:#FACC15;font-size:12px;font-weight:700">
-                  ${esc(pol.blockedDomains[0] ?? 'tiktok.com')}
-                </span>
-                <p style="margin:0;max-width:420px;font-size:13px;color:#A8A8A2">${esc(gl(L, 'blockedPageBody'))}</p>
-                <span style="margin-top:4px;padding:8px 18px;border-radius:10px;background:#EAB308;color:#141413;font-size:13px;font-weight:700">
-                  ${esc(gl(L, 'blockedPageBackBtn'))}
-                </span>
               </div>
             </section>
           `
@@ -1654,10 +1635,10 @@ export function mountParentApp(root: HTMLElement): void {
 
     return `
       <section class="card">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'routinesNav'))}</h2>
           <div class="row-wrap">
-            <select id="holiday-country-select" class="select" style="width:auto">
+            <select id="holiday-country-select" class="select w-auto">
               ${SUPPORTED_COUNTRIES.map(
                 (c) => `<option value="${c.code}" ${selectedCountry === c.code ? 'selected' : ''}>${c.code} · ${esc(L === 'sk' ? c.labelSk : c.labelEn)}</option>`,
               ).join('')}
@@ -1668,18 +1649,18 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         ${
           holidays.length > 0
-            ? `<div class="status-pill pill-safe" style="align-self:flex-start">${esc(selectedCountry)} · ${pubCount} public · ${schCount} school</div>`
+            ? `<div class="status-pill pill-safe self-start">${esc(selectedCountry)} · ${pubCount} public · ${schCount} school</div>`
             : ''
         }
 
-        <div style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'quickStartTemplates'))}</div>
-        <div class="grid-3">
+        <div class="text-xs-strong">${esc(gl(L, 'quickStartTemplates'))}</div>
+        <div class="form-grid-3">
           ${templates
             .map(
               (tpl) => `
                 <article class="routine-card routine-card-clickable" data-action="open-template-editor" data-template-id="${esc(tpl.routineId)}">
                   <div class="row">
-                    <strong style="font-size:14px">${esc(tpl.icon)} ${esc(tpl.name)}</strong>
+                    <strong class="text-strong-md">${esc(tpl.icon)} ${esc(tpl.name)}</strong>
                     <button class="btn btn-safe" data-action="add-routine-template" data-template-id="${esc(tpl.routineId)}">+</button>
                   </div>
                   <div class="row-wrap">
@@ -1710,13 +1691,13 @@ export function mountParentApp(root: HTMLElement): void {
         routines.length > 0
           ? `<section class="card">
                <h2 class="card-title">${icons.rules(18)} ${esc(gl(L, 'activeRoutinesLabel'))}</h2>
-               <div class="grid-2">
+               <div class="tile-grid-2 span-12">
                  ${routines
                    .map(
                      (r) => `
                        <article class="routine-card routine-card-clickable ${r.enabled ? '' : 'disabled'}">
-                         <div class="row" style="flex-wrap:wrap">
-                           <strong style="cursor:pointer" data-action="edit-routine" data-id="${esc(r.routineId)}">${esc(r.icon)} ${esc(r.name)}</strong>
+                         <div class="toolbar">
+                           <strong class="clickable-strong" data-action="edit-routine" data-id="${esc(r.routineId)}">${esc(r.icon)} ${esc(r.name)}</strong>
                            <div class="row-wrap">
                              <button
                                class="toggle ${r.enabled ? 'on' : ''}"
@@ -1766,7 +1747,7 @@ export function mountParentApp(root: HTMLElement): void {
             ${mapsApiKey ? 'Google Maps API' : 'Manual Zone Mode'}
           </span>
         </div>
-        <div id="google-geofence-map-host" style="min-height:360px;border-radius:var(--radius-md);overflow:hidden;border:1px solid var(--border)"></div>
+        <div id="google-geofence-map-host" class="map-mount"></div>
         ${
           recentPings.length > 0
             ? `<div class="table-wrap">
@@ -1791,7 +1772,7 @@ export function mountParentApp(root: HTMLElement): void {
 
       <section class="card">
         <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'gdprSection'))}</h2>
-        <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'gdprDesc'))}</p>
+        <p class="muted-body">${esc(gl(L, 'gdprDesc'))}</p>
         <div class="row-wrap">
           <button class="btn btn-primary" data-action="gdpr-export">
             ${icons.download(16)} ${esc(t(L, 'parent.gdprExport'))}
@@ -1802,7 +1783,7 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         ${
           state.gdprEraseCompleted
-            ? `<div class="status-pill pill-danger" style="align-self:flex-start">Erasure request processed via /api/gdpr/erase</div>`
+            ? `<div class="status-pill pill-danger self-start">Erasure request processed via /api/gdpr/erase</div>`
             : ''
         }
       </section>
@@ -1822,8 +1803,8 @@ export function mountParentApp(root: HTMLElement): void {
     }
 
     const scopeBar = `
-      <section class="card" style="padding:14px 18px">
-        <div class="row-wrap" style="justify-content:space-between">
+      <section class="card card-subtle">
+        <div class="toolbar">
           <div class="row-wrap">
             <button
               class="btn ${selectedChildScope === 'ALL' ? 'btn-primary' : ''}"
@@ -1850,9 +1831,9 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         ${
           addChildFormOpen
-            ? `<div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding-top:12px;border-top:1px solid var(--border)">
-                 <input id="children-new-name" class="input" style="flex:1;min-width:180px" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
-                 <div class="aq-slider-group" style="max-width:200px">
+            ? `<div class="action-group card-divider">
+                 <input id="children-new-name" class="input grow" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
+                 <div class="aq-slider-group slider-field">
                    <div class="aq-slider-header">
                      <label class="aq-slider-label" for="children-new-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
                      <span class="slider-val tabular" data-slider-badge-for="children-new-age">10 ${esc(gl(L, 'ageUnit'))}</span>
@@ -1874,13 +1855,13 @@ export function mountParentApp(root: HTMLElement): void {
           <div class="row-wrap">
             ${[60, 90, 120, 180]
               .map(
-                (m) => `<button class="chip" style="cursor:pointer" data-action="bulk-limit-preset" data-minutes="${m}">${m} min</button>`,
+                (m) => `<button class="chip chip-btn" data-action="bulk-limit-preset" data-minutes="${m}">${m} min</button>`,
               )
               .join('')}
             <button class="btn" data-action="bulk-limit-delta" data-delta="-15">−15 min</button>
             <button class="btn" data-action="bulk-limit-delta" data-delta="15">+15 min</button>
           <div class="aq-slider-row">
-            <div class="aq-slider-group" style="min-width:200px;max-width:340px">
+            <div class="aq-slider-group slider-daily">
               <div class="aq-slider-header">
                 <label class="aq-slider-label" for="bulk-limit-input">${esc(gl(L, 'bulkDailyLimitTitle'))}</label>
                 <span class="slider-val tabular" data-slider-badge-for="bulk-limit-input">120 min</span>
@@ -1889,15 +1870,15 @@ export function mountParentApp(root: HTMLElement): void {
             </div>
             <button class="btn btn-primary aq-slider-btn" data-action="bulk-limit-apply">${esc(gl(L, 'confirmBtn'))}</button>
           </div>
-          <div class="row-wrap" style="padding-top:8px;border-top:1px solid var(--border)">
-            <span style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'parentCoinsLabel'))}:</span>
-            <button class="chip" style="cursor:pointer" data-action="bulk-grant-gems" data-amount="10">+10 💎</button>
-            <button class="chip" style="cursor:pointer" data-action="bulk-grant-gems" data-amount="25">+25 💎</button>
+          <div class="card-foot">
+            <span class="muted-body">${esc(gl(L, 'parentCoinsLabel'))}:</span>
+            <button class="chip chip-btn" data-action="bulk-grant-gems" data-amount="10">+10 💎</button>
+            <button class="chip chip-btn" data-action="bulk-grant-gems" data-amount="25">+25 💎</button>
           </div>
         </section>
 
         <section class="card">
-          <div class="row" style="flex-wrap:wrap">
+          <div class="toolbar">
             <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'bulkAppRulesTitle'))}</h2>
             ${
               baseApps.length > 0
@@ -1907,8 +1888,8 @@ export function mountParentApp(root: HTMLElement): void {
           </div>
           ${
             baseApps.length === 0
-              ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noAppsForChildYet'))}</div>`
-              : `<div style="display:flex;flex-direction:column;gap:8px">
+              ? `<div class="muted-body">${esc(gl(L, 'noAppsForChildYet'))}</div>`
+              : `<div class="stack-sm">
                    ${baseApps
                      .map((rule) => {
                        const isBlocked = Boolean(rule.blocked);
@@ -1921,23 +1902,22 @@ export function mountParentApp(root: HTMLElement): void {
                            ? esc(gl(L, 'unlimitedAllowedPill'))
                            : `${sliderVal} min`;
                        return `
-                         <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap">
+                         <div class="service-tile ${isBlocked ? 'blocked' : ''}">
                            <div>
-                             <div style="font-size:13px;font-weight:600">
+                             <div class="text-strong-sm">
                                <label for="${esc(sliderId)}">${esc(rule.label)}</label>
-                               <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" style="margin-left:6px" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
+                               <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular badge-gap" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
                              </div>
                              ${
                                developerMode
-                                 ? `<div style="font-size:11px;color:var(--text-muted)">${esc(rule.packageName)}</div>`
+                                 ? `<div class="muted-sm">${esc(rule.packageName)}</div>`
                                  : ''
                              }
                            </div>
                            <div class="aq-slider-row">
                              <input
                                id="${esc(sliderId)}"
-                               class="aq-slider"
-                               style="width:150px"
+                               class="aq-slider slider-compact"
                                type="range"
                                min="15"
                                max="240"
@@ -1984,8 +1964,8 @@ export function mountParentApp(root: HTMLElement): void {
 
         ${
           state.children.length === 0
-            ? `<section class="card"><div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noChildrenAddedYet'))}</div></section>`
-            : `<div class="grid-2">
+            ? `<section class="card muted-body"><div >${esc(gl(L, 'noChildrenAddedYet'))}</div></section>`
+            : `<div class="tile-grid-2 span-12">
                  ${state.children
                    .map((c) => {
                      const pct = poolPercent(c.sharedPool);
@@ -1994,11 +1974,11 @@ export function mountParentApp(root: HTMLElement): void {
                      return `
                        <article class="card">
                          <div class="row">
-                           <div class="row-wrap" style="flex:1;min-width:0">
+                           <div class="avatar-row">
                              <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(c.avatar, 64)}</div>
                              <div>
                                <h3 class="card-title">${esc(c.name)} · ${c.age}y</h3>
-                               <div class="row-wrap" style="margin-top:6px">
+                               <div class="action-group">
                                  <span class="status-pill pill-neutral tabular">🪙 ${c.cosmeticGems ?? 50} Coins</span>
                                  <span class="status-pill pill-pending tabular">💎 ${c.coins ?? 0} Time Gems</span>
                                </div>
@@ -2011,7 +1991,7 @@ export function mountParentApp(root: HTMLElement): void {
                          <div class="progress-track">
                            <div class="progress-fill time-bar-${tier}" data-live-child-bar="${esc(c.id)}" style="width:${pct}%"></div>
                          </div>
-                         <div class="row" style="justify-content:flex-end">
+                         <div class="card-foot card-foot-end">
                            <button class="btn btn-primary" data-action="select-child-scope" data-scope="${esc(c.id)}">
                              ${esc(gl(L, 'setRulesBtn'))}
                            </button>
@@ -2038,12 +2018,12 @@ export function mountParentApp(root: HTMLElement): void {
     return `
       ${scopeBar}
       <section class="card">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           ${
             isEditingThis
-              ? `<div class="row-wrap" style="flex:1;align-items:flex-end;gap:12px">
-                   <input id="edit-child-name" class="input" style="max-width:220px" value="${esc(activeChild.name)}" />
-                   <div class="aq-slider-group" style="max-width:200px">
+              ? `<div class="action-group grow">
+                   <input id="edit-child-name" class="input inline-input-md" value="${esc(activeChild.name)}" />
+                   <div class="aq-slider-group slider-field">
                      <div class="aq-slider-header">
                        <label class="aq-slider-label" for="edit-child-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
                        <span class="slider-val tabular" data-slider-badge-for="edit-child-age">${activeChild.age} ${esc(gl(L, 'ageUnit'))}</span>
@@ -2055,11 +2035,11 @@ export function mountParentApp(root: HTMLElement): void {
                  </div>`
               : `<div>
                    <h2 class="card-title">${esc(activeChild.name)} · ${activeChild.age}y</h2>
-                   <div class="row-wrap" style="margin-top:6px">
+                   <div class="action-group">
                      <span class="status-pill pill-neutral tabular">🪙 ${activeChild.cosmeticGems ?? 50} Coins</span>
                      <span class="status-pill pill-pending tabular">💎 ${activeChild.coins ?? 0} Time Gems</span>
-                     <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="10">+10 💎</button>
-                     <button class="chip" style="cursor:pointer" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="25">+25 💎</button>
+                     <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="10">+10 💎</button>
+                     <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="25">+25 💎</button>
                    </div>
                  </div>
                  <div class="row-wrap">
@@ -2078,13 +2058,13 @@ export function mountParentApp(root: HTMLElement): void {
         <div class="row-wrap">
           ${[60, 90, 120, 180]
             .map(
-              (m) => `<button class="chip" style="cursor:pointer" data-action="child-limit-preset" data-id="${esc(activeChild.id)}" data-minutes="${m}">${m} min</button>`,
+              (m) => `<button class="chip chip-btn" data-action="child-limit-preset" data-id="${esc(activeChild.id)}" data-minutes="${m}">${m} min</button>`,
             )
             .join('')}
           <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="-15">−15 min</button>
           <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="15">+15 min</button>
           <div class="aq-slider-row">
-            <div class="aq-slider-group" style="min-width:200px;max-width:340px">
+            <div class="aq-slider-group slider-daily">
               <div class="aq-slider-header">
                 <label class="aq-slider-label" for="child-limit-input">${esc(gl(L, 'individualDailyLimitTitle'))}</label>
                 <span class="slider-val tabular" data-slider-badge-for="child-limit-input">${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))} min</span>
@@ -2099,8 +2079,8 @@ export function mountParentApp(root: HTMLElement): void {
         <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'individualAppRulesTitle'))}</h2>
         ${
           mergedChildApps.length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noAppsForChildYet'))}</div>`
-            : `<div style="display:flex;flex-direction:column;gap:8px">
+            ? `<div class="muted-body">${esc(gl(L, 'noAppsForChildYet'))}</div>`
+            : `<div class="stack-sm">
                  ${mergedChildApps
                    .map((rule) => {
                      const isBlocked = Boolean(rule.blocked);
@@ -2113,23 +2093,22 @@ export function mountParentApp(root: HTMLElement): void {
                          ? esc(gl(L, 'unlimitedAllowedPill'))
                          : `${sliderVal} min`;
                      return `
-                       <div class="service-tile ${isBlocked ? 'blocked' : ''}" style="flex-wrap:wrap">
+                       <div class="service-tile ${isBlocked ? 'blocked' : ''}">
                          <div>
-                           <div style="font-size:13px;font-weight:600">
+                           <div class="text-strong-sm">
                              <label for="${esc(sliderId)}">${esc(rule.label)}</label>
-                             <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" style="margin-left:6px" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
+                             <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular badge-gap" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
                            </div>
                            ${
                              developerMode
-                               ? `<div style="font-size:11px;color:var(--text-muted)">${esc(rule.packageName)}</div>`
+                               ? `<div class="muted-sm">${esc(rule.packageName)}</div>`
                                : ''
                            }
                          </div>
                          <div class="aq-slider-row">
                            <input
                              id="${esc(sliderId)}"
-                             class="aq-slider"
-                             style="width:150px"
+                             class="aq-slider slider-compact"
                              type="range"
                              min="15"
                              max="240"
@@ -2181,8 +2160,8 @@ export function mountParentApp(root: HTMLElement): void {
 
       <section class="card">
         <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
-        <div class="row" style="flex-wrap:wrap">
-          <input id="child-pm-text" class="input" style="flex:1;min-width:220px" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
+        <div class="toolbar">
+          <input id="child-pm-text" class="input grow" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
           <button class="btn btn-primary" data-action="child-send-message" data-id="${esc(activeChild.id)}">${esc(gl(L, 'sendParentMessageBtn'))}</button>
         </div>
       </section>
@@ -2194,7 +2173,7 @@ export function mountParentApp(root: HTMLElement): void {
     const rewards = state.rewards ?? [];
     return `
       <section class="card">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           <h2 class="card-title">${icons.gift ? icons.gift(18) : icons.check(18)} ${esc(gl(L, 'navShop'))}</h2>
           <div class="row-wrap">
             <button class="btn btn-safe" data-action="shop-add-starter-pack">${esc(gl(L, 'shopAddStarterPack'))}</button>
@@ -2203,18 +2182,18 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         ${
           rewards.length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'shopEmpty'))}</div>`
-            : `<div class="grid-2">
+            ? `<div class="muted-body">${esc(gl(L, 'shopEmpty'))}</div>`
+            : `<div class="tile-grid-2 span-12">
                  ${rewards
                    .map(
                      (rw) => `
                        <article class="routine-card">
-                         <div class="row" style="flex-wrap:wrap">
+                         <div class="toolbar">
                            <strong>${esc(rw.title)}</strong>
                            <span class="status-pill pill-pending tabular">💎 ${rw.costCoins} Time Gems</span>
                          </div>
-                         ${rw.description ? `<div style="font-size:13px;color:var(--text-muted)">${esc(rw.description)}</div>` : ''}
-                         <div class="row" style="flex-wrap:wrap">
+                         ${rw.description ? `<div class="muted-body">${esc(rw.description)}</div>` : ''}
+                         <div class="toolbar">
                            <span class="status-pill pill-neutral tabular">${rw.bonusMinutes > 0 ? `+${rw.bonusMinutes} min` : 'Real-world'}</span>
                            <div class="row-wrap">
                              <button class="btn" data-action="shop-edit-reward" data-id="${esc(rw.id)}">${esc(gl(L, 'shopEditBtn'))}</button>
@@ -2235,15 +2214,15 @@ export function mountParentApp(root: HTMLElement): void {
     const L = state.locale;
     return `
       <section class="card" aria-label="${esc(gl(L, 'appearanceTitle'))}">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           <div>
             <h2 class="card-title">${esc(gl(L, 'appearanceTitle'))}</h2>
-            <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted)">${esc(gl(L, 'appearanceDesc'))}</p>
+            <p class="card-subtitle">${esc(gl(L, 'appearanceDesc'))}</p>
           </div>
           <div class="segmented-control" role="radiogroup" aria-label="${esc(gl(L, 'appearanceTitle'))}">
-            <button class="seg-btn ${themePreference === 'system' ? 'active' : ''}" data-action="set-theme" data-theme="system" role="radio" aria-checked="${themePreference === 'system'}" style="min-height:40px">${esc(gl(L, 'themeSystem'))}</button>
-            <button class="seg-btn ${themePreference === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light" role="radio" aria-checked="${themePreference === 'light'}" style="min-height:40px">${esc(gl(L, 'themeLight'))}</button>
-            <button class="seg-btn ${themePreference === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark" role="radio" aria-checked="${themePreference === 'dark'}" style="min-height:40px">${esc(gl(L, 'themeDark'))}</button>
+            <button class="seg-btn ${themePreference === 'system' ? 'active' : ''}" data-action="set-theme" data-theme="system" role="radio" aria-checked="${themePreference === 'system'}" >${esc(gl(L, 'themeSystem'))}</button>
+            <button class="seg-btn ${themePreference === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light" role="radio" aria-checked="${themePreference === 'light'}" >${esc(gl(L, 'themeLight'))}</button>
+            <button class="seg-btn ${themePreference === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark" role="radio" aria-checked="${themePreference === 'dark'}" >${esc(gl(L, 'themeDark'))}</button>
           </div>
         </div>
       </section>
@@ -2253,14 +2232,14 @@ export function mountParentApp(root: HTMLElement): void {
       ${
         developerMode
           ? `<section class="card">
-               <div class="row" style="flex-wrap:wrap">
+               <div class="toolbar">
                  <h2 class="card-title">Developer Diagnostics</h2>
                  <div class="row-wrap">
                    <button class="btn btn-primary" data-action="dev-test-ping">Test Sync Ping</button>
                    <button class="btn btn-danger" data-action="lock-dev-mode">${esc(gl(L, 'devLockHideBtn'))}</button>
                  </div>
                </div>
-               <div class="grid-2" style="font-size:13px">
+               <div class="tile-grid-2 text-sm">
                  <div><strong>Auth UID:</strong> ${esc(activeUserUid ?? '—')}</div>
                  <div><strong>Auth Email:</strong> ${esc(activeUserEmail || '—')}</div>
                  <div><strong>Firestore Status:</strong> <span class="status-pill ${firestoreStatus === 'CONNECTED' ? 'pill-safe' : firestoreStatus === 'ERROR' ? 'pill-danger' : 'pill-neutral'}">${firestoreStatus}</span></div>
@@ -2281,7 +2260,7 @@ export function mountParentApp(root: HTMLElement): void {
 
       <section class="card">
         <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'gdprSection'))}</h2>
-        <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'gdprDesc'))}</p>
+        <p class="muted-body">${esc(gl(L, 'gdprDesc'))}</p>
         <div class="row-wrap">
           <button class="btn btn-primary" data-action="gdpr-export">
             ${icons.download(16)} ${esc(t(L, 'parent.gdprExport'))}
@@ -2292,10 +2271,10 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
       </section>
 
-      <div style="text-align:center;padding:8px 0">
+      <div class="version-wrap">
         <button
           data-action="version-tap"
-          style="background:transparent;border:none;color:var(--text-muted);font-size:12px;opacity:0.65;cursor:default;padding:4px 8px"
+          class="version-btn"
         >AegisQuest v${APP_VERSION}</button>
       </div>
     `;
@@ -2316,7 +2295,7 @@ export function mountParentApp(root: HTMLElement): void {
 
     return `
       <section class="card">
-        <div class="row" style="flex-wrap:wrap">
+        <div class="toolbar">
           <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'enrollment'))}</h2>
           <button class="btn btn-safe" data-action="generate-enroll">
             ${icons.key(14)} ${esc(gl(L, 'generateEnrollCode'))}
@@ -2331,7 +2310,7 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
         <div class="row-wrap">
           <span class="status-pill pill-safe">${esc(gl(L, 'allInOneBadge'))}</span>
-          <span style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'allInOneDesc'))}</span>
+          <span class="muted-body">${esc(gl(L, 'allInOneDesc'))}</span>
         </div>
         <div class="row-wrap">
           <a href="${ANDROID_APK_URL}" download class="btn btn-primary">${icons.download(15)} Android (.apk)</a>
@@ -2339,36 +2318,36 @@ export function mountParentApp(root: HTMLElement): void {
           <a href="${LINUX_TAR_URL}" download class="btn">${icons.download(15)} Linux (x64 .tar.gz)</a>
           <a href="${GITHUB_RELEASES_PAGE}" target="_blank" rel="noopener" class="btn">GitHub Releases</a>
         </div>
-        <div style="font-size:14px;font-weight:600">${esc(info.title)}</div>
-        <ol style="margin:0;padding-left:18px;font-size:13px;color:var(--text-muted);display:flex;flex-direction:column;gap:4px">
+        <div class="text-strong-md">${esc(info.title)}</div>
+        <ol class="step-list">
           <li>Stiahni súbor pre svoje zariadenie (Android / Windows / Linux).</li>
           <li>Nainštaluj aplikáciu.</li>
           <li>Prihlás sa rodičovským účtom a vyber Rodičovské alebo Detské zariadenie.</li>
         </ol>
         ${
           state.enrollmentPlatform === 'android'
-            ? `<div style="display:flex;flex-direction:column;gap:10px">
-                 <div style="font-size:13px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'androidDualModeTitle'))}</div>
-                 <div class="grid-2">
-                   <article class="card" style="box-shadow:none;background:var(--safe-soft);border-color:#BBF7D0">
+            ? `<div class="stack-md">
+                 <div class="text-sm-muted">${esc(gl(L, 'androidDualModeTitle'))}</div>
+                 <div class="tile-grid-2 span-12">
+                   <article class="card card-safe-tint">
                      <div class="row">
-                       <strong style="font-size:14px">${esc(gl(L, 'standardGuardTitle'))}</strong>
+                       <strong class="text-strong-md">${esc(gl(L, 'standardGuardTitle'))}</strong>
                        <span class="status-pill pill-safe">${esc(gl(L, 'standardGuardBadge'))}</span>
                      </div>
-                     <p style="margin:0;font-size:13px;color:var(--text-primary)">${esc(gl(L, 'standardGuardDesc'))}</p>
-                     <ol style="margin:0;padding-left:0;font-size:13px;display:flex;flex-direction:column;gap:4px;list-style:none">
+                     <p class="text-body-primary">${esc(gl(L, 'standardGuardDesc'))}</p>
+                     <ol class="step-list-plain">
                        <li>${esc(gl(L, 'standardGuardStep1'))}</li>
                        <li>${esc(gl(L, 'standardGuardStep2'))}</li>
                        <li>${esc(gl(L, 'standardGuardStep3'))}</li>
                      </ol>
                    </article>
-                   <article class="card" style="box-shadow:none;background:var(--bg-canvas);border-color:var(--border-strong)">
+                   <article class="card card-bordered">
                      <div class="row">
-                       <strong style="font-size:14px">${esc(gl(L, 'fortressModeTitle'))}</strong>
+                       <strong class="text-strong-md">${esc(gl(L, 'fortressModeTitle'))}</strong>
                        <span class="status-pill pill-pending">${esc(gl(L, 'fortressModeBadge'))}</span>
                      </div>
-                     <p style="margin:0;font-size:13px;color:var(--text-primary)">${esc(gl(L, 'fortressModeDesc'))}</p>
-                     <ol style="margin:0;padding-left:0;font-size:13px;display:flex;flex-direction:column;gap:4px;list-style:none">
+                     <p class="text-body-primary">${esc(gl(L, 'fortressModeDesc'))}</p>
+                     <ol class="step-list-plain">
                        <li>${esc(gl(L, 'fortressModeStep1'))}</li>
                        <li>${esc(gl(L, 'fortressModeStep2'))}</li>
                        <li>${esc(gl(L, 'fortressModeStep3'))}</li>
@@ -2379,8 +2358,8 @@ export function mountParentApp(root: HTMLElement): void {
             : state.enrollmentPlatform === 'windows' ||
                 state.enrollmentPlatform === 'linux' ||
                 state.enrollmentPlatform === 'apple'
-              ? `<div class="card" style="box-shadow:none;background:var(--bg-canvas)">
-                   <div style="font-size:13px;color:var(--text-primary)">
+              ? `<div class="card card-subtle">
+                   <div class="text-body-primary">
                      ${esc(
                        state.enrollmentPlatform === 'windows'
                          ? gl(L, 'higherEnforcementWindows')
@@ -2392,12 +2371,12 @@ export function mountParentApp(root: HTMLElement): void {
                  </div>`
               : ''
         }
-        <div style="font-size:13px;color:var(--text-muted)">${esc(info.hint)}</div>
+        <div class="muted-body">${esc(info.hint)}</div>
         ${
           enrollCode
-            ? `<div class="card" style="box-shadow:none;background:var(--bg-canvas)">
+            ? `<div class="card card-subtle">
                  <div class="row">
-                   <strong style="font-size:13px">${esc(gl(L, 'enrollCodeLabel'))}</strong>
+                   <strong class="text-strong-sm">${esc(gl(L, 'enrollCodeLabel'))}</strong>
                    <span class="status-pill pill-safe tabular">${esc(String(enrollCode))}</span>
                  </div>
                  ${
@@ -2412,9 +2391,9 @@ export function mountParentApp(root: HTMLElement): void {
 
       <section class="card">
         <h2 class="card-title">${icons.key(18)} ${esc(gl(L, 'breakGlassTitle'))}</h2>
-        <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'breakGlassDesc'))}</p>
-        <div class="row" style="flex-wrap:wrap">
-          <select id="bg-device-select" class="select" style="flex:1;min-width:200px">
+        <p class="muted-body">${esc(gl(L, 'breakGlassDesc'))}</p>
+        <div class="toolbar">
+          <select id="bg-device-select" class="select grow">
             ${allDevices
               .map(
                 (d) => `<option value="${esc(d.id)}" ${d.id === state.selectedDeviceForBreakGlass ? 'selected' : ''}>${esc(d.name)} (${esc(d.platform)})</option>`,
@@ -2423,8 +2402,7 @@ export function mountParentApp(root: HTMLElement): void {
           </select>
           <input
             id="bg-nonce-input"
-            class="input"
-            style="flex:1;min-width:200px"
+            class="input grow"
             placeholder="${esc(gl(L, 'breakGlassNoncePlaceholder'))}"
             value="${esc(breakGlassNonce)}"
           />
@@ -2443,7 +2421,7 @@ export function mountParentApp(root: HTMLElement): void {
         <h2 class="card-title">${icons.alert(18)} ${esc(gl(L, 'tamperLog'))}</h2>
         ${
           state.tamperLog.length === 0
-            ? `<div style="font-size:13px;color:var(--text-muted)">${esc(gl(L, 'noTamperYet'))}</div>`
+            ? `<div class="muted-body">${esc(gl(L, 'noTamperYet'))}</div>`
             : `<div class="table-wrap">
                  <table>
                    <thead><tr><th>Time</th><th>Device</th><th>Severity</th><th>Event</th></tr></thead>
@@ -2527,7 +2505,7 @@ export function mountParentApp(root: HTMLElement): void {
           <div class="sidebar-footer">
             ${
               developerMode
-                ? `<div style="font-size:11px;color:var(--text-muted);padding:0 4px">
+                ? `<div class="sync-note">
                      ${firestoreStatus}
                    </div>`
                 : ''
@@ -2567,7 +2545,9 @@ export function mountParentApp(root: HTMLElement): void {
             </div>
           </header>
 
-          ${body}
+          <div class="bento-grid">
+            ${body}
+          </div>
         </main>
       </div>
 
@@ -2579,10 +2559,10 @@ export function mountParentApp(root: HTMLElement): void {
                    <h2 class="card-title">${authMode === 'login' ? esc(gl(L, 'signIn')) : esc(gl(L, 'register'))}</h2>
                    <button class="btn" data-action="toggle-auth-mode">${authMode === 'login' ? esc(gl(L, 'register')) : esc(gl(L, 'signIn'))}</button>
                  </div>
-                 <button class="btn" data-action="google-auth" style="width:100%;justify-content:center">
+                 <button class="btn w-full-center" data-action="google-auth" >
                    ${icons.globe(16)} ${esc(gl(L, 'continueWithGoogle'))}
                  </button>
-                 <div style="text-align:center;font-size:12px;color:var(--text-muted)">${esc(gl(L, 'orWithEmail'))}</div>
+                 <div class="center-text muted-text">${esc(gl(L, 'orWithEmail'))}</div>
                  ${
                    authMode === 'register'
                      ? `<input id="auth-family" class="input" placeholder="${esc(gl(L, 'familyNamePlaceholder'))}" />`
@@ -2591,7 +2571,7 @@ export function mountParentApp(root: HTMLElement): void {
                  <input id="auth-email" class="input" type="email" placeholder="parent@example.com" />
                  <input id="auth-password" class="input" type="password" placeholder="Password (min 6 chars)" />
                  ${authError ? `<div class="status-pill pill-danger">${esc(authError)}</div>` : ''}
-                 <div class="row-wrap" style="justify-content:flex-end">
+                 <div class="card-foot card-foot-end">
                    <button class="btn" data-action="close-auth">${esc(t(L, 'common.cancel'))}</button>
                    <button class="btn btn-primary" data-action="submit-auth">${authMode === 'login' ? esc(gl(L, 'signIn')) : esc(gl(L, 'register'))}</button>
                  </div>
@@ -2604,9 +2584,9 @@ export function mountParentApp(root: HTMLElement): void {
         state.gdprModalOpen
           ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
                <div class="modal">
-                 <h2 class="card-title" style="color:var(--danger)">${icons.alert(18)} ${esc(gl(L, 'confirmEraseTitle'))}</h2>
-                 <p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(gl(L, 'confirmEraseBody'))}</p>
-                 <div class="row-wrap" style="justify-content:flex-end">
+                 <h2 class="card-title text-danger-title">${icons.alert(18)} ${esc(gl(L, 'confirmEraseTitle'))}</h2>
+                 <p class="muted-body">${esc(gl(L, 'confirmEraseBody'))}</p>
+                 <div class="card-foot card-foot-end">
                    <button class="btn" data-action="gdpr-cancel-erase">${esc(t(L, 'common.cancel'))}</button>
                    <button class="btn btn-danger" data-action="gdpr-confirm-erase">${esc(gl(L, 'confirmEraseBtn'))}</button>
                  </div>
@@ -2681,10 +2661,10 @@ export function mountParentApp(root: HTMLElement): void {
                     ${
                       d.isNew
                         ? `<div class="row-wrap">
-                             <span style="font-size:12px;font-weight:600;color:var(--text-muted)">${esc(gl(L, 'quickStartTemplates'))}:</span>
+                             <span class="text-xs-strong">${esc(gl(L, 'quickStartTemplates'))}:</span>
                              ${buildRoutineTemplates()
                                .map(
-                                 (tpl) => `<button class="chip" data-action="apply-editor-template" data-template-id="${esc(tpl.routineId)}" style="cursor:pointer">${esc(tpl.icon)} ${esc(tpl.name)}</button>`,
+                                 (tpl) => `<button class="chip chip-btn" data-action="apply-editor-template" data-template-id="${esc(tpl.routineId)}" >${esc(tpl.icon)} ${esc(tpl.name)}</button>`,
                                )
                                .join('')}
                            </div>`
@@ -2693,16 +2673,16 @@ export function mountParentApp(root: HTMLElement): void {
 
                     <div class="editor-section">
                       <div class="row">
-                        <input id="ed-icon" class="input" style="max-width:64px;text-align:center" value="${esc(d.icon)}" />
+                        <input id="ed-icon" class="input icon-input" value="${esc(d.icon)}" />
                         <input id="ed-name" class="input" placeholder="${esc(gl(L, 'routineNameLabel'))}" value="${esc(d.name)}" />
-                        <label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px">
+                        <label class="inline-label">
                           <input id="ed-enabled" type="checkbox" ${d.enabled ? 'checked' : ''} />
                           ${esc(gl(L, 'routineActiveLabel'))}
                         </label>
                       </div>
 
-                      <div class="row" style="flex-wrap:wrap">
-                        <strong style="font-size:13px">${esc(gl(L, 'weekdaysLabel'))}</strong>
+                      <div class="toolbar">
+                        <strong class="text-strong-sm">${esc(gl(L, 'weekdaysLabel'))}</strong>
                         <div class="row-wrap">
                           <button class="btn" data-action="ed-days-preset" data-preset="workdays">${esc(gl(L, 'daysPresetWorkdays'))}</button>
                           <button class="btn" data-action="ed-days-preset" data-preset="weekend">${esc(gl(L, 'daysPresetWeekend'))}</button>
@@ -2719,67 +2699,67 @@ export function mountParentApp(root: HTMLElement): void {
                           .join('')}
                       </div>
 
-                      <div class="row" style="flex-wrap:wrap;padding-top:4px">
-                        <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px">
+                      <div class="toolbar">
+                        <label class="inline-label-strong">
                           <input id="ed-time-enabled" type="checkbox" ${d.timeEnabled ? 'checked' : ''} />
                           ${esc(gl(L, 'timeWindowLabel'))}
                         </label>
                         ${
                           d.timeEnabled
                             ? `<div class="row-wrap">
-                                 <input id="ed-time-start" class="input" type="time" style="width:120px" value="${esc(d.timeStart)}" />
+                                 <input id="ed-time-start" class="input w-120" type="time"  value="${esc(d.timeStart)}" />
                                  <span>–</span>
-                                 <input id="ed-time-end" class="input" type="time" style="width:120px" value="${esc(d.timeEnd)}" />
+                                 <input id="ed-time-end" class="input w-120" type="time"  value="${esc(d.timeEnd)}" />
                                </div>`
                             : `<span class="status-pill pill-neutral">${esc(gl(L, 'timePresetAllDay'))}</span>`
                         }
                       </div>
                       <div class="row-wrap">
-                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="morning">${esc(gl(L, 'timePresetMorning'))}</button>
-                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="afternoon">${esc(gl(L, 'timePresetAfternoon'))}</button>
-                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="evening">${esc(gl(L, 'timePresetEvening'))}</button>
-                        <button class="chip" style="cursor:pointer" data-action="ed-time-preset" data-preset="allday">${esc(gl(L, 'timePresetAllDay'))}</button>
+                        <button class="chip chip-btn" data-action="ed-time-preset" data-preset="morning">${esc(gl(L, 'timePresetMorning'))}</button>
+                        <button class="chip chip-btn" data-action="ed-time-preset" data-preset="afternoon">${esc(gl(L, 'timePresetAfternoon'))}</button>
+                        <button class="chip chip-btn" data-action="ed-time-preset" data-preset="evening">${esc(gl(L, 'timePresetEvening'))}</button>
+                        <button class="chip chip-btn" data-action="ed-time-preset" data-preset="allday">${esc(gl(L, 'timePresetAllDay'))}</button>
                       </div>
                     </div>
 
                     <div class="editor-section">
-                      <strong style="font-size:13px">${esc(gl(L, 'quickActionsTitle'))}</strong>
-                      <div class="grid-2">
+                      <strong class="text-strong-sm">${esc(gl(L, 'quickActionsTitle'))}</strong>
+                      <div class="tile-grid-2 span-12">
                         <button class="preset-card ${isBlockFun ? 'active' : ''}" data-action="ed-quick-action" data-preset="block_fun">
-                          <strong style="font-size:13px">🎮 ${esc(gl(L, 'presetBlockFun'))}</strong>
-                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetBlockFunDesc'))}</span>
+                          <strong class="text-strong-sm">🎮 ${esc(gl(L, 'presetBlockFun'))}</strong>
+                          <span class="muted-sm">${esc(gl(L, 'presetBlockFunDesc'))}</span>
                         </button>
                         <button class="preset-card ${isStudyOnly ? 'active' : ''}" data-action="ed-quick-action" data-preset="study_only">
-                          <strong style="font-size:13px">📚 ${esc(gl(L, 'presetStudyOnly'))}</strong>
-                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetStudyOnlyDesc'))}</span>
+                          <strong class="text-strong-sm">📚 ${esc(gl(L, 'presetStudyOnly'))}</strong>
+                          <span class="muted-sm">${esc(gl(L, 'presetStudyOnlyDesc'))}</span>
                         </button>
                         <button class="preset-card ${isNightQuiet ? 'active' : ''}" data-action="ed-quick-action" data-preset="night_quiet">
-                          <strong style="font-size:13px">🌙 ${esc(gl(L, 'presetNightQuiet'))}</strong>
-                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetNightQuietDesc'))}</span>
+                          <strong class="text-strong-sm">🌙 ${esc(gl(L, 'presetNightQuiet'))}</strong>
+                          <span class="muted-sm">${esc(gl(L, 'presetNightQuietDesc'))}</span>
                         </button>
                         <button class="preset-card ${isHolidayBonus ? 'active' : ''}" data-action="ed-quick-action" data-preset="holiday_bonus">
-                          <strong style="font-size:13px">🏖️ ${esc(gl(L, 'presetHolidayBonus'))}</strong>
-                          <span style="font-size:11px;color:var(--text-muted)">${esc(gl(L, 'presetHolidayBonusDesc'))}</span>
+                          <strong class="text-strong-sm">🏖️ ${esc(gl(L, 'presetHolidayBonus'))}</strong>
+                          <span class="muted-sm">${esc(gl(L, 'presetHolidayBonusDesc'))}</span>
                         </button>
                       </div>
                     </div>
 
                     <button class="advanced-toggle" data-action="ed-toggle-advanced" aria-expanded="${routineEditorAdvancedOpen}">
                       <div>
-                        <div style="font-size:13px;font-weight:700">${esc(gl(L, 'detailedSettingsTitle'))}</div>
-                        <div style="font-size:11px;color:var(--text-muted)">${esc(advSummary)}</div>
+                        <div class="text-strong-md">${esc(gl(L, 'detailedSettingsTitle'))}</div>
+                        <div class="muted-sm">${esc(advSummary)}</div>
                       </div>
-                      <span style="font-size:14px">${routineEditorAdvancedOpen ? '▲' : '▼'}</span>
+                      <span class="chevron-sm">${routineEditorAdvancedOpen ? '▲' : '▼'}</span>
                     </button>
 
                     ${
                       routineEditorAdvancedOpen
-                        ? `<div style="display:flex;flex-direction:column;gap:8px">
+                        ? `<div class="stack-sm">
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'holidaysSectionTitle'))}</span><span>▾</span></summary>
-                               <div style="display:flex;flex-direction:column;gap:8px">
-                                 <div class="row" style="flex-wrap:wrap">
-                                   <span style="font-size:13px">${esc(gl(L, 'publicHolidaysLabel'))}:</span>
+                               <div class="stack-sm">
+                                 <div class="toolbar">
+                                   <span class="text-sm">${esc(gl(L, 'publicHolidaysLabel'))}:</span>
                                    <div class="segmented-control">
                                      ${holidayOpts
                                        .map(
@@ -2788,8 +2768,8 @@ export function mountParentApp(root: HTMLElement): void {
                                        .join('')}
                                    </div>
                                  </div>
-                                 <div class="row" style="flex-wrap:wrap">
-                                   <span style="font-size:13px">${esc(gl(L, 'schoolHolidaysLabel'))}:</span>
+                                 <div class="toolbar">
+                                   <span class="text-sm">${esc(gl(L, 'schoolHolidaysLabel'))}:</span>
                                    <div class="segmented-control">
                                      ${holidayOpts
                                        .map(
@@ -2803,8 +2783,8 @@ export function mountParentApp(root: HTMLElement): void {
 
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'locationCondLabel'))}</span><span>▾</span></summary>
-                               <div class="row" style="flex-wrap:wrap">
-                                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+                               <div class="toolbar">
+                                 <label class="checkbox-label">
                                    <input id="ed-loc-enabled" type="checkbox" ${d.locationEnabled ? 'checked' : ''} />
                                    ${esc(d.zoneName)}
                                  </label>
@@ -2817,12 +2797,12 @@ export function mountParentApp(root: HTMLElement): void {
 
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'questsCondLabel'))}</span><span>▾</span></summary>
-                               <div class="row-wrap" style="flex-direction:column;align-items:stretch;gap:10px">
-                                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+                               <div class="stack-md">
+                                 <label class="checkbox-label">
                                    <input id="ed-quests-enabled" type="checkbox" ${d.questsEnabled ? 'checked' : ''} />
                                    ${esc(gl(L, 'minQuestsLabel'))} / ${esc(gl(L, 'minCoinsLabel'))}
                                  </label>
-                                 <div class="grid-2">
+                                 <div class="tile-grid-2 span-12">
                                    <div class="aq-slider-group">
                                      <div class="aq-slider-header">
                                        <label class="aq-slider-label" for="ed-min-quests">${esc(gl(L, 'minQuestsLabel'))}</label>
@@ -2843,7 +2823,7 @@ export function mountParentApp(root: HTMLElement): void {
 
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'categoryModeLabel'))}</span><span>▾</span></summary>
-                               <div style="display:flex;flex-direction:column;gap:8px">
+                               <div class="stack-sm">
                                  <div class="segmented-control">
                                    <button class="seg-btn ${d.categoryMode === 'NONE' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="NONE">${esc(gl(L, 'catModeNone'))}</button>
                                    <button class="seg-btn ${d.categoryMode === 'BLOCK' ? 'active' : ''}" data-action="ed-cat-mode" data-mode="BLOCK">${esc(gl(L, 'catModeBlock'))}</button>
@@ -2868,7 +2848,7 @@ export function mountParentApp(root: HTMLElement): void {
 
                              <details class="editor-details">
                                <summary><span>${esc(gl(L, 'detailsWebRewards'))}</span><span>▾</span></summary>
-                               <div class="grid-2">
+                               <div class="tile-grid-2 span-12">
                                  <div class="aq-slider-group">
                                    <div class="aq-slider-header">
                                      <label class="aq-slider-label" for="ed-bonus-min">${esc(gl(L, 'bonusMinutesLabel'))}</label>
@@ -2891,7 +2871,7 @@ export function mountParentApp(root: HTMLElement): void {
 
                     ${
                       !d.isNew
-                        ? `<div class="row" style="justify-content:flex-start">
+                        ? `<div class="card-foot">
                              <button class="btn btn-danger" data-action="delete-routine-editor">${esc(gl(L, 'deleteRoutineBtn'))}</button>
                            </div>`
                         : ''
@@ -2910,7 +2890,7 @@ export function mountParentApp(root: HTMLElement): void {
                  <h2 class="card-title">${esc(gl(L, 'shopEditBtn'))}</h2>
                  <input id="rw-title" class="input" placeholder="Title" value="${esc(editingReward.title)}" />
                  <input id="rw-desc" class="input" placeholder="Description" value="${esc(editingReward.description)}" />
-                 <div style="display:flex;flex-direction:column;gap:12px">
+                 <div class="stack-md">
                    <div class="aq-slider-group">
                      <div class="aq-slider-header">
                        <label class="aq-slider-label" for="rw-cost">${esc(gl(L, 'parentCoinsLabel'))}</label>
@@ -2926,7 +2906,7 @@ export function mountParentApp(root: HTMLElement): void {
                      <input id="rw-bonus" class="aq-slider" type="range" min="0" max="120" step="5" value="${Math.max(0, Math.min(120, editingReward.bonusMinutes))}" data-slider-unit=" min" />
                    </div>
                  </div>
-                 <div class="row-wrap" style="justify-content:flex-end">
+                 <div class="card-foot card-foot-end">
                    <button class="btn" data-action="shop-cancel-edit">${esc(t(L, 'common.cancel'))}</button>
                    <button class="btn btn-primary" data-action="shop-save-edit">Save</button>
                  </div>
@@ -2942,7 +2922,7 @@ export function mountParentApp(root: HTMLElement): void {
                  <h2 class="card-title">${esc(gl(L, 'devAccessTitle'))}</h2>
                  <input id="dev-passkey-input" class="input" type="password" placeholder="${esc(gl(L, 'devPasskeyPlaceholder'))}" autocomplete="off" />
                  ${devUnlockError ? `<div class="status-pill pill-danger">${esc(devUnlockError)}</div>` : ''}
-                 <div class="row-wrap" style="justify-content:flex-end">
+                 <div class="card-foot card-foot-end">
                    <button class="btn" data-action="dev-unlock-cancel">${esc(t(L, 'common.cancel'))}</button>
                    <button class="btn btn-primary" data-action="dev-unlock-submit">${esc(gl(L, 'devUnlockBtn'))}</button>
                  </div>
