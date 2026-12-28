@@ -33,17 +33,28 @@ export interface ParentAuditEntry {
   timestampMs: number;
 }
 
+export interface ChildAvatarConfig {
+  baseClass?: string;
+  equippedHat?: string | null;
+  equippedOutfit?: string | null;
+  equippedPet?: string | null;
+  equippedAura?: string | null;
+  ownedCosmeticIds?: string[];
+}
+
 export interface ChildProfile {
   id: string;
   name: string;
   age: number;
   zone: string;
   sharedPool: PoolUsage;
+  usedSecondsToday?: number;
   devices: DeviceInfo[];
   coins?: number;
   cosmeticGems?: number;
   childSelfDailyLimitMinutes?: number | null;
   avatarClass?: string;
+  avatar?: ChildAvatarConfig;
   appOverrides?: AppLimitRule[];
 }
 
@@ -394,6 +405,7 @@ export interface AppLimitRule {
   unlimited?: boolean;
   blocked: boolean;
   dailyLimitMinutes: number;
+  usedSecondsToday?: number;
   childSelfCapMinutes?: number | null;
   updatedAt?: string;
 }
@@ -437,7 +449,20 @@ export interface GuardState {
   tamperLog: TamperEvent[];
   gdprModalOpen: boolean;
   gdprEraseCompleted: boolean;
+  stateUpdatedAtMs?: number;
   toast: string | null;
+}
+
+export function formatLiveCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  if (hours > 0) {
+    return `${hours}h ${pad2(minutes)}m ${pad2(seconds)}s`;
+  }
+  return `${pad2(minutes)}:${pad2(seconds)}`;
 }
 
 export function poolPercent(pool: PoolUsage): number {

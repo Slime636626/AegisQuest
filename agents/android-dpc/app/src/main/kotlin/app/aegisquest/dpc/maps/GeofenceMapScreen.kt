@@ -1,5 +1,15 @@
 package app.aegisquest.dpc.maps
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +28,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,7 +49,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.google.android.gms.maps.CameraUpdateFactory
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,6 +139,7 @@ fun GeofenceMapScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         runCatching {
@@ -146,6 +164,109 @@ fun GeofenceMapScreen(
 
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(initialCenter, 14f)
+    }
+
+    var isLocatingGps by remember { mutableStateOf(false) }
+
+    fun applyGpsLocation(location: Location) {
+        val pos = LatLng(location.latitude, location.longitude)
+        draftLatLng = pos
+        latInput = String.format(Locale.US, "%.6f", pos.latitude)
+        lngInput = String.format(Locale.US, "%.6f", pos.longitude)
+        if (hasMapsKey) {
+            coroutineScope.launch {
+                runCatching {
+                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(pos, 15f))
+                }
+            }
+        }
+        val acc = location.accuracy.roundToInt()
+        Toast.makeText(
+            context,
+            if (acc > 0) "Poloha nájdená (±$acc m)" else "Poloha nájdená!",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun fetchCurrentGpsLocation() {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (manager == null) {
+            Toast.makeText(context, "GPS služba nie je dostupná.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bestLastKnown = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+        ).mapNotNull { provider ->
+            runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+        }.maxByOrNull { it.time }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val provider = if (runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                LocationManager.GPS_PROVIDER
+            } else {
+                LocationManager.NETWORK_PROVIDER
+            }
+            isLocatingGps = true
+            val started = runCatching {
+                manager.getCurrentLocation(
+                    provider,
+                    null,
+                    ContextCompat.getMainExecutor(context),
+                ) { loc ->
+                    isLocatingGps = false
+                    if (loc != null) {
+                        applyGpsLocation(loc)
+                    } else if (bestLastKnown != null) {
+                        applyGpsLocation(bestLastKnown)
+                    } else {
+                        Toast.makeText(context, "Nepodarilo sa získať GPS polohu.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.isSuccess
+            if (!started) {
+                isLocatingGps = false
+                if (bestLastKnown != null) applyGpsLocation(bestLastKnown)
+                else Toast.makeText(context, "GPS poloha nie je k dispozícii.", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            if (bestLastKnown != null) applyGpsLocation(bestLastKnown)
+            else Toast.makeText(context, "Nepodarilo sa získať GPS polohu.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchCurrentGpsLocation()
+        } else {
+            Toast.makeText(context, "Pre nájdenie polohy povoľ prístup k GPS.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun onUseMyLocationClick() {
+        val hasFine = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            fetchCurrentGpsLocation()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
     }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
@@ -315,6 +436,28 @@ fun GeofenceMapScreen(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Button(
+                    onClick = { onUseMyLocationClick() },
+                    enabled = !isLocatingGps,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldAccent,
+                        contentColor = CarbonCanvas,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isLocatingGps) "Hľadám GPS…" else "Moja poloha (GPS)",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
                 OutlinedTextField(
                     value = zoneName,
                     onValueChange = { zoneName = it },

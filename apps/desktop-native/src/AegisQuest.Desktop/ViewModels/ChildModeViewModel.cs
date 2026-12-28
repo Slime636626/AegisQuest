@@ -91,6 +91,8 @@ public sealed partial class ChildModeViewModel(
     public string HeroOutfitIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedOutfit)?.Icon ?? "🧭";
     public string HeroPetIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedPet)?.Icon ?? "🦊";
     public string HeroAuraIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedAura)?.Icon ?? "✨";
+    public Avalonia.Media.Imaging.WriteableBitmap HeroAvatarBitmap =>
+        PixelArtSpriteRenderer.RenderHeroBitmap(ActiveChild?.Avatar, scale: 4);
     public string HeroMoodCaption => (ActiveChild?.StreakDays ?? 0) >= 3
         ? (Language == AppLanguage.Sk ? "Skvelá séria! Tvoj hrdina žiari!" : "Great streak! Your hero is shining!")
         : (Language == AppLanguage.Sk ? "Pripravený na dnešné dobrodružstvo!" : "Ready for today's adventure!");
@@ -217,6 +219,7 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(HeroOutfitIcon));
         OnPropertyChanged(nameof(HeroPetIcon));
         OnPropertyChanged(nameof(HeroAuraIcon));
+        OnPropertyChanged(nameof(HeroAvatarBitmap));
         OnPropertyChanged(nameof(HeroMoodCaption));
         OnPropertyChanged(nameof(HasActiveRoutines));
         OnPropertyChanged(nameof(ActiveRoutinesBannerText));

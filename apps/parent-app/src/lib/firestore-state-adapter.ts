@@ -142,12 +142,27 @@ export function androidStateToGuardState(
       })),
       coins: typeof c.coins === 'number' ? c.coins : 0,
       cosmeticGems: typeof c.cosmeticGems === 'number' ? c.cosmeticGems : 50,
+      usedSecondsToday:
+        typeof c.usedSecondsToday === 'number' && Number.isFinite(c.usedSecondsToday)
+          ? Math.max(0, Math.floor(c.usedSecondsToday))
+          : Math.max(0, Math.floor(used * 60)),
       childSelfDailyLimitMinutes:
         typeof c.childSelfDailyLimitMinutes === 'number' ? c.childSelfDailyLimitMinutes : null,
       avatarClass: typeof avatar.baseClass === 'string' ? avatar.baseClass : undefined,
+      avatar: {
+        baseClass: typeof avatar.baseClass === 'string' ? avatar.baseClass : 'EXPLORER',
+        equippedHat: typeof avatar.equippedHat === 'string' ? avatar.equippedHat : null,
+        equippedOutfit: typeof avatar.equippedOutfit === 'string' ? avatar.equippedOutfit : null,
+        equippedPet: typeof avatar.equippedPet === 'string' ? avatar.equippedPet : null,
+        equippedAura: typeof avatar.equippedAura === 'string' ? avatar.equippedAura : null,
+        ownedCosmeticIds: Array.isArray(avatar.ownedCosmeticIds)
+          ? avatar.ownedCosmeticIds.map(String)
+          : undefined,
+      },
       appOverrides: asArr(c.appOverrides).map((r) => {
         const rawCap = Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60);
         const isUnlimited = r.unlimited === true || rawCap < 0;
+        const usedMin = Number(r.usedMinutesToday ?? 0);
         return {
           packageName: String(r.packageName ?? ''),
           label: String(r.label ?? r.packageName ?? ''),
@@ -157,6 +172,10 @@ export function androidStateToGuardState(
           unlimited: isUnlimited,
           blocked: Boolean(r.blocked),
           dailyLimitMinutes: isUnlimited ? -1 : rawCap,
+          usedSecondsToday:
+            typeof r.usedSecondsToday === 'number' && Number.isFinite(r.usedSecondsToday)
+              ? Math.max(0, Math.floor(r.usedSecondsToday))
+              : Math.max(0, Math.floor(usedMin * 60)),
           childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
         };
       }).filter((r) => r.packageName.length > 0),
@@ -176,6 +195,7 @@ export function androidStateToGuardState(
   const appLimits: AppLimitRule[] = rawAppRules.map((r) => {
     const rawCap = Number(r.dailyCapMinutes ?? r.dailyLimitMinutes ?? 60);
     const isUnlimited = r.unlimited === true || rawCap < 0;
+    const usedMin = Number(r.usedMinutesToday ?? 0);
     return {
       packageName: String(r.packageName ?? ''),
       label: String(r.label ?? r.packageName ?? ''),
@@ -185,6 +205,10 @@ export function androidStateToGuardState(
       unlimited: isUnlimited,
       blocked: Boolean(r.blocked),
       dailyLimitMinutes: isUnlimited ? -1 : rawCap,
+      usedSecondsToday:
+        typeof r.usedSecondsToday === 'number' && Number.isFinite(r.usedSecondsToday)
+          ? Math.max(0, Math.floor(r.usedSecondsToday))
+          : Math.max(0, Math.floor(usedMin * 60)),
       childSelfCapMinutes: typeof r.childSelfCapMinutes === 'number' ? r.childSelfCapMinutes : null,
     };
   });
@@ -365,6 +389,7 @@ export function androidStateToGuardState(
     })),
     gdprModalOpen: false,
     gdprEraseCompleted: false,
+    stateUpdatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : undefined,
     toast: null,
   };
 }

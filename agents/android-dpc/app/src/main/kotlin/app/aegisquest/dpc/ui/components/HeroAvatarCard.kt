@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.aegisquest.dpc.domain.CosmeticCatalog
 import app.aegisquest.dpc.domain.HeroAvatarConfig
+import app.aegisquest.dpc.ui.pixelart.PixelHeroAvatarCanvas
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
 import app.aegisquest.dpc.ui.theme.NordicCream
@@ -95,112 +96,14 @@ fun HeroAvatarCard(
                         ),
                         shape = RoundedCornerShape(18.dp),
                     )
-                    .border(1.dp, auraColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp)),
+                    .border(1.dp, auraColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                    .padding(6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                val canvasGoldBright = NordicGoldBright
-                val canvasPurple = NordicPurple
-                val canvasCarbon = NordicCarbon
-                val canvasCream = NordicCream
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-
-                    // Sparkles & layered aura rings
-                    drawCircle(color = auraColor.copy(alpha = 0.16f), radius = w * 0.46f, center = Offset(w * 0.44f, h * 0.50f))
-                    drawCircle(color = auraColor.copy(alpha = 0.24f), radius = w * 0.34f, center = Offset(w * 0.44f, h * 0.50f))
-                    drawCircle(color = canvasGoldBright.copy(alpha = 0.8f), radius = 3f, center = Offset(w * 0.15f, h * 0.22f))
-                    drawCircle(color = canvasPurple.copy(alpha = 0.8f), radius = 3.5f, center = Offset(w * 0.82f, h * 0.20f))
-                    drawCircle(color = canvasGoldBright.copy(alpha = 0.7f), radius = 2.5f, center = Offset(w * 0.75f, h * 0.40f))
-
-                    // Cape behind hero
-                    val capePath = Path().apply {
-                        moveTo(w * 0.28f, h * 0.50f)
-                        lineTo(w * 0.60f, h * 0.50f)
-                        lineTo(w * 0.67f, h * 0.89f)
-                        lineTo(w * 0.20f, h * 0.89f)
-                        close()
-                    }
-                    drawPath(capePath, color = outfitColor.copy(alpha = 0.72f))
-
-                    // Hero torso / outfit with gold belt
-                    drawRoundRect(
-                        color = outfitColor,
-                        topLeft = Offset(w * 0.31f, h * 0.52f),
-                        size = Size(w * 0.26f, h * 0.31f),
-                        cornerRadius = CornerRadius(14f, 14f),
-                    )
-                    drawRect(
-                        color = canvasGoldBright.copy(alpha = 0.85f),
-                        topLeft = Offset(w * 0.31f, h * 0.67f),
-                        size = Size(w * 0.26f, h * 0.045f),
-                    )
-
-                    // Hero head & warm cheeks
-                    drawCircle(color = Color(0xFFF3D2B3), radius = w * 0.15f, center = Offset(w * 0.44f, h * 0.39f))
-                    drawCircle(color = Color(0xFFF9A8D4).copy(alpha = 0.4f), radius = w * 0.028f, center = Offset(w * 0.36f, h * 0.42f))
-                    drawCircle(color = Color(0xFFF9A8D4).copy(alpha = 0.4f), radius = w * 0.028f, center = Offset(w * 0.52f, h * 0.42f))
-                    drawCircle(color = canvasCarbon, radius = w * 0.021f, center = Offset(w * 0.395f, h * 0.38f))
-                    drawCircle(color = canvasCarbon, radius = w * 0.021f, center = Offset(w * 0.485f, h * 0.38f))
-                    drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(w * 0.401f, h * 0.372f))
-                    drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(w * 0.491f, h * 0.372f))
-                    drawArc(
-                        color = canvasCarbon,
-                        startAngle = 15f,
-                        sweepAngle = 150f,
-                        useCenter = false,
-                        topLeft = Offset(w * 0.39f, h * 0.40f),
-                        size = Size(w * 0.10f, h * 0.06f),
-                        style = Stroke(width = 3.2f),
-                    )
-
-                    // Hat
-                    if (hatItem != null) {
-                        when (hatItem.iconKey) {
-                            "crown" -> {
-                                val crown = Path().apply {
-                                    moveTo(w * 0.31f, h * 0.27f)
-                                    lineTo(w * 0.33f, h * 0.15f)
-                                    lineTo(w * 0.40f, h * 0.23f)
-                                    lineTo(w * 0.44f, h * 0.13f)
-                                    lineTo(w * 0.48f, h * 0.23f)
-                                    lineTo(w * 0.55f, h * 0.15f)
-                                    lineTo(w * 0.57f, h * 0.27f)
-                                    close()
-                                }
-                                drawPath(crown, color = hatColor)
-                            }
-                            "wizard" -> {
-                                val cone = Path().apply {
-                                    moveTo(w * 0.28f, h * 0.27f)
-                                    lineTo(w * 0.44f, h * 0.05f)
-                                    lineTo(w * 0.60f, h * 0.27f)
-                                    close()
-                                }
-                                drawPath(cone, color = hatColor)
-                                drawRoundRect(color = hatColor, topLeft = Offset(w * 0.24f, h * 0.25f), size = Size(w * 0.40f, h * 0.045f), cornerRadius = CornerRadius(6f, 6f))
-                            }
-                            "headphones" -> {
-                                drawArc(color = hatColor, startAngle = 180f, sweepAngle = 180f, useCenter = false, topLeft = Offset(w * 0.28f, h * 0.21f), size = Size(w * 0.32f, h * 0.29f), style = Stroke(width = 7f))
-                                drawCircle(color = hatColor, radius = w * 0.045f, center = Offset(w * 0.29f, h * 0.39f))
-                                drawCircle(color = hatColor, radius = w * 0.045f, center = Offset(w * 0.59f, h * 0.39f))
-                            }
-                            else -> drawRoundRect(color = hatColor, topLeft = Offset(w * 0.30f, h * 0.18f), size = Size(w * 0.28f, h * 0.11f), cornerRadius = CornerRadius(14f, 14f))
-                        }
-                    }
-
-                    // Expressive Companion Pet
-                    if (petItem != null) {
-                        val px = w * 0.78f
-                        val py = h * 0.73f
-                        drawCircle(color = petColor, radius = w * 0.056f, center = Offset(px - w * 0.072f, py - w * 0.095f))
-                        drawCircle(color = petColor, radius = w * 0.056f, center = Offset(px + w * 0.072f, py - w * 0.095f))
-                        drawCircle(color = petColor, radius = w * 0.12f, center = Offset(px, py))
-                        drawCircle(color = canvasCarbon, radius = w * 0.018f, center = Offset(px - w * 0.04f, py - w * 0.015f))
-                        drawCircle(color = canvasCarbon, radius = w * 0.018f, center = Offset(px + w * 0.04f, py - w * 0.015f))
-                        drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(px - w * 0.036f, py - w * 0.022f))
-                        drawCircle(color = canvasCream, radius = w * 0.008f, center = Offset(px + w * 0.044f, py - w * 0.022f))
-                    }
-                }
+                PixelHeroAvatarCanvas(
+                    avatar = avatar,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

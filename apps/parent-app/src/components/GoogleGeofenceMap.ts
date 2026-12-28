@@ -64,6 +64,11 @@ export interface GeofenceMapLabels {
   insideLabel: string;
   outsideLabel: string;
   mockWarning: string;
+  gpsButtonLabel: string;
+  gpsLocating: string;
+  gpsFound: string;
+  gpsDenied: string;
+  gpsUnavailable: string;
 }
 
 export interface GoogleGeofenceMapOptions {
@@ -130,6 +135,11 @@ const DEFAULT_LABELS: GeofenceMapLabels = {
   insideLabel: 'V zóne',
   outsideLabel: 'Mimo zóny',
   mockWarning: 'Zistená simulovaná poloha',
+  gpsButtonLabel: '📍 Moja aktuálna poloha (GPS)',
+  gpsLocating: 'Hľadám GPS…',
+  gpsFound: 'Poloha nájdená',
+  gpsDenied: 'Prístup k GPS bol zamietnutý. Povoľte polohu v prehliadači.',
+  gpsUnavailable: 'GPS poloha nie je dostupná na tomto zariadení.',
 };
 
 const NORDIC_CARBON_MAP_STYLE = [
@@ -617,6 +627,31 @@ function ensureStylesInjected(): void {
       cursor: pointer;
     }
     .aq-gf-primary-btn:hover { background: #FACC15; }
+    .aq-gf-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .aq-gf-gps-btn {
+      background: #292926;
+      color: #FACC15;
+      border: 1px solid rgba(234, 179, 8, 0.55);
+      border-radius: 10px;
+      padding: 8px 12px;
+      min-height: 40px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .aq-gf-gps-btn:hover:not(:disabled) { background: #34342F; border-color: #FACC15; }
+    .aq-gf-gps-btn:focus-visible { outline: 2px solid #FACC15; outline-offset: 2px; }
+    .aq-gf-gps-btn:disabled { opacity: 0.65; cursor: wait; }
+    .aq-gf-gps-status {
+      font-size: 12px;
+      color: #A8A8A0;
+    }
     .aq-gf-list {
       display: flex;
       flex-direction: column;
@@ -730,17 +765,21 @@ export function mountGoogleGeofenceMap(
   container.innerHTML = `
     <section class="aq-gf-root" aria-label="${escapeHtml(labels.title)}">
       <div class="aq-gf-map-col">
-        <div class="aq-gf-search-wrap">
-          <input
-            type="search"
-            class="aq-gf-input"
-            data-gf-search
-            placeholder="${escapeHtml(labels.searchPlaceholder)}"
-            aria-label="${escapeHtml(labels.searchPlaceholder)}"
-            autocomplete="off"
-          />
-          <div class="aq-gf-suggestions" data-gf-suggestions hidden></div>
+        <div class="aq-gf-toolbar">
+          <div class="aq-gf-search-wrap" style="flex:1;min-width:200px">
+            <input
+              type="search"
+              class="aq-gf-input"
+              data-gf-search
+              placeholder="${escapeHtml(labels.searchPlaceholder)}"
+              aria-label="${escapeHtml(labels.searchPlaceholder)}"
+              autocomplete="off"
+            />
+            <div class="aq-gf-suggestions" data-gf-suggestions hidden></div>
+          </div>
+          <button type="button" class="aq-gf-gps-btn" data-gf-gps>${escapeHtml(labels.gpsButtonLabel)}</button>
         </div>
+        <div class="aq-gf-gps-status" data-gf-gps-status aria-live="polite"></div>
         <div class="aq-gf-banner" role="alert" data-gf-banner></div>
         <div class="aq-gf-canvas" data-gf-canvas></div>
         <p class="aq-gf-hint">${escapeHtml(labels.hintClickMap)} ${escapeHtml(labels.hintDragMarker)}</p>
@@ -812,8 +851,47 @@ export function mountGoogleGeofenceMap(
   const radiusInput = container.querySelector('[data-gf-radius]') as HTMLInputElement;
   const radiusValEl = container.querySelector('[data-gf-radius-val]') as HTMLSpanElement;
   const addBtn = container.querySelector('[data-gf-add]') as HTMLButtonElement;
+  const gpsBtn = container.querySelector('[data-gf-gps]') as HTMLButtonElement | null;
+  const gpsStatusEl = container.querySelector('[data-gf-gps-status]') as HTMLDivElement | null;
   const listEl = container.querySelector('[data-gf-list]') as HTMLDivElement;
   const typeBtns = Array.from(container.querySelectorAll('[data-gf-type]')) as HTMLButtonElement[];
+
+  gpsBtn?.addEventListener('click', () => {
+    const geo = (globalThis.navigator as Navigator | undefined)?.geolocation;
+    if (!geo || typeof geo.getCurrentPosition !== 'function') {
+      if (gpsStatusEl) gpsStatusEl.textContent = labels.gpsUnavailable;
+      return;
+    }
+    if (gpsBtn) gpsBtn.disabled = true;
+    if (gpsStatusEl) gpsStatusEl.textContent = labels.gpsLocating;
+    geo.getCurrentPosition(
+      (pos) => {
+        if (destroyed) return;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const acc = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
+        draftCenter = { lat, lng };
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+        if (mapInstance) {
+          mapInstance.panTo({ lat, lng });
+          mapInstance.setZoom(16);
+        }
+        if (gpsStatusEl) {
+          gpsStatusEl.textContent = acc !== null ? `${labels.gpsFound} (±${acc}m)` : labels.gpsFound;
+        }
+        if (gpsBtn) gpsBtn.disabled = false;
+      },
+      (err) => {
+        if (destroyed) return;
+        if (gpsStatusEl) {
+          gpsStatusEl.textContent = err?.code === 1 ? labels.gpsDenied : labels.gpsUnavailable;
+        }
+        if (gpsBtn) gpsBtn.disabled = false;
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  });
 
   const showFallback = (reason: 'missing' | 'auth' | 'script') => {
     const text =

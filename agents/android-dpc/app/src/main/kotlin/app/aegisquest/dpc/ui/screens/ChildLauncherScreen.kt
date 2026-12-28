@@ -104,6 +104,8 @@ import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.ui.components.AegisMiniGameDialog
 import app.aegisquest.dpc.ui.components.HeroAvatarCard
 import app.aegisquest.dpc.ui.components.ParentAuthGateDialog
+import app.aegisquest.dpc.ui.pixelart.PixelArtCatalog
+import app.aegisquest.dpc.ui.pixelart.PixelSpriteCanvas
 import app.aegisquest.dpc.ui.components.PhotoProofPicker
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
@@ -916,7 +918,20 @@ private fun ChildCosmeticsShopTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
-                Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(item.colorHex)))
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NordicCarbon)
+                        .border(1.dp, Color(item.colorHex).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PixelSpriteCanvas(
+                        sprite = PixelArtCatalog.spriteForCosmetic(item.id),
+                        modifier = Modifier.size(56.dp),
+                    )
+                }
                 Column {
                     Text(item.nameSk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
                     Text(

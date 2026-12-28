@@ -69,6 +69,7 @@ import {
   saveThemePreference,
   applyThemeToDocument,
 } from './lib/theme';
+import { renderPixelHeroSvg } from './components/pixel-art';
 import {
   type GuardState,
   type ChildProfile,
@@ -93,6 +94,7 @@ import {
   poolPercent,
   totalOverdraftMinutes,
   formatOverdraftAlert,
+  formatLiveCountdown,
   reviewQuestProof,
   reviewAskRequest,
   testDomainPolicy,
@@ -830,6 +832,30 @@ export function mountParentApp(root: HTMLElement): void {
     `;
   };
 
+  const formatTotpDisplay = (code: string): string =>
+    code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+
+  const renderTotpCard = (L: Locale): string => {
+    const pct = Math.max(0, Math.min(100, (totpSecondsLeft / 300) * 100));
+    return `
+      <section class="card" aria-label="${esc(gl(L, 'totpCardTitle'))}">
+        <div class="row" style="flex-wrap:wrap">
+          <h2 class="card-title">${icons.key(18)} ${esc(gl(L, 'totpCardTitle'))}</h2>
+          <span class="status-pill pill-pending tabular" data-live-totp-secs>Platný ešte ${esc(formatLiveCountdown(totpSecondsLeft))} (${totpSecondsLeft}s)</span>
+        </div>
+        <div class="live-totp-track">
+          <div class="live-totp-fill" data-live-totp-bar style="width:${pct.toFixed(1)}%"></div>
+        </div>
+        <div class="row" style="flex-wrap:wrap">
+          <span class="tabular" data-live-totp-code style="font-size:28px;font-weight:800;letter-spacing:0.14em;color:var(--text-guard)">
+            ${esc(formatTotpDisplay(currentTotpCode))}
+          </span>
+          <button class="btn" data-action="copy-totp-uri">${esc(gl(L, 'totpCopyUriBtn'))}</button>
+        </div>
+      </section>
+    `;
+  };
+
   const renderOverview = (): string => {
     const L = state.locale;
     if (!api.getToken() && !activeUserUid) {
@@ -917,21 +943,27 @@ export function mountParentApp(root: HTMLElement): void {
             return `
               <section class="card" aria-label="${esc(child.name)}">
                 <div class="row">
-                  <div>
-                    <h2 class="card-title">${esc(child.name)} · ${child.age}y</h2>
-                    <div style="font-size:12px;color:var(--text-muted)">
-                      ${icons.mapPin(13)} ${esc(child.zone)}
-                      ${child.avatarClass ? ` · <span class="status-pill pill-neutral" style="padding:2px 8px;font-size:11px">${esc(child.avatarClass)}</span>` : ''}
-                      ${
-                        typeof child.childSelfDailyLimitMinutes === 'number' &&
-                        child.childSelfDailyLimitMinutes < child.sharedPool.limitMinutes
-                          ? ` <span class="status-pill pill-safe" style="padding:2px 8px;font-size:11px">${esc(gl(L, 'childSelfLimitBadge'))}: ${child.childSelfDailyLimitMinutes}m</span>`
-                          : ''
-                      }
+                  <div class="row-wrap" style="flex:1;min-width:0">
+                    <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(child.avatar, 64)}</div>
+                    <div>
+                      <h2 class="card-title">${esc(child.name)} · ${child.age}y</h2>
+                      <div style="font-size:12px;color:var(--text-muted)">
+                        ${icons.mapPin(13)} ${esc(child.zone)}
+                        ${child.avatarClass ? ` · <span class="status-pill pill-neutral" style="padding:2px 8px;font-size:11px">${esc(child.avatarClass)}</span>` : ''}
+                        ${
+                          typeof child.childSelfDailyLimitMinutes === 'number' &&
+                          child.childSelfDailyLimitMinutes < child.sharedPool.limitMinutes
+                            ? ` <span class="status-pill pill-safe" style="padding:2px 8px;font-size:11px">${esc(gl(L, 'childSelfLimitBadge'))}: ${child.childSelfDailyLimitMinutes}m</span>`
+                            : ''
+                        }
+                      </div>
+                      <div style="font-size:11px;color:var(--text-muted);margin-top:2px" data-live-sync-age>
+                        ${state.stateUpdatedAtMs ? `Posledná synchronizácia pred ${Math.max(0, Math.floor((Date.now() - state.stateUpdatedAtMs) / 1000))}s` : ''}
+                      </div>
                     </div>
                   </div>
-                  <span class="status-pill ${spTier === 'red' ? 'pill-danger' : spTier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular">
-                    ${child.sharedPool.usedMinutes} / ${child.sharedPool.limitMinutes} min
+                  <span class="status-pill ${spTier === 'red' ? 'pill-danger' : spTier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular" data-live-child-rem="${esc(child.id)}">
+                    ${esc(formatLiveCountdown(Math.max(0, child.sharedPool.limitMinutes * 60 - (child.usedSecondsToday ?? child.sharedPool.usedMinutes * 60))))}
                   </span>
                 </div>
 
@@ -953,7 +985,7 @@ export function mountParentApp(root: HTMLElement): void {
                     <span class="tabular" style="color:var(--text-muted)">${sp}%</span>
                   </div>
                   <div class="progress-track">
-                    <div class="progress-fill ${spBarClass}" style="width:${sp}%"></div>
+                    <div class="progress-fill ${spBarClass}" data-live-child-bar="${esc(child.id)}" style="width:${sp}%"></div>
                   </div>
                 </div>
 
@@ -1017,18 +1049,7 @@ export function mountParentApp(root: HTMLElement): void {
       </section>
 
       <div class="grid-2">
-        <section class="card" aria-label="${esc(gl(L, 'totpCardTitle'))}">
-          <div class="row">
-            <h2 class="card-title">${icons.key(18)} ${esc(gl(L, 'totpCardTitle'))}</h2>
-            <span class="status-pill pill-pending tabular">${totpSecondsLeft}s</span>
-          </div>
-          <div class="row" style="flex-wrap:wrap">
-            <span class="tabular" style="font-size:28px;font-weight:800;letter-spacing:0.18em;color:var(--text-guard)">
-              ${esc(currentTotpCode)}
-            </span>
-            <button class="btn" data-action="copy-totp-uri">${esc(gl(L, 'totpCopyUriBtn'))}</button>
-          </div>
-        </section>
+        ${renderTotpCard(L)}
 
         <section class="card" aria-label="${esc(gl(L, 'coParentsTitle'))}">
           <h2 class="card-title">${icons.shield(18)} ${esc(gl(L, 'coParentsTitle'))}</h2>
@@ -1495,6 +1516,11 @@ export function mountParentApp(root: HTMLElement): void {
                                    </div>
                                    <div style="font-size:11px;color:var(--text-muted)">
                                      ${developerMode ? `${esc(rule.packageName)} · ` : ''}<span class="tabular">${usedToday} ${esc(gl(L, 'usedTodaySuffix'))}</span>
+                                     ${
+                                       !isBlocked && !isUnlimited
+                                         ? ` · <span class="tabular" style="font-weight:600;color:var(--gold-bright)" data-live-app-rem="${esc(rule.packageName)}">${esc(formatLiveCountdown(Math.max(0, rule.dailyLimitMinutes * 60 - (rule.usedSecondsToday ?? usedToday * 60))))}</span>`
+                                         : ''
+                                     }
                                    </div>
                                  </div>
                                  <div class="aq-slider-row">
@@ -1542,7 +1568,7 @@ export function mountParentApp(root: HTMLElement): void {
                                  </div>
                                </div>
                                <div class="progress-track">
-                                 <div class="progress-fill time-bar-${tier}" style="width:${pct}%"></div>
+                                 <div class="progress-fill time-bar-${tier}" data-live-app-bar="${esc(rule.packageName)}" style="width:${pct}%"></div>
                                </div>
                              </div>
                            `;
@@ -1968,19 +1994,22 @@ export function mountParentApp(root: HTMLElement): void {
                      return `
                        <article class="card">
                          <div class="row">
-                           <div>
-                             <h3 class="card-title">${esc(c.name)} · ${c.age}y</h3>
-                             <div class="row-wrap" style="margin-top:6px">
-                               <span class="status-pill pill-neutral tabular">🪙 ${c.cosmeticGems ?? 50} Coins</span>
-                               <span class="status-pill pill-pending tabular">💎 ${c.coins ?? 0} Time Gems</span>
+                           <div class="row-wrap" style="flex:1;min-width:0">
+                             <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(c.avatar, 64)}</div>
+                             <div>
+                               <h3 class="card-title">${esc(c.name)} · ${c.age}y</h3>
+                               <div class="row-wrap" style="margin-top:6px">
+                                 <span class="status-pill pill-neutral tabular">🪙 ${c.cosmeticGems ?? 50} Coins</span>
+                                 <span class="status-pill pill-pending tabular">💎 ${c.coins ?? 0} Time Gems</span>
+                               </div>
                              </div>
                            </div>
-                           <span class="status-pill ${tier === 'red' ? 'pill-danger' : tier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular">
-                             ${c.sharedPool.usedMinutes} / ${c.sharedPool.limitMinutes} min
+                           <span class="status-pill ${tier === 'red' ? 'pill-danger' : tier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular" data-live-child-rem="${esc(c.id)}">
+                             ${esc(formatLiveCountdown(Math.max(0, c.sharedPool.limitMinutes * 60 - (c.usedSecondsToday ?? c.sharedPool.usedMinutes * 60))))}
                            </span>
                          </div>
                          <div class="progress-track">
-                           <div class="progress-fill time-bar-${tier}" style="width:${pct}%"></div>
+                           <div class="progress-fill time-bar-${tier}" data-live-child-bar="${esc(c.id)}" style="width:${pct}%"></div>
                          </div>
                          <div class="row" style="justify-content:flex-end">
                            <button class="btn btn-primary" data-action="select-child-scope" data-scope="${esc(c.id)}">
@@ -2218,6 +2247,8 @@ export function mountParentApp(root: HTMLElement): void {
           </div>
         </div>
       </section>
+
+      ${renderTotpCard(L)}
 
       ${
         developerMode
@@ -4334,14 +4365,68 @@ export function mountParentApp(root: HTMLElement): void {
     }
   });
 
-  window.setInterval(() => {
+  // Live 1-second in-place updates (ZERO full DOM re-render so inputs/sliders never lose focus)
+  const updateLiveTimersInPlace = (): void => {
     totpSecondsLeft = secondsRemainingInWindow();
-    if (totpSecondsLeft >= 299) {
-      void refreshTotpCode().then(() => {
-        if (state.activeTab === 'overview') render();
+    const pct = Math.max(0, Math.min(100, (totpSecondsLeft / 300) * 100));
+    const formattedCode = formatTotpDisplay(currentTotpCode);
+    const secsText = `Platný ešte ${formatLiveCountdown(totpSecondsLeft)} (${totpSecondsLeft}s)`;
+
+    root.querySelectorAll<HTMLElement>('[data-live-totp-secs]').forEach((el) => {
+      el.textContent = secsText;
+    });
+    root.querySelectorAll<HTMLElement>('[data-live-totp-bar]').forEach((el) => {
+      el.style.width = `${pct.toFixed(1)}%`;
+    });
+    root.querySelectorAll<HTMLElement>('[data-live-totp-code]').forEach((el) => {
+      el.textContent = formattedCode;
+    });
+
+    if (state.stateUpdatedAtMs) {
+      const ageSec = Math.max(0, Math.floor((Date.now() - state.stateUpdatedAtMs) / 1000));
+      root.querySelectorAll<HTMLElement>('[data-live-sync-age]').forEach((el) => {
+        el.textContent = `Posledná synchronizácia pred ${ageSec}s`;
       });
     }
-  }, 1000);
+
+    for (const child of state.children) {
+      const totalSec = Math.max(1, child.sharedPool.limitMinutes * 60);
+      const usedSec = Math.max(0, child.usedSecondsToday ?? child.sharedPool.usedMinutes * 60);
+      const remSec = Math.max(0, totalSec - usedSec);
+      const usedPct = Math.min(100, Math.round((usedSec / totalSec) * 100));
+      root.querySelectorAll<HTMLElement>(`[data-live-child-rem="${CSS.escape(child.id)}"]`).forEach((el) => {
+        el.textContent = formatLiveCountdown(remSec);
+      });
+      root.querySelectorAll<HTMLElement>(`[data-live-child-bar="${CSS.escape(child.id)}"]`).forEach((el) => {
+        el.style.width = `${usedPct}%`;
+      });
+    }
+
+    for (const rule of state.appLimits ?? []) {
+      if (rule.blocked || rule.unlimited || rule.dailyLimitMinutes < 0) continue;
+      const totalSec = Math.max(1, rule.dailyLimitMinutes * 60);
+      const usedSec = Math.max(0, rule.usedSecondsToday ?? 0);
+      const remSec = Math.max(0, totalSec - usedSec);
+      const remPct = Math.min(100, Math.round((remSec / totalSec) * 100));
+      root.querySelectorAll<HTMLElement>(`[data-live-app-rem="${CSS.escape(rule.packageName)}"]`).forEach((el) => {
+        el.textContent = formatLiveCountdown(remSec);
+      });
+      root.querySelectorAll<HTMLElement>(`[data-live-app-bar="${CSS.escape(rule.packageName)}"]`).forEach((el) => {
+        el.style.width = `${remPct}%`;
+      });
+    }
+
+    if (totpSecondsLeft >= 299) {
+      void refreshTotpCode().then(() => {
+        const nextCode = formatTotpDisplay(currentTotpCode);
+        root.querySelectorAll<HTMLElement>('[data-live-totp-code]').forEach((el) => {
+          el.textContent = nextCode;
+        });
+      });
+    }
+  };
+
+  window.setInterval(updateLiveTimersInPlace, 1000);
 
   if (firebaseReady) {
     subscribeAuthState((user) => {
