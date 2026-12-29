@@ -175,3 +175,58 @@ Controls MUST snap to predictable vertical column rails regardless of label leng
 - **3-Click Rule:** Core parent actions (block/allow app, adjust limit, approve request, toggle routine) MUST be reachable in `<= 3` clicks.
 - **Sliders + Confirm:** Prefer visual sliders paired with an explicit confirm button over raw numeric text inputs for time limits.
 - **Kid-Friendly Language (Child UI):** Zero technical jargon (`IPC`, `ES256`, `Nonce`, `Policy Version`, `Geofence`, `Device ID`, `SSID`, `DNS`, `SNI`, `DoH`, `QUIC`, `VPN`, `android-webview`, `Offline náhľad`, `Agent nedostupný`).
+
+---
+
+## 10. Anti-Slop Craft Checklist (Video-Distilled: `@cratosgpt` — `DhfsTZdRsSS`)
+
+> Source: `https://www.instagram.com/reel/DhfsTZdRsSS/` (`[Observed]` high-res PNG frames + `[Spoken]`, 34.67s). All **17 rules** mapped directly to AegisQuest:
+
+1. **Drop purple** (`00:03`): Zero purple/indigo gradients; stick to Nordic Carbon & Gold / Warm Paper & Gold (zero `#0F172A` / `#1E1B4B`).
+2. **Big headlines** (`00:05`): Strong scale contrast between display/page titles and body text.
+3. **Fewer weights** (`00:07`, `[Observed]` `frame_01_00-08.png`): Limit to max 2–3 deliberate weights (`400`, `500/600`, `700`) per view.
+4. **More space** (`00:08`): Generous breathing room inside and between sections.
+5. **Align left** (`00:10`): Default left alignment for headlines, body, labels, and tables — avoid centering everything.
+6. **Real imagery** (`00:11`): Authentic visuals over generic stock/AI slop (AegisQuest: cohesive 16-bit Nordic pixel-art sprites + real Google Maps + real child proof photos).
+7. **One main CTA** (`00:13`): Max 1 visually dominant primary Gold button per screen/section.
+8. **Fewer cards** (`00:15`, `[Observed]` `frame_02_00-16.png`): Stop wrapping every item in a bordered card; use whitespace and hairline-divided rows (`.inset-group`).
+9. **Even spacing** (`00:16`): Strictly follow the `8px` spatial rhythm (`4/8/12/16/20/24/32px`).
+10. **Fewer borders** (`00:18`): Prefer surface contrast and single hairlines over heavy 4-sided boxes.
+11. **Soft shadows** (`00:20`): Soft, layered diffuse shadows — never harsh black drop-shadows.
+12. **Sample colors** (`00:22`): Harmonize accent colors from the brand/hero palette rather than introducing random hues.
+13. **Sharper corners** (`00:24`, `[Observed]` `frame_03_00-24.png`): Avoid over-rounding every container; reserve pills strictly for small badges/toggles and keep architectural `10–14px` radii on buttons/inputs/cards.
+14. **Matching icons** (`00:25`): One cohesive icon set with uniform stroke weight and optical sizing.
+15. **Vary layouts** (`00:27`): Break visual monotony across sections using asymmetric Bento spans (`span-8`/`span-4`, `span-6`/`span-6`, inset lists, KPI strips) instead of repeating identical card grids.
+16. **Add texture** (`00:29`): Subtle surface grain/ambient radial lift instead of flat lifeless fills.
+17. **No sparkles** (`00:30`, `[Observed]` `frame_04_00-31.png`): Zero generic AI sparkle (`✨`) icons anywhere in the UI chrome.
+
+---
+
+## 11. Production Web Readiness Checklist (Video-Distilled: `@roman_ykvlv` — `DhLfyfqBQUw`)
+
+> Source: `https://www.instagram.com/reel/DhLfyfqBQUw/` (`[Observed]` `frame_01_00-02.png`, 7.87s — 19 numbered items printed on screen).
+
+### UX & States (Core App & Web)
+- [ ] **(2)** CTA above the fold
+- [ ] **(9)** Alt text on every image
+- [ ] **(10)** Mobile breakpoints (`<= 1080px` tablet, `<= 720px` mobile)
+- [ ] **(11)** Sticky mobile CTA (where applicable)
+- [ ] **(12)** Loading states
+- [ ] **(13)** Form error states
+- [ ] **(14)** Thank-you / confirmation states
+
+### Public Web, SEO & Metadata
+- [ ] **(1)** Custom 404 page
+- [ ] **(3)** Meta title per page
+- [ ] **(4)** Meta description per page
+- [ ] **(5)** Open Graph image
+- [ ] **(6)** Favicon set
+- [ ] **(7)** `robots.txt`
+- [ ] **(8)** `sitemap.xml`
+
+### Trust, Legal & Ops
+- [ ] **(15)** Privacy policy page
+- [ ] **(16)** Terms page
+- [ ] **(17)** Cookie banner (if tracking cookies used)
+- [ ] **(18)** Analytics installed (privacy-respecting / consent-aware)
+- [ ] **(19)** Real contact address
