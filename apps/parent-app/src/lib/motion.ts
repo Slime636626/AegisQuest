@@ -166,22 +166,79 @@ export function animateKpiCounters(
   });
 }
 
+export const PROXIMITY_GLOW_RADIUS_PX = 280;
+const SPOTLIGHT_SELECTOR =
+  '.card, .kpi-card, .shield-banner, .sidebar-child-picker, .nav-btn, .modal';
+
+function distanceToRect(x: number, y: number, rect: DOMRect): number {
+  const dx = Math.max(rect.left - x, 0, x - rect.right);
+  const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+  return Math.hypot(dx, dy);
+}
+
 export function attachCardSpotlight(root: HTMLElement): () => void {
   if (typeof globalThis.matchMedia !== 'function') return () => undefined;
   const fineHover = globalThis.matchMedia('(hover: hover) and (pointer: fine)');
   if (!fineHover.matches || prefersReducedMotion()) return () => undefined;
 
-  const onMove = (event: PointerEvent) => {
-    const target = event.target as HTMLElement | null;
-    const card = target?.closest<HTMLElement>('.card, .kpi-card');
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    card.style.setProperty('--spot-x', `${Math.round(event.clientX - rect.left)}px`);
-    card.style.setProperty('--spot-y', `${Math.round(event.clientY - rect.top)}px`);
+  let rafId: number | null = null;
+  let lastX = -9999;
+  let lastY = -9999;
+
+  const applyFrame = () => {
+    rafId = null;
+    if (typeof document !== 'undefined') {
+      const docStyle = document.documentElement.style;
+      docStyle.setProperty('--cursor-x', `${Math.round(lastX)}px`);
+      docStyle.setProperty('--cursor-y', `${Math.round(lastY)}px`);
+      docStyle.setProperty('--cursor-alpha', '1');
+    }
+
+    const targets = root.querySelectorAll<HTMLElement>(SPOTLIGHT_SELECTOR);
+    targets.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      const dist = distanceToRect(lastX, lastY, rect);
+      if (dist <= PROXIMITY_GLOW_RADIUS_PX) {
+        el.style.setProperty('--spot-x', `${Math.round(lastX - rect.left)}px`);
+        el.style.setProperty('--spot-y', `${Math.round(lastY - rect.top)}px`);
+        el.style.setProperty('--spot-alpha', '1');
+      } else {
+        el.style.setProperty('--spot-alpha', '0');
+      }
+    });
   };
 
-  root.addEventListener('pointermove', onMove, { passive: true });
+  const onMove = (event: PointerEvent) => {
+    lastX = event.clientX;
+    lastY = event.clientY;
+    if (rafId === null) {
+      rafId =
+        typeof globalThis.requestAnimationFrame === 'function'
+          ? globalThis.requestAnimationFrame(applyFrame)
+          : (applyFrame(), null);
+    }
+  };
+
+  const onLeave = () => {
+    if (rafId !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+      globalThis.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--cursor-alpha', '0');
+    }
+    root.querySelectorAll<HTMLElement>(SPOTLIGHT_SELECTOR).forEach((el) => {
+      el.style.setProperty('--spot-alpha', '0');
+    });
+  };
+
+  window.addEventListener('pointermove', onMove, { passive: true });
+  document.addEventListener('pointerleave', onLeave, { passive: true });
   return () => {
-    root.removeEventListener('pointermove', onMove);
+    if (rafId !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+      globalThis.cancelAnimationFrame(rafId);
+    }
+    window.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerleave', onLeave);
   };
 }

@@ -2024,19 +2024,58 @@ details.editor-details[open] > summary {
   inset: -8px;
 }
 
-/* Warm-Gold Mouse Spotlight (fine-pointer hover devices only) */
+/* Warm-Gold Global & Multi-Element Proximity Spotlight (fine-pointer hover devices only) */
 @media (hover: hover) and (pointer: fine) {
-  .card,
-  .kpi-card {
-    position: relative;
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: var(--cursor-alpha, 0);
+    transition: opacity 220ms ease;
+    background: radial-gradient(
+      440px circle at var(--cursor-x, -999px) var(--cursor-y, -999px),
+      rgba(234, 179, 8, 0.065),
+      transparent 70%
+    );
   }
 
-  .card:hover,
-  .kpi-card:hover {
-    background-image: radial-gradient(
-      260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-      rgba(234, 179, 8, 0.055),
-      transparent 72%
+  :root[data-theme="light"] body::after {
+    background: radial-gradient(
+      440px circle at var(--cursor-x, -999px) var(--cursor-y, -999px),
+      rgba(202, 138, 4, 0.055),
+      transparent 70%
+    );
+  }
+
+  .card,
+  .kpi-card,
+  .shield-banner,
+  .sidebar-child-picker,
+  .nav-btn,
+  .modal {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::after,
+  .kpi-card::after,
+  .shield-banner::after,
+  .sidebar-child-picker::after,
+  .nav-btn::after,
+  .modal::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: var(--spot-alpha, 0);
+    transition: opacity 180ms ease;
+    background: radial-gradient(
+      280px circle at var(--spot-x, -999px) var(--spot-y, -999px),
+      rgba(234, 179, 8, 0.075),
+      transparent 70%
     );
   }
 }
@@ -2183,6 +2222,46 @@ section[id] {
 
 .form-inline {
   display: contents;
+}
+
+/* Scannable Enrollment QR Panel */
+.qr-code-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.qr-code-frame {
+  width: 220px;
+  height: 220px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1;
+}
+
+.qr-code-frame svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::after,
+  .card::after,
+  .kpi-card::after,
+  .shield-banner::after,
+  .sidebar-child-picker::after,
+  .nav-btn::after,
+  .modal::after {
+    opacity: 0 !important;
+    transition: none !important;
+  }
 }
 
 .text-strong-sm { font-size: 13px; font-weight: 600; }

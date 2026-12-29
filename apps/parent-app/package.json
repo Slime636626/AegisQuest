@@ -10,6 +10,10 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "firebase": "^13.5.1"
+    "firebase": "^13.5.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
   }
 }

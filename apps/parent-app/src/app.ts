@@ -74,6 +74,7 @@ import {
   applyThemeToDocument,
 } from './lib/theme';
 import { renderPixelHeroSvg } from './components/pixel-art';
+import { getCachedQrSvg, renderQrSvg } from './lib/qr';
 import {
   type UndoEntry,
   UNDO_DURATION_MS,
@@ -2170,14 +2171,32 @@ export function mountParentApp(root: HTMLElement): void {
         <div class="muted-body">${esc(info.hint)}</div>
         ${
           enrollCode
-            ? `<div class="card card-subtle">
-                 <div class="row">
+            ? `<div class="card card-subtle qr-code-panel">
+                 <div class="toolbar">
                    <strong class="text-strong-sm">${esc(gl(L, 'enrollCodeLabel'))}</strong>
-                   <span class="status-pill pill-safe tabular">${esc(String(enrollCode))}</span>
+                   <div class="action-group">
+                     <span class="status-pill pill-safe tabular">${esc(String(enrollCode))}</span>
+                     <button class="btn btn-secondary" data-action="copy-enroll-code" data-code="${esc(String(enrollCode))}">${L === 'en' ? 'Copy code' : 'Kopírovať kód'}</button>
+                   </div>
                  </div>
                  ${
                    enrollResult?.qrPayload
-                     ? `<div class="code-block">${esc(enrollResult.qrPayload)}</div>`
+                     ? `<div class="qr-code-frame" data-enroll-qr-mount aria-label="${L === 'en' ? 'Enrollment QR code' : 'Registračný QR kód'}">
+                          ${getCachedQrSvg(enrollResult.qrPayload) ?? '<span class="muted-sm">QR…</span>'}
+                        </div>
+                        <p class="muted-text no-margin">${
+                          L === 'en'
+                            ? "Scan this QR code in AegisQuest on the child's device"
+                            : 'Naskenujte QR kód v aplikácii AegisQuest na zariadení dieťaťa'
+                        }</p>
+                        ${
+                          developerMode
+                            ? `<details class="editor-details">
+                                 <summary><span>Raw QR payload</span><span>▾</span></summary>
+                                 <div class="code-block">${esc(enrollResult.qrPayload)}</div>
+                               </details>`
+                            : ''
+                        }`
                      : ''
                  }
                </div>`
@@ -2902,6 +2921,18 @@ export function mountParentApp(root: HTMLElement): void {
     bindEvents();
     animateKpiCounters(root, previousKpiValues);
     mountGeofenceMapIfVisible();
+    const qrPayload = enrollResult?.qrPayload;
+    if (qrPayload) {
+      const qrMount = root.querySelector<HTMLElement>('[data-enroll-qr-mount]');
+      if (qrMount && !getCachedQrSvg(qrPayload)) {
+        void renderQrSvg(qrPayload).then((svg) => {
+          const currentMount = root.querySelector<HTMLElement>('[data-enroll-qr-mount]');
+          if (currentMount && enrollResult?.qrPayload === qrPayload) {
+            currentMount.innerHTML = svg;
+          }
+        });
+      }
+    }
   };
 
   const bindEvents = (): void => {
@@ -4217,6 +4248,12 @@ export function mountParentApp(root: HTMLElement): void {
           const uri = buildOtpAuthUri(secret, api.getSession()?.email ?? 'family');
           void navigator.clipboard?.writeText(uri).catch(() => undefined);
           showToast('otpauth:// copied');
+        } else if (action === 'copy-enroll-code') {
+          const code = btn.dataset.code ?? '';
+          if (code) {
+            void navigator.clipboard?.writeText(code).catch(() => undefined);
+            showToast(state.locale === 'en' ? 'Code copied' : 'Kód skopírovaný');
+          }
         } else if (action === 'add-coparent') {
           const input = root.querySelector<HTMLInputElement>('#coparent-email-input');
           const em = normalizeEmailInput(input?.value ?? '');
