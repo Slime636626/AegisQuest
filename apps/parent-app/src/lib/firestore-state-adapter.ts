@@ -355,7 +355,12 @@ export function androidStateToGuardState(
     appLimits,
     categoryLimits,
     webFilter,
-    routines: Array.isArray(raw.routines) ? (raw.routines as Routine[]) : [],
+    routines: Array.isArray(raw.routines)
+      ? (raw.routines as Routine[]).map((rt) => ({
+          ...rt,
+          childIds: Array.isArray(rt.childIds) ? rt.childIds.map(String) : [],
+        }))
+      : [],
     habits,
     parentMessages,
     rewards,
@@ -538,7 +543,117 @@ export function applyRoutines(
   routines: Routine[],
   actorEmail: string,
 ): RawAndroidFamilyState {
-  return withAudit({ ...raw, routines }, actorEmail, 'ROUTINES', `Upravené rutiny (${routines.length})`);
+  const normalized = routines.map((rt) => ({
+    ...rt,
+    childIds: Array.isArray(rt.childIds) ? rt.childIds.map(String) : [],
+  }));
+  return withAudit({ ...raw, routines: normalized }, actorEmail, 'ROUTINES', `Upravené rutiny (${normalized.length})`);
+}
+
+export function applyRoutineToAllChildren(
+  raw: RawAndroidFamilyState,
+  routineId: string,
+  actorEmail = 'parent',
+): RawAndroidFamilyState {
+  const nextRoutines = asArr(raw.routines).map((rt) =>
+    String(rt.routineId ?? rt.id) === routineId ? { ...rt, childIds: [] } : rt,
+  );
+  return withAudit(
+    { ...raw, routines: nextRoutines },
+    actorEmail,
+    'ROUTINE_ALL_CHILDREN',
+    'Rutina nastavená pre všetky deti',
+  );
+}
+
+export function applySingleAppLimitToAllChildren(
+  raw: RawAndroidFamilyState,
+  rule: AppLimitRule,
+  actorEmail = 'parent',
+): RawAndroidFamilyState {
+  const baseAppRules = asArr(raw.appRules);
+  const baseRule = baseAppRules.find((r) => String(r.packageName) === rule.packageName) ?? {};
+  const isUnlimited = Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
+  const normalizedRule = {
+    ...baseRule,
+    packageName: rule.packageName,
+    label: rule.label || String(baseRule.label ?? rule.packageName),
+    category: rule.category ?? baseRule.category ?? 'App',
+    appCategory: rule.appCategory ?? baseRule.appCategory,
+    tags: rule.tags ?? baseRule.tags,
+    isInstalled: baseRule.isInstalled ?? true,
+    isSystemApp: baseRule.isSystemApp ?? false,
+    usedMinutesToday: baseRule.usedMinutesToday ?? 0,
+    childSelfCapMinutes:
+      rule.childSelfCapMinutes !== undefined
+        ? rule.childSelfCapMinutes
+        : (baseRule.childSelfCapMinutes ?? null),
+    blocked: Boolean(rule.blocked),
+    dailyCapMinutes: isUnlimited ? 0 : rule.dailyLimitMinutes,
+    unlimited: isUnlimited,
+  };
+
+  const idx = baseAppRules.findIndex((r) => String(r.packageName) === rule.packageName);
+  const nextAppRules = [...baseAppRules];
+  if (idx >= 0) nextAppRules[idx] = { ...baseAppRules[idx], ...normalizedRule };
+  else nextAppRules.push(normalizedRule);
+
+  const nextChildren = asArr(raw.children).map((c) => {
+    const prevOverrides = asArr(c.appOverrides).filter(
+      (o) => String(o.packageName ?? '') !== rule.packageName,
+    );
+    return { ...c, appOverrides: [...prevOverrides, { ...normalizedRule }] };
+  });
+
+  return withAudit(
+    { ...raw, appRules: nextAppRules, children: nextChildren },
+    actorEmail,
+    'APP_LIMIT_ALL_CHILDREN',
+    `Pravidlo appky (${normalizedRule.label}) pre všetky deti`,
+  );
+}
+
+export function addQuestForAllChildren(
+  raw: RawAndroidFamilyState,
+  quest: Record<string, unknown>,
+  actorEmail = 'parent',
+): RawAndroidFamilyState {
+  const children = asArr(raw.children);
+  const stamp = Date.now();
+  const additions = children.map((c, idx) => ({
+    id: `q-${stamp}-${idx}`,
+    status: 'ACTIVE',
+    ...quest,
+    childId: String(c.id ?? c.childId ?? `child-${idx}`),
+  }));
+  return withAudit(
+    { ...raw, quests: [...asArr(raw.quests), ...additions] },
+    actorEmail,
+    'QUEST_CREATED_ALL',
+    `Nová úloha pre všetky deti: ${String(quest.title ?? '')}`,
+  );
+}
+
+export function applyParentMessageToAllChildren(
+  raw: RawAndroidFamilyState,
+  text: string,
+  actorEmail = 'parent',
+): RawAndroidFamilyState {
+  const children = asArr(raw.children);
+  const stamp = Date.now();
+  const createdAt = new Date().toISOString();
+  const additions = children.map((c, idx) => ({
+    messageId: `pm-${stamp}-${idx}`,
+    childId: String(c.id ?? c.childId ?? `child-${idx}`),
+    text,
+    createdAt,
+  }));
+  return withAudit(
+    { ...raw, parentMessages: [...additions, ...asArr(raw.parentMessages)] },
+    actorEmail,
+    'PARENT_MESSAGE_ALL',
+    `Odkaz pre všetky deti: ${text.slice(0, 40)}`,
+  );
 }
 
 export function applyTimeRequestDecision(

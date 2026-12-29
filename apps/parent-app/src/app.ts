@@ -32,11 +32,14 @@ import {
   applyRecommendedCategoryLimits,
   applyWebFilter,
   applyRoutines,
+  applyRoutineToAllChildren,
   applyTimeRequestDecision,
   applyQuestDecision,
   addQuest as addAndroidQuest,
+  addQuestForAllChildren,
   applyHabitValuation,
   applyParentMessage,
+  applyParentMessageToAllChildren,
   applyGrantCoins,
   applyCoParentUpdate,
   applyAddChild,
@@ -48,6 +51,7 @@ import {
   applyGrantTimeGemsToAllChildren,
   applyChildAppOverride,
   applyAppLimitsToAllChildren,
+  applySingleAppLimitToAllChildren,
   applyUpdateChildProfile,
   applyRemoveChild,
 } from './lib/firestore-state-adapter';
@@ -339,8 +343,29 @@ export function mountParentApp(root: HTMLElement): void {
     }
   };
   let selectedChildScope = 'ALL';
+  let selectedChildId: string | null = (() => {
+    try {
+      return globalThis.localStorage?.getItem('aegisquest_selected_child') || null;
+    } catch {
+      return null;
+    }
+  })();
+  const getActiveChild = (): ChildProfile | null => {
+    if (state.children.length === 0) return null;
+    const found = selectedChildId ? state.children.find((c) => c.id === selectedChildId) : null;
+    if (found) return found;
+    selectedChildId = state.children[0].id;
+    try {
+      globalThis.localStorage?.setItem('aegisquest_selected_child', selectedChildId);
+    } catch {
+      // ignore storage errors
+    }
+    return state.children[0];
+  };
   let addChildFormOpen = false;
   let editingChildId: string | null = null;
+  let addChildModalOpen = false;
+  let editingChildModalId: string | null = null;
 
   const pushSyncLog = (msg: string): void => {
     const stamp = new Date().toISOString().slice(11, 19);
@@ -952,8 +977,9 @@ export function mountParentApp(root: HTMLElement): void {
             const rem = Math.max(0, child.sharedPool.limitMinutes - child.sharedPool.usedMinutes);
             const spTier = remainingTimeColorTier(rem, child.sharedPool.limitMinutes);
             const spBarClass = `time-bar-${spTier}`;
+            const isSelectedChild = getActiveChild()?.id === child.id;
             return `
-              <section class="card" aria-label="${esc(child.name)}">
+              <section class="card ${isSelectedChild ? 'card-active-child' : ''}" aria-label="${esc(child.name)}">
                 <div class="row">
                   <div class="avatar-row">
                     <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(child.avatar, 64)}</div>
@@ -1042,10 +1068,13 @@ export function mountParentApp(root: HTMLElement): void {
           <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
           <div class="stack-sm">
             <select id="pm-child-select" class="select">
-              ${state.children.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}
+              ${state.children.map((c) => `<option value="${esc(c.id)}" ${getActiveChild()?.id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
             </select>
             <input id="pm-text-input" class="input" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
-            <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
+            <div class="action-group">
+              <button class="btn btn-primary" data-action="send-parent-message">${esc(gl(L, 'sendParentMessageBtn'))}</button>
+              <button class="btn btn-secondary" data-action="send-parent-message-all">${esc(gl(L, 'sendToAllChildrenBtn'))}</button>
+            </div>
           </div>
         </section>
 
@@ -1131,7 +1160,10 @@ export function mountParentApp(root: HTMLElement): void {
                        ${esc(gl(L, 'requiresPhotoLabel'))}
                      </label>
                    </div>
-                   <button class="btn btn-primary aq-slider-btn" data-action="create-quest">${esc(gl(L, 'createQuestBtn'))}</button>
+                   <div class="action-group">
+                     <button class="btn btn-primary aq-slider-btn" data-action="create-quest">${esc(gl(L, 'createQuestBtn'))}</button>
+                     <button class="btn btn-secondary aq-slider-btn" data-action="create-quest-all">${esc(gl(L, 'applyForAllChildrenBtn'))}</button>
+                   </div>
                  </div>
              </section>`
           : ''
@@ -1324,7 +1356,10 @@ export function mountParentApp(root: HTMLElement): void {
                    </div>
                    <input id="habit-coins-input" class="aq-slider" type="range" min="0" max="100" step="5" value="15" data-slider-unit=" 💎" />
                  </div>
-                 <button class="btn btn-safe aq-slider-btn" data-action="create-habit">${esc(gl(L, 'createHabitBtn'))}</button>
+                 <div class="action-group">
+                   <button class="btn btn-safe aq-slider-btn" data-action="create-habit">${esc(gl(L, 'createHabitBtn'))}</button>
+                   <button class="btn btn-secondary aq-slider-btn" data-action="create-habit-all">${esc(gl(L, 'applyForAllChildrenBtn'))}</button>
+                 </div>
                </div>`
             : ''
         }
@@ -1378,13 +1413,57 @@ export function mountParentApp(root: HTMLElement): void {
     for (const app of state.installedApps ?? []) {
       appUsageByPkg.set(app.packageName, app.usedMinutesToday ?? 0);
     }
-    const appLimits = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
+    const activeChild = getActiveChild();
+    const baseAppLimits = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
+    const childOverrideMap = new Map<string, AppLimitRule>();
+    for (const ov of activeChild?.appOverrides ?? []) {
+      childOverrideMap.set(ov.packageName, ov);
+    }
+    const appLimits = activeChild
+      ? baseAppLimits.map((r) => childOverrideMap.get(r.packageName) ?? r)
+      : baseAppLimits;
     const categoryLimits =
       state.categoryLimits && state.categoryLimits.length > 0
         ? state.categoryLimits
         : buildDefaultCategoryLimits();
 
     return `
+      ${
+        activeChild
+          ? `<section class="card span-12" aria-label="${esc(gl(L, 'dailyLimitCardTitle'))}">
+               <div class="toolbar">
+                 <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'dailyLimitCardTitle'))} · ${esc(activeChild.name)}</h2>
+                 <div class="action-group">
+                   <span class="status-pill pill-pending tabular">💎 ${activeChild.coins ?? 0} ${esc(gl(L, 'parentCoinsLabel'))}</span>
+                   <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="10">+10 💎</button>
+                   <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="25">+25 💎</button>
+                   <button class="btn btn-secondary" data-action="bulk-grant-gems" data-amount="10">${esc(gl(L, 'grantAllChildrenBtn'))} +10</button>
+                 </div>
+               </div>
+               <div class="action-group">
+                 ${[60, 90, 120, 180]
+                   .map(
+                     (m) => `<button class="chip chip-btn" data-action="child-limit-preset" data-id="${esc(activeChild.id)}" data-minutes="${m}">${m} min</button>`,
+                   )
+                   .join('')}
+                 <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="-15">−15 min</button>
+                 <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="15">+15 min</button>
+               </div>
+               <div class="aq-slider-row">
+                 <div class="aq-slider-group slider-daily">
+                   <div class="aq-slider-header">
+                     <label class="aq-slider-label" for="child-limit-input">${esc(gl(L, 'individualDailyLimitTitle'))}</label>
+                     <span class="slider-val tabular" data-slider-badge-for="child-limit-input">${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))} min</span>
+                   </div>
+                   <input id="child-limit-input" class="aq-slider" type="range" min="15" max="480" step="5" value="${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))}" data-slider-unit=" min" />
+                 </div>
+                 <button class="btn btn-primary aq-slider-btn" data-action="child-limit-apply" data-id="${esc(activeChild.id)}">${esc(gl(L, 'confirmBtn'))}</button>
+                 <button class="btn btn-secondary aq-slider-btn" data-action="daily-limit-apply-all">${esc(gl(L, 'applyForAllChildrenBtn'))}</button>
+               </div>
+             </section>`
+          : ''
+      }
+
       <div class="toolbar">
         <div class="segmented-control" role="tablist" aria-label="Apps and Web Filter">
           <button class="seg-btn ${rulesSegment === 'apps' ? 'active' : ''}" data-action="rules-segment" data-segment="apps">
@@ -1394,6 +1473,13 @@ export function mountParentApp(root: HTMLElement): void {
             ${esc(gl(L, 'segmentWeb'))}
           </button>
         </div>
+        ${
+          rulesSegment === 'web'
+            ? `<span class="status-pill pill-neutral">${esc(gl(L, 'allChildrenBadge'))}</span>`
+            : appLimits.length > 0
+              ? `<button class="btn btn-secondary" data-action="bulk-apps-apply">${esc(gl(L, 'applyForAllChildrenBtn'))}</button>`
+              : ''
+        }
       </div>
 
       ${
@@ -1563,6 +1649,15 @@ export function mountParentApp(root: HTMLElement): void {
                                    >
                                      ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
                                    </button>
+                                   <button
+                                     class="btn btn-secondary aq-slider-btn"
+                                     data-action="app-apply-all"
+                                     data-pkg="${esc(rule.packageName)}"
+                                     data-label="${esc(rule.label)}"
+                                     data-slider-id="${esc(sliderId)}"
+                                   >
+                                     ${esc(gl(L, 'allChildrenBadge'))}
+                                   </button>
                                  </div>
                                </div>
                                <div class="progress-track">
@@ -1697,8 +1792,26 @@ export function mountParentApp(root: HTMLElement): void {
                      (r) => `
                        <article class="routine-card routine-card-clickable ${r.enabled ? '' : 'disabled'}">
                          <div class="toolbar">
-                           <strong class="clickable-strong" data-action="edit-routine" data-id="${esc(r.routineId)}">${esc(r.icon)} ${esc(r.name)}</strong>
+                           <div class="action-group">
+                             <strong class="clickable-strong" data-action="edit-routine" data-id="${esc(r.routineId)}">${esc(r.icon)} ${esc(r.name)}</strong>
+                             <span class="status-pill ${!r.childIds || r.childIds.length === 0 ? 'pill-safe' : 'pill-neutral'} badge-sm">
+                               ${
+                                 !r.childIds || r.childIds.length === 0
+                                   ? esc(gl(L, 'allChildrenBadge'))
+                                   : esc(
+                                       r.childIds
+                                         .map((cid) => state.children.find((c) => c.id === cid)?.name ?? cid)
+                                         .join(', '),
+                                     )
+                               }
+                             </span>
+                           </div>
                            <div class="row-wrap">
+                             ${
+                               r.childIds && r.childIds.length > 0
+                                 ? `<button class="btn btn-secondary" data-action="routine-apply-all" data-id="${esc(r.routineId)}">${esc(gl(L, 'applyForAllChildrenBtn'))}</button>`
+                                 : ''
+                             }
                              <button
                                class="toggle ${r.enabled ? 'on' : ''}"
                                data-action="toggle-routine"
@@ -1709,7 +1822,7 @@ export function mountParentApp(root: HTMLElement): void {
                              <button class="btn" data-action="edit-routine" data-id="${esc(r.routineId)}">
                                ${esc(gl(L, 'editRoutineBtn'))}
                              </button>
-                             <button class="btn btn-danger" data-action="delete-routine" data-id="${esc(r.routineId)}">
+                             <button class="btn btn-danger-ghost" data-action="delete-routine" data-id="${esc(r.routineId)}">
                                ${esc(gl(L, 'deleteRoutineBtn'))}
                              </button>
                            </div>
@@ -1786,384 +1899,6 @@ export function mountParentApp(root: HTMLElement): void {
             ? `<div class="status-pill pill-danger self-start">Erasure request processed via /api/gdpr/erase</div>`
             : ''
         }
-      </section>
-    `;
-  };
-
-  const renderChildren = (): string => {
-    const L = state.locale;
-    const baseApps = mergeInstalledAppsWithLimits(state.installedApps ?? [], state.appLimits ?? []);
-    const activeChild =
-      selectedChildScope === 'ALL'
-        ? null
-        : state.children.find((c) => c.id === selectedChildScope) ?? null;
-
-    if (selectedChildScope !== 'ALL' && !activeChild) {
-      selectedChildScope = 'ALL';
-    }
-
-    const scopeBar = `
-      <section class="card card-subtle">
-        <div class="toolbar">
-          <div class="row-wrap">
-            <button
-              class="btn ${selectedChildScope === 'ALL' ? 'btn-primary' : ''}"
-              data-action="select-child-scope"
-              data-scope="ALL"
-            >
-              ${esc(gl(L, 'allChildrenScope'))}
-            </button>
-            ${state.children
-              .map(
-                (c) => `
-                  <button
-                    class="btn ${selectedChildScope === c.id ? 'btn-primary' : ''}"
-                    data-action="select-child-scope"
-                    data-scope="${esc(c.id)}"
-                  >
-                    ${esc(c.name)} · ${c.age}y
-                  </button>
-                `,
-              )
-              .join('')}
-          </div>
-          <button class="btn btn-safe" data-action="toggle-add-child-form">${esc(gl(L, 'addChildScopeBtn'))}</button>
-        </div>
-        ${
-          addChildFormOpen
-            ? `<div class="action-group card-divider">
-                 <input id="children-new-name" class="input grow" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
-                 <div class="aq-slider-group slider-field">
-                   <div class="aq-slider-header">
-                     <label class="aq-slider-label" for="children-new-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
-                     <span class="slider-val tabular" data-slider-badge-for="children-new-age">10 ${esc(gl(L, 'ageUnit'))}</span>
-                   </div>
-                   <input id="children-new-age" class="aq-slider" type="range" min="3" max="18" step="1" value="10" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
-                 </div>
-                 <button class="btn btn-primary aq-slider-btn" data-action="children-add-child">${esc(gl(L, 'addChildBtn'))}</button>
-               </div>`
-            : ''
-        }
-      </section>
-    `;
-
-    if (!activeChild) {
-      return `
-        ${scopeBar}
-        <section class="card">
-          <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'bulkDailyLimitTitle'))}</h2>
-          <div class="row-wrap">
-            ${[60, 90, 120, 180]
-              .map(
-                (m) => `<button class="chip chip-btn" data-action="bulk-limit-preset" data-minutes="${m}">${m} min</button>`,
-              )
-              .join('')}
-            <button class="btn" data-action="bulk-limit-delta" data-delta="-15">−15 min</button>
-            <button class="btn" data-action="bulk-limit-delta" data-delta="15">+15 min</button>
-          <div class="aq-slider-row">
-            <div class="aq-slider-group slider-daily">
-              <div class="aq-slider-header">
-                <label class="aq-slider-label" for="bulk-limit-input">${esc(gl(L, 'bulkDailyLimitTitle'))}</label>
-                <span class="slider-val tabular" data-slider-badge-for="bulk-limit-input">120 min</span>
-              </div>
-              <input id="bulk-limit-input" class="aq-slider" type="range" min="15" max="480" step="5" value="120" data-slider-unit=" min" />
-            </div>
-            <button class="btn btn-primary aq-slider-btn" data-action="bulk-limit-apply">${esc(gl(L, 'confirmBtn'))}</button>
-          </div>
-          <div class="card-foot">
-            <span class="muted-body">${esc(gl(L, 'parentCoinsLabel'))}:</span>
-            <button class="chip chip-btn" data-action="bulk-grant-gems" data-amount="10">+10 💎</button>
-            <button class="chip chip-btn" data-action="bulk-grant-gems" data-amount="25">+25 💎</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="toolbar">
-            <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'bulkAppRulesTitle'))}</h2>
-            ${
-              baseApps.length > 0
-                ? `<button class="btn btn-primary" data-action="bulk-apps-apply">${esc(gl(L, 'applyToAllBtn'))}</button>`
-                : ''
-            }
-          </div>
-          ${
-            baseApps.length === 0
-              ? `<div class="muted-body">${esc(gl(L, 'noAppsForChildYet'))}</div>`
-              : `<div class="stack-sm">
-                   ${baseApps
-                     .map((rule) => {
-                       const isBlocked = Boolean(rule.blocked);
-                       const isUnlimited = !isBlocked && Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
-                       const sliderVal = rule.dailyLimitMinutes > 0 ? Math.max(15, Math.min(240, rule.dailyLimitMinutes)) : 60;
-                       const sliderId = `bulk-app-slider-${rule.packageName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-                       const badgeText = isBlocked
-                         ? esc(gl(L, 'appBlockedLabel'))
-                         : isUnlimited
-                           ? esc(gl(L, 'unlimitedAllowedPill'))
-                           : `${sliderVal} min`;
-                       return `
-                         <div class="service-tile ${isBlocked ? 'blocked' : ''}">
-                           <div>
-                             <div class="text-strong-sm">
-                               <label for="${esc(sliderId)}">${esc(rule.label)}</label>
-                               <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular badge-gap" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
-                             </div>
-                             ${
-                               developerMode
-                                 ? `<div class="muted-sm">${esc(rule.packageName)}</div>`
-                                 : ''
-                             }
-                           </div>
-                           <div class="aq-slider-row">
-                             <input
-                               id="${esc(sliderId)}"
-                               class="aq-slider slider-compact"
-                               type="range"
-                               min="15"
-                               max="240"
-                               step="5"
-                               data-bulk-app-pkg="${esc(rule.packageName)}"
-                               data-slider-unit=" min"
-                               ${isUnlimited || isBlocked ? 'disabled' : ''}
-                               value="${sliderVal}"
-                             />
-                             <button
-                               class="btn aq-slider-btn ${isUnlimited ? 'btn-safe' : ''}"
-                               data-action="app-toggle-unlimited"
-                               data-pkg="${esc(rule.packageName)}"
-                               data-label="${esc(rule.label)}"
-                               aria-pressed="${isUnlimited}"
-                             >
-                               ${esc(gl(L, 'unlimitedToggleLabel'))}
-                             </button>
-                             <button
-                               class="btn btn-primary aq-slider-btn"
-                               data-action="app-limit-confirm"
-                               data-pkg="${esc(rule.packageName)}"
-                               data-label="${esc(rule.label)}"
-                               data-slider-id="${esc(sliderId)}"
-                             >
-                               ${esc(gl(L, 'confirmBtn'))}
-                             </button>
-                             <button
-                               class="btn aq-slider-btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
-                               data-action="toggle-app-block"
-                               data-pkg="${esc(rule.packageName)}"
-                               data-label="${esc(rule.label)}"
-                             >
-                               ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
-                             </button>
-                           </div>
-                         </div>
-                       `;
-                     })
-                     .join('')}
-                 </div>`
-          }
-        </section>
-
-        ${
-          state.children.length === 0
-            ? `<section class="card muted-body"><div >${esc(gl(L, 'noChildrenAddedYet'))}</div></section>`
-            : `<div class="tile-grid-2 span-12">
-                 ${state.children
-                   .map((c) => {
-                     const pct = poolPercent(c.sharedPool);
-                     const rem = Math.max(0, c.sharedPool.limitMinutes - c.sharedPool.usedMinutes);
-                     const tier = remainingTimeColorTier(rem, c.sharedPool.limitMinutes);
-                     return `
-                       <article class="card">
-                         <div class="row">
-                           <div class="avatar-row">
-                             <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(c.avatar, 64)}</div>
-                             <div>
-                               <h3 class="card-title">${esc(c.name)} · ${c.age}y</h3>
-                               <div class="action-group">
-                                 <span class="status-pill pill-neutral tabular">🪙 ${c.cosmeticGems ?? 50} Coins</span>
-                                 <span class="status-pill pill-pending tabular">💎 ${c.coins ?? 0} Time Gems</span>
-                               </div>
-                             </div>
-                           </div>
-                           <span class="status-pill ${tier === 'red' ? 'pill-danger' : tier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular" data-live-child-rem="${esc(c.id)}">
-                             ${esc(formatLiveCountdown(Math.max(0, c.sharedPool.limitMinutes * 60 - (c.usedSecondsToday ?? c.sharedPool.usedMinutes * 60))))}
-                           </span>
-                         </div>
-                         <div class="progress-track">
-                           <div class="progress-fill time-bar-${tier}" data-live-child-bar="${esc(c.id)}" style="width:${pct}%"></div>
-                         </div>
-                         <div class="card-foot card-foot-end">
-                           <button class="btn btn-primary" data-action="select-child-scope" data-scope="${esc(c.id)}">
-                             ${esc(gl(L, 'setRulesBtn'))}
-                           </button>
-                         </div>
-                       </article>
-                     `;
-                   })
-                   .join('')}
-               </div>`
-        }
-      `;
-    }
-
-    const overridesByPkg = new Map<string, AppLimitRule>();
-    for (const o of activeChild.appOverrides ?? []) {
-      overridesByPkg.set(o.packageName, o);
-    }
-    const mergedChildApps = baseApps.map((r) => overridesByPkg.get(r.packageName) ?? r);
-    const pct = poolPercent(activeChild.sharedPool);
-    const rem = Math.max(0, activeChild.sharedPool.limitMinutes - activeChild.sharedPool.usedMinutes);
-    const tier = remainingTimeColorTier(rem, activeChild.sharedPool.limitMinutes);
-    const isEditingThis = editingChildId === activeChild.id;
-
-    return `
-      ${scopeBar}
-      <section class="card">
-        <div class="toolbar">
-          ${
-            isEditingThis
-              ? `<div class="action-group grow">
-                   <input id="edit-child-name" class="input inline-input-md" value="${esc(activeChild.name)}" />
-                   <div class="aq-slider-group slider-field">
-                     <div class="aq-slider-header">
-                       <label class="aq-slider-label" for="edit-child-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
-                       <span class="slider-val tabular" data-slider-badge-for="edit-child-age">${activeChild.age} ${esc(gl(L, 'ageUnit'))}</span>
-                     </div>
-                     <input id="edit-child-age" class="aq-slider" type="range" min="3" max="18" step="1" value="${activeChild.age}" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
-                   </div>
-                   <button class="btn btn-primary aq-slider-btn" data-action="save-child-profile" data-id="${esc(activeChild.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
-                   <button class="btn aq-slider-btn" data-action="cancel-edit-child">${esc(t(L, 'common.cancel'))}</button>
-                 </div>`
-              : `<div>
-                   <h2 class="card-title">${esc(activeChild.name)} · ${activeChild.age}y</h2>
-                   <div class="action-group">
-                     <span class="status-pill pill-neutral tabular">🪙 ${activeChild.cosmeticGems ?? 50} Coins</span>
-                     <span class="status-pill pill-pending tabular">💎 ${activeChild.coins ?? 0} Time Gems</span>
-                     <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="10">+10 💎</button>
-                     <button class="chip chip-btn" data-action="grant-coins" data-id="${esc(activeChild.id)}" data-amount="25">+25 💎</button>
-                   </div>
-                 </div>
-                 <div class="row-wrap">
-                   <button class="btn" data-action="start-edit-child" data-id="${esc(activeChild.id)}">${esc(gl(L, 'editChildBtn'))}</button>
-                   <button class="btn btn-danger" data-action="remove-child" data-id="${esc(activeChild.id)}">${esc(gl(L, 'deleteChildBtn'))}</button>
-                 </div>`
-          }
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill time-bar-${tier}" style="width:${pct}%"></div>
-        </div>
-      </section>
-
-      <section class="card">
-        <h2 class="card-title">${icons.clock(18)} ${esc(gl(L, 'individualDailyLimitTitle'))}</h2>
-        <div class="row-wrap">
-          ${[60, 90, 120, 180]
-            .map(
-              (m) => `<button class="chip chip-btn" data-action="child-limit-preset" data-id="${esc(activeChild.id)}" data-minutes="${m}">${m} min</button>`,
-            )
-            .join('')}
-          <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="-15">−15 min</button>
-          <button class="btn" data-action="child-limit-delta" data-id="${esc(activeChild.id)}" data-delta="15">+15 min</button>
-          <div class="aq-slider-row">
-            <div class="aq-slider-group slider-daily">
-              <div class="aq-slider-header">
-                <label class="aq-slider-label" for="child-limit-input">${esc(gl(L, 'individualDailyLimitTitle'))}</label>
-                <span class="slider-val tabular" data-slider-badge-for="child-limit-input">${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))} min</span>
-              </div>
-              <input id="child-limit-input" class="aq-slider" type="range" min="15" max="480" step="5" value="${Math.max(15, Math.min(480, activeChild.sharedPool.limitMinutes))}" data-slider-unit=" min" />
-            </div>
-            <button class="btn btn-primary aq-slider-btn" data-action="child-limit-apply" data-id="${esc(activeChild.id)}">${esc(gl(L, 'confirmBtn'))}</button>
-          </div>
-      </section>
-
-      <section class="card">
-        <h2 class="card-title">${icons.devices(18)} ${esc(gl(L, 'individualAppRulesTitle'))}</h2>
-        ${
-          mergedChildApps.length === 0
-            ? `<div class="muted-body">${esc(gl(L, 'noAppsForChildYet'))}</div>`
-            : `<div class="stack-sm">
-                 ${mergedChildApps
-                   .map((rule) => {
-                     const isBlocked = Boolean(rule.blocked);
-                     const isUnlimited = !isBlocked && Boolean(rule.unlimited || rule.dailyLimitMinutes < 0);
-                     const sliderVal = rule.dailyLimitMinutes > 0 ? Math.max(15, Math.min(240, rule.dailyLimitMinutes)) : 60;
-                     const sliderId = `child-app-slider-${activeChild.id}-${rule.packageName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-                     const badgeText = isBlocked
-                       ? esc(gl(L, 'appBlockedLabel'))
-                       : isUnlimited
-                         ? esc(gl(L, 'unlimitedAllowedPill'))
-                         : `${sliderVal} min`;
-                     return `
-                       <div class="service-tile ${isBlocked ? 'blocked' : ''}">
-                         <div>
-                           <div class="text-strong-sm">
-                             <label for="${esc(sliderId)}">${esc(rule.label)}</label>
-                             <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular badge-gap" data-slider-badge-for="${esc(sliderId)}">${badgeText}</span>
-                           </div>
-                           ${
-                             developerMode
-                               ? `<div class="muted-sm">${esc(rule.packageName)}</div>`
-                               : ''
-                           }
-                         </div>
-                         <div class="aq-slider-row">
-                           <input
-                             id="${esc(sliderId)}"
-                             class="aq-slider slider-compact"
-                             type="range"
-                             min="15"
-                             max="240"
-                             step="5"
-                             data-child-app-limit-id="${esc(activeChild.id)}"
-                             data-child-app-limit-pkg="${esc(rule.packageName)}"
-                             data-child-app-limit-label="${esc(rule.label)}"
-                             data-slider-unit=" min"
-                             ${isUnlimited || isBlocked ? 'disabled' : ''}
-                             value="${sliderVal}"
-                           />
-                           <button
-                             class="btn aq-slider-btn ${isUnlimited ? 'btn-safe' : ''}"
-                             data-action="child-app-toggle-unlimited"
-                             data-id="${esc(activeChild.id)}"
-                             data-pkg="${esc(rule.packageName)}"
-                             data-label="${esc(rule.label)}"
-                             aria-pressed="${isUnlimited}"
-                           >
-                             ${esc(gl(L, 'unlimitedToggleLabel'))}
-                           </button>
-                           <button
-                             class="btn btn-primary aq-slider-btn"
-                             data-action="child-app-confirm"
-                             data-id="${esc(activeChild.id)}"
-                             data-pkg="${esc(rule.packageName)}"
-                             data-label="${esc(rule.label)}"
-                             data-slider-id="${esc(sliderId)}"
-                           >
-                             ${esc(gl(L, 'confirmBtn'))}
-                           </button>
-                           <button
-                             class="btn aq-slider-btn ${isBlocked ? 'btn-danger' : 'btn-safe'}"
-                             data-action="child-toggle-app-block"
-                             data-id="${esc(activeChild.id)}"
-                             data-pkg="${esc(rule.packageName)}"
-                             data-label="${esc(rule.label)}"
-                           >
-                             ${isBlocked ? esc(gl(L, 'appBlockedLabel')) : esc(gl(L, 'appAllowedLabel'))}
-                           </button>
-                         </div>
-                       </div>
-                     `;
-                   })
-                   .join('')}
-               </div>`
-        }
-      </section>
-
-      <section class="card">
-        <h2 class="card-title">${icons.inbox(18)} ${esc(gl(L, 'parentMessageCardTitle'))}</h2>
-        <div class="toolbar">
-          <input id="child-pm-text" class="input grow" placeholder="${esc(gl(L, 'parentMessagePlaceholder'))}" />
-          <button class="btn btn-primary" data-action="child-send-message" data-id="${esc(activeChild.id)}">${esc(gl(L, 'sendParentMessageBtn'))}</button>
-        </div>
       </section>
     `;
   };
@@ -2462,9 +2197,9 @@ export function mountParentApp(root: HTMLElement): void {
   const render = (): void => {
     const L = state.locale;
     const session = api.getSession();
+    const activeChild = getActiveChild();
     const navItems: { id: GuardState['activeTab']; label: string; icon: string; badge?: number }[] = [
       { id: 'overview', label: gl(L, 'navOverview'), icon: icons.overview(17) },
-      { id: 'children', label: gl(L, 'navChildren'), icon: icons.shield(17) },
       { id: 'rules', label: gl(L, 'navAppsWeb'), icon: icons.rules(17) },
       { id: 'location', label: gl(L, 'navRoutinesPlaces'), icon: icons.mapPin(17) },
       { id: 'inbox', label: gl(L, 'navQuestsHabits'), icon: icons.inbox(17), badge: pendingCount() },
@@ -2511,7 +2246,7 @@ export function mountParentApp(root: HTMLElement): void {
         : state.activeTab === 'overview'
           ? renderOverview()
           : state.activeTab === 'children'
-            ? renderChildren()
+            ? renderRules()
             : state.activeTab === 'inbox'
               ? renderInbox()
               : state.activeTab === 'rules'
@@ -2534,6 +2269,57 @@ export function mountParentApp(root: HTMLElement): void {
               <div class="brand-sub">${esc(t(L, 'brand.tagline'))}</div>
             </div>
           </div>
+
+          <section class="sidebar-child-picker" aria-label="${esc(gl(L, 'sidebarChildSection'))}">
+            <div class="sidebar-child-head">
+              <span class="eyebrow">${esc(gl(L, 'sidebarChildSection'))}</span>
+              <button
+                class="sidebar-child-add"
+                data-action="open-add-child-modal"
+                aria-label="${esc(gl(L, 'addChildModalTitle'))}"
+                title="${esc(gl(L, 'addChildModalTitle'))}"
+              >+</button>
+            </div>
+            ${
+              state.children.length === 0
+                ? `<div class="muted-sm">${esc(gl(L, 'noChildrenAddedYet'))}</div>`
+                : `<div class="sidebar-child-list">
+                     ${state.children
+                       .map((c) => {
+                         const isActive = activeChild?.id === c.id;
+                         const initial = (c.name.trim()[0] ?? '?').toUpperCase();
+                         return `
+                           <div class="sidebar-child-row">
+                             <button
+                               class="sidebar-child-btn ${isActive ? 'active' : ''}"
+                               data-action="select-sidebar-child"
+                               data-id="${esc(c.id)}"
+                               aria-pressed="${isActive}"
+                             >
+                               <span class="sidebar-child-initial" aria-hidden="true">${esc(initial)}</span>
+                               <span class="sidebar-child-meta">
+                                 <span class="sidebar-child-name">${esc(c.name)}</span>
+                                 <span class="sidebar-child-age tabular">${c.age} ${esc(gl(L, 'ageUnit'))}</span>
+                               </span>
+                             </button>
+                             ${
+                               isActive
+                                 ? `<button
+                                      class="sidebar-child-edit"
+                                      data-action="open-edit-child-modal"
+                                      data-id="${esc(c.id)}"
+                                      aria-label="${esc(gl(L, 'editChildProfileTitle'))}"
+                                      title="${esc(gl(L, 'editChildProfileTitle'))}"
+                                    >✎</button>`
+                                 : ''
+                             }
+                           </div>
+                         `;
+                       })
+                       .join('')}
+                   </div>`
+            }
+          </section>
 
           <nav class="nav" aria-label="Primary navigation">
             ${navItems
@@ -2963,6 +2749,57 @@ export function mountParentApp(root: HTMLElement): void {
       }
 
       ${
+        addChildModalOpen
+          ? `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="${esc(gl(L, 'addChildModalTitle'))}">
+               <div class="modal">
+                 <h2 class="card-title">${esc(gl(L, 'addChildModalTitle'))}</h2>
+                 <input id="modal-new-child-name" class="input" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
+                 <div class="aq-slider-group">
+                   <div class="aq-slider-header">
+                     <label class="aq-slider-label" for="modal-new-child-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
+                     <span class="slider-val tabular" data-slider-badge-for="modal-new-child-age">10 ${esc(gl(L, 'ageUnit'))}</span>
+                   </div>
+                   <input id="modal-new-child-age" class="aq-slider" type="range" min="3" max="18" step="1" value="10" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
+                 </div>
+                 <div class="card-foot card-foot-end">
+                   <button class="btn" data-action="close-add-child-modal">${esc(t(L, 'common.cancel'))}</button>
+                   <button class="btn btn-primary" data-action="submit-add-child-modal">${esc(gl(L, 'addChildBtn'))}</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
+
+      ${
+        editingChildModalId
+          ? (() => {
+              const target = state.children.find((c) => c.id === editingChildModalId);
+              if (!target) return '';
+              return `<div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="${esc(gl(L, 'editChildProfileTitle'))}">
+                        <div class="modal">
+                          <h2 class="card-title">${esc(gl(L, 'editChildProfileTitle'))}</h2>
+                          <input id="modal-edit-child-name" class="input" value="${esc(target.name)}" placeholder="${esc(gl(L, 'childNamePlaceholder'))}" />
+                          <div class="aq-slider-group">
+                            <div class="aq-slider-header">
+                              <label class="aq-slider-label" for="modal-edit-child-age">${esc(gl(L, 'childAgePlaceholder'))}</label>
+                              <span class="slider-val tabular" data-slider-badge-for="modal-edit-child-age">${target.age} ${esc(gl(L, 'ageUnit'))}</span>
+                            </div>
+                            <input id="modal-edit-child-age" class="aq-slider" type="range" min="3" max="18" step="1" value="${target.age}" data-slider-unit=" ${esc(gl(L, 'ageUnit'))}" />
+                          </div>
+                          <div class="card-foot">
+                            <button class="btn btn-danger-ghost" data-action="remove-child" data-id="${esc(target.id)}">${esc(gl(L, 'deleteChildBtn'))}</button>
+                            <div class="action-group">
+                              <button class="btn" data-action="close-edit-child-modal">${esc(t(L, 'common.cancel'))}</button>
+                              <button class="btn btn-primary" data-action="submit-edit-child-modal" data-id="${esc(target.id)}">${esc(gl(L, 'saveChildBtn'))}</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>`;
+            })()
+          : ''
+      }
+
+      ${
         devUnlockModalOpen
           ? `<div class="modal-backdrop" role="dialog" aria-modal="true">
                <div class="modal">
@@ -3132,9 +2969,161 @@ export function mountParentApp(root: HTMLElement): void {
           rulesSegment = btn.dataset.segment === 'web' ? 'web' : 'apps';
           render();
         } else if (action === 'open-child-manage') {
-          selectedChildScope = btn.dataset.id ?? 'ALL';
-          state = { ...state, activeTab: 'children' };
+          const nextId = btn.dataset.id ?? '';
+          if (nextId) {
+            selectedChildId = nextId;
+            try {
+              globalThis.localStorage?.setItem('aegisquest_selected_child', nextId);
+            } catch {
+              // ignore storage errors
+            }
+          }
+          selectedChildScope = nextId || 'ALL';
+          state = { ...state, activeTab: 'rules' };
           render();
+        } else if (action === 'select-sidebar-child') {
+          const nextId = btn.dataset.id ?? '';
+          if (nextId) {
+            selectedChildId = nextId;
+            try {
+              globalThis.localStorage?.setItem('aegisquest_selected_child', nextId);
+            } catch {
+              // ignore storage errors
+            }
+            render();
+          }
+        } else if (action === 'open-add-child-modal') {
+          addChildModalOpen = true;
+          render();
+        } else if (action === 'close-add-child-modal') {
+          addChildModalOpen = false;
+          render();
+        } else if (action === 'submit-add-child-modal') {
+          const name = root.querySelector<HTMLInputElement>('#modal-new-child-name')?.value.trim() ?? '';
+          const age = Number(root.querySelector<HTMLInputElement>('#modal-new-child-age')?.value ?? 10);
+          if (!name) return;
+          addChildModalOpen = false;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              applyAddChild(rawFamilyState, name, Number.isFinite(age) ? age : 10, activeUserEmail || 'parent'),
+            );
+            onboardingConfirmed = `Pridané dieťa: ${name}`;
+            showToast('Child added');
+          } else {
+            void api.addChild(name, Number.isFinite(age) ? age : 10).then(() => refreshOverview(true));
+          }
+        } else if (action === 'open-edit-child-modal') {
+          editingChildModalId = btn.dataset.id ?? null;
+          render();
+        } else if (action === 'close-edit-child-modal') {
+          editingChildModalId = null;
+          render();
+        } else if (action === 'submit-edit-child-modal') {
+          const id = btn.dataset.id ?? '';
+          const name = root.querySelector<HTMLInputElement>('#modal-edit-child-name')?.value.trim() ?? '';
+          const age = Number(root.querySelector<HTMLInputElement>('#modal-edit-child-age')?.value ?? 10);
+          editingChildModalId = null;
+          if (rawFamilyState && firebaseReady && activeFamilyId && id && name) {
+            void commitRawState(applyUpdateChildProfile(rawFamilyState, id, name, age, activeUserEmail || 'parent'));
+            showToast('Child updated');
+          }
+        } else if (action === 'daily-limit-apply-all') {
+          const m = Math.max(15, Number(root.querySelector<HTMLInputElement>('#child-limit-input')?.value ?? 120));
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyDailyLimitToAllChildren(rawFamilyState, m, activeUserEmail || 'parent'));
+            showToast(`All children set to ${m} min`);
+          }
+        } else if (action === 'app-apply-all') {
+          const pkg = btn.dataset.pkg ?? '';
+          const label = btn.dataset.label ?? pkg;
+          const sliderId = btn.dataset.sliderId ?? '';
+          const slider = sliderId ? root.querySelector<HTMLInputElement>(`#${CSS.escape(sliderId)}`) : null;
+          if (!pkg) return;
+          const activeChild = getActiveChild();
+          const current =
+            (activeChild?.appOverrides ?? []).find((r) => r.packageName === pkg) ??
+            (state.appLimits ?? []).find((r) => r.packageName === pkg);
+          const isUnlimited = Boolean(current?.unlimited || (current?.dailyLimitMinutes ?? 0) < 0);
+          const minutes = slider ? Math.max(15, Math.round(Number(slider.value) || 60)) : (current?.dailyLimitMinutes ?? 60);
+          const rule: AppLimitRule = {
+            packageName: pkg,
+            label,
+            category: current?.category,
+            unlimited: isUnlimited,
+            blocked: Boolean(current?.blocked),
+            dailyLimitMinutes: isUnlimited ? -1 : minutes,
+          };
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applySingleAppLimitToAllChildren(rawFamilyState, rule, activeUserEmail || 'parent'));
+            showToast(`${label} → ${gl(state.locale, 'allChildrenBadge')}`);
+          }
+        } else if (action === 'routine-apply-all') {
+          const rid = btn.dataset.id ?? '';
+          if (!rid) return;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyRoutineToAllChildren(rawFamilyState, rid, activeUserEmail || 'parent'));
+            showToast(gl(state.locale, 'allChildrenBadge'));
+          } else {
+            state = {
+              ...state,
+              routines: (state.routines ?? []).map((rt) =>
+                rt.routineId === rid ? { ...rt, childIds: [] } : rt,
+              ),
+            };
+            render();
+          }
+        } else if (action === 'send-parent-message-all') {
+          const input = root.querySelector<HTMLInputElement>('#pm-text-input');
+          const text = (input?.value ?? '').trim();
+          if (!text) return;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(applyParentMessageToAllChildren(rawFamilyState, text, activeUserEmail || 'parent'));
+            if (input) input.value = '';
+            showToast(gl(state.locale, 'sendToAllChildrenBtn'));
+          }
+        } else if (action === 'create-quest-all') {
+          const title = root.querySelector<HTMLInputElement>('#quest-title-input')?.value.trim() ?? '';
+          const type = (root.querySelector<HTMLSelectElement>('#quest-type-select')?.value ?? 'CHORE') as
+            | 'CHORE'
+            | 'HOMEWORK'
+            | 'READING'
+            | 'EXERCISE'
+            | 'HABIT';
+          const coinsReward = Number(root.querySelector<HTMLInputElement>('#quest-coins-input')?.value ?? 30);
+          const xpReward = Number(root.querySelector<HTMLInputElement>('#quest-xp-input')?.value ?? 50);
+          if (!title) return;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            void commitRawState(
+              addQuestForAllChildren(
+                rawFamilyState,
+                { title, type, xpReward, rewardCoins: coinsReward, requiresPhotoProof: questRequiresPhoto },
+                activeUserEmail || 'parent',
+              ),
+            );
+            showToast(gl(state.locale, 'applyForAllChildrenBtn'));
+          }
+        } else if (action === 'create-habit-all') {
+          const title = root.querySelector<HTMLInputElement>('#habit-title-input')?.value.trim() ?? '';
+          const parentNote = root.querySelector<HTMLInputElement>('#habit-note-input')?.value.trim() || undefined;
+          const rewardXp = Number(root.querySelector<HTMLInputElement>('#habit-xp-input')?.value ?? 25);
+          const rewardCoins = Number(root.querySelector<HTMLInputElement>('#habit-coins-input')?.value ?? 15);
+          if (!title) return;
+          void (async () => {
+            for (const c of state.children) {
+              await api.createHabit({
+                childId: c.id,
+                title,
+                icon: '⭐',
+                kind: 'HABIT',
+                targetPerWeek: 5,
+                parentNote,
+                rewardXp,
+                rewardCoins,
+              });
+            }
+            showToast(gl(state.locale, 'applyForAllChildrenBtn'));
+            await refreshOverview(true);
+          })();
         } else if (action === 'select-child-scope') {
           selectedChildScope = btn.dataset.scope ?? 'ALL';
           editingChildId = null;
@@ -3340,8 +3329,17 @@ export function mountParentApp(root: HTMLElement): void {
           }
         } else if (action === 'remove-child') {
           const id = btn.dataset.id ?? '';
+          editingChildModalId = null;
           if (rawFamilyState && firebaseReady && activeFamilyId && id) {
             selectedChildScope = 'ALL';
+            if (selectedChildId === id) {
+              selectedChildId = null;
+              try {
+                globalThis.localStorage?.removeItem('aegisquest_selected_child');
+              } catch {
+                // ignore storage errors
+              }
+            }
             void commitRawState(applyRemoveChild(rawFamilyState, id, activeUserEmail || 'parent'));
             showToast('Child removed');
           }

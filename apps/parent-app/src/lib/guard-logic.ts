@@ -195,6 +195,7 @@ export interface Routine {
   icon: string;
   enabled: boolean;
   priority: number;
+  childIds?: string[];
   conditions: RoutineCondition[];
   actions: RoutineAction[];
   createdAt?: string;
