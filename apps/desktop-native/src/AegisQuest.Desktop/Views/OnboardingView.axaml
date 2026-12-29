@@ -63,6 +63,7 @@
                      IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
           <Button Classes="gold"
+                  IsDefault="True"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
                   Content="{Binding AuthSubmitButtonText}"

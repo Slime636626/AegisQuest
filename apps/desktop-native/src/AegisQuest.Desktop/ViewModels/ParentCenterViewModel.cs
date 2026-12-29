@@ -180,6 +180,9 @@ public sealed partial class ParentCenterViewModel(
     private readonly DeveloperModeGate.UnlockAttemptGuard _devAttemptGuard = new();
 
     [ObservableProperty]
+    public partial bool IsSubmitting { get; set; }
+
+    [ObservableProperty]
     public partial bool IsDeveloperMode { get; set; }
 
     [ObservableProperty]
@@ -1406,12 +1409,45 @@ public sealed partial class ParentCenterViewModel(
         _onStateChanged();
     }
 
+    /// <summary>
+    /// Formats a timestamp into a human-friendly Slovak relative label
+    /// (<c>Práve teraz</c>, <c>Pred X min</c>, <c>Pred X h</c>, <c>Včera</c>).
+    /// </summary>
+    public static string FormatRelativeTimeSk(DateTimeOffset timestamp, DateTimeOffset now)
+    {
+        var elapsed = now - timestamp;
+        if (elapsed.TotalSeconds < 60)
+            return "Práve teraz";
+
+        if (elapsed.TotalMinutes < 60)
+            return $"Pred {(int)elapsed.TotalMinutes} min";
+
+        if (elapsed.TotalHours < 24)
+            return $"Pred {(int)elapsed.TotalHours} h";
+
+        if (elapsed.TotalHours < 48)
+            return "Včera";
+
+        return $"Pred {(int)elapsed.TotalDays} d";
+    }
+
     [RelayCommand]
     private async Task CheckBridgeStatusAsync(CancellationToken ct)
     {
-        var status = await _agentBridge.GetStatusAsync(ct);
-        IsBridgeOnline = status.IsReachable && status.IsEnforced;
-        BridgeStatusText = status.Message;
+        if (IsSubmitting)
+            return;
+
+        IsSubmitting = true;
+        try
+        {
+            var status = await _agentBridge.GetStatusAsync(ct);
+            IsBridgeOnline = status.IsReachable && status.IsEnforced;
+            BridgeStatusText = status.Message;
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
     }
 
     [RelayCommand]

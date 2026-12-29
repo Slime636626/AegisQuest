@@ -284,3 +284,42 @@ Controls MUST snap to predictable vertical column rails regardless of label leng
 | 13 | **Optimistic Confirm Feedback** | Instant button/pill state swap + `.confirm-banner` | Immediate chip/snackbar confirmation | Inline status confirmation |
 
 **Guardrails:** Zero hover/spotlight leaks onto touch (`@media (hover: hover) and (pointer: fine)`); full `@media (prefers-reduced-motion: reduce)` disable on Web and OS animation scale respect on Android/Desktop; zero sparkles (`✨`) anywhere in UI chrome.
+
+---
+
+## 14. UX Craft, Forms & Resilience Rules
+
+> Synthesized from reels `DhLgVZEyEfT`, `DhV7StXx1Sh`, `DgqecrwSBbH`, `Df7ehKURrLy`, and `DgQVFa-RMeZ` + web craft standards.
+
+1. **Validate on Blur ("Reward Early, Punish Late"):** Never scold users while they are still typing. Validate fields on `blur`; once `.field-error` is shown, clear it immediately on `input` as soon as the value becomes valid.
+2. **Disable on Submit:** Disable primary submit buttons (`disabled` / `enabled = !isSubmitting` / `IsSubmitting`) while async mutations are in flight to prevent duplicate writes.
+3. **`<form>` Enter-to-Submit:** Wrap every auth, add/edit child, domain, co-parent, and message input bar in a native `<form>` (or `IsDefault="True"` on Desktop) so pressing `Enter` submits cleanly.
+4. **Pause Toasts on Hover:** Hovering over a `.toast` (`mouseenter` / `mouseleave`) pauses its auto-dismiss timer and resumes cleanly on leave.
+5. **Fast-Exit Modals (`Esc` / Backdrop / `×`):** Every modal closes on `Escape`, backdrop click, or a `>= 44×44px` close button, with exit faster than enter (`120ms` exit `<` `180ms` enter).
+6. **`scroll-margin-top`:** Apply `scroll-margin-top: 84px;` to `.card`, `h1, h2, h3`, and `section[id]` so anchored scrolls never hide beneath the sticky frosted topbar.
+7. **Explicit `aspect-ratio` on Images:** Reserve media geometry upfront (e.g., `aspect-ratio: 4 / 3` on proof thumbnails, `1 / 1` on pixel-art hero frames) to eliminate Cumulative Layout Shift (CLS).
+8. **Error State with Retry Button:** Never dead-end users on a sync/network error. Render a clear `.error-retry-banner` with a **`Skúsiť znova` / `Retry`** action.
+9. **Human Relative Dates:** Format recent timestamps warmly in SK/EN (`"Práve teraz"`, `"Pred X min"`, `"Pred X h"`, `"Včera"` / `"Just now"`, `"Yesterday"`) — never raw second counts like `"Pred 94451s"`.
+10. **Von Restorff 1-Emphasis Budget:** Give at most **one** element per view/section strong visual emphasis (primary Gold CTA or highlighted status); everything else stays calm.
+11. **Peak-End Rule:** Make key completion moments (onboarding finished, quest approved, reward claimed) crisp and reassuring (`.confirm-banner`, clean status feedback).
+12. **Origin Awareness:** Animate sheets, menus, and popovers outward from the control that triggered them (`transform-origin`), never spawning randomly from the opposite corner.
+13. **5 Spacing Rules:** Keep at most **3 distinct spacing sizes per screen**, all snapped strictly to the `8px` scale, with tighter gaps inside groups than between groups (Gestalt proximity), consistent alignment rails, and generous outer breathing room.
+14. **Keyboard-Safe Buttons & Forms:** Ensure Android forms apply `imePadding()`, Desktop supports `IsDefault` + Tab order, and Web keeps visible `:focus-visible` gold outlines unobstructed by sticky chrome.
+
+---
+
+## 15. GDPR Privacy UX & OWASP Mass Assignment Security Rules
+
+> Synthesized from reels `DfM3OQqlE8V` and `Df0iNHRoAkP` + EDPB guidelines & OWASP API3:2023.
+
+### 15.1 GDPR Privacy UX (EDPB Compliant)
+- **Equal-Prominence Reject / Accept (First Layer):** Cookie consent banners MUST give **Reject (`Iba nevyhnutné`)** and **Accept (`Prijať všetko`)** equal size, contrast, and visual weight (both `.btn-secondary` — zero `.btn-primary` dark-pattern bias).
+- **Zero Pre-Ticked Boxes:** Non-essential analytics/tracking MUST default to OFF until explicitly accepted.
+- **Timestamped Consent Log:** Persist structured consent decisions (`{ decision, timestampIso, policyVersion, categories: { essential: true, analytics } }`) and provide a **Reset Cookie Consent** control inside *Nastavenia*.
+- **GDPR Art. 8 Parental Consent:** Collecting child data requires verified parent/guardian authorization under the family account.
+- **Transparency & Breach Readiness (`privacy.html`):** Clearly disclose subprocessors (Google Cloud / Firebase `eur3`, GitHub Releases), retention window (`12 months` auto-purge / instant parent erasure), EU Standard Contractual Clauses (SCCs), and the **72-hour breach notification** process (`support@aegisquest.app`).
+
+### 15.2 OWASP API3:2023 Mass Assignment Prevention
+- **Explicit DTO Allowlisting:** NEVER spread raw `req.body` directly into database/Firestore state on any `POST`, `PUT`, or `PATCH` endpoint.
+- **Server-Side Role & Tenant Assignment:** Always derive `role`, `isAdmin`, `plan`, `ownerUid`, and `familyId` strictly on the server from verified auth claims — never trust client-supplied values for privileged fields.
+- **Privilege-Escalation Regression Tests:** Maintain automated backend tests injecting `{ role: 'admin', isAdmin: true, plan: 'enterprise', ownerUid: 'attacker-uid' }` into create/update payloads and asserting zero elevation.

@@ -117,6 +117,7 @@ import app.aegisquest.dpc.domain.computeRemainingTimeTier
 import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.ui.components.aegisPressScale
 import app.aegisquest.dpc.ui.components.animatedCounterInt
+import app.aegisquest.dpc.ui.components.formatRelativeTimeSk
 import app.aegisquest.dpc.ui.components.normalizeDomainInput
 import app.aegisquest.dpc.ui.components.rememberDecodedBitmap
 import app.aegisquest.dpc.ui.theme.NordicBorder
@@ -1588,10 +1589,14 @@ private fun ParentSettingsTab(
             Text("Auth e-mail: ${devAuthEmail.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicCream)
             Text("Family ID: ${familyId.ifBlank { "—" }}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicCream)
             Text("Firestore: $devFirestoreStatus", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = if (devFirestoreStatus == "CONNECTED") NordicSuccess else NordicOrange)
-            Text("Posledný pull: ${if (devLastPullAtMs > 0L) devLastPullAtMs.toString() else "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicMuted)
-            Text("Posledný push: ${if (devLastPushAtMs > 0L) devLastPushAtMs.toString() else "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicMuted)
+            Text("Posledný pull: ${if (devLastPullAtMs > 0L) formatRelativeTimeSk(devLastPullAtMs) else "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicMuted)
+            Text("Posledný push: ${if (devLastPushAtMs > 0L) formatRelativeTimeSk(devLastPushAtMs) else "—"}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicMuted)
             if (!devLastSyncError.isNullOrBlank()) {
                 Text("Chyba: $devLastSyncError", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicOrange)
+                OutlinedButton(
+                    onClick = onTestSyncPing,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Skúsiť znova", color = NordicGoldBright, fontWeight = FontWeight.SemiBold) }
             }
             if (!devPingResult.isNullOrBlank()) {
                 Text("Ping: $devPingResult", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = NordicSuccess)

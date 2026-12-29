@@ -2124,6 +2124,67 @@ details.editor-details[open] > summary {
   }
 }
 
+/* v1.0.9 UX Craft, Scroll Offsets, Aspect Ratios, Error Retry & EDPB Equal Consent */
+.card,
+h1,
+h2,
+h3,
+section[id] {
+  scroll-margin-top: 84px;
+}
+
+.proof-thumb-img {
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.pixel-hero-frame {
+  aspect-ratio: 1 / 1;
+}
+
+.error-retry-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cookie-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.modal-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 20px;
+  display: grid;
+  place-items: center;
+}
+
+.modal-close:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.form-inline {
+  display: contents;
+}
+
 .text-strong-sm { font-size: 13px; font-weight: 600; }
 .text-strong-md { font-size: 14px; font-weight: 700; }
 .text-strong-lg { font-size: 15px; font-weight: 700; }

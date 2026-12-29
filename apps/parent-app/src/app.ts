@@ -79,6 +79,9 @@ import {
   UNDO_DURATION_MS,
   normalizeDomainInput,
   normalizeEmailInput,
+  formatRelativeTime,
+  saveConsentLog,
+  resetConsentLog,
   createUndoEntry,
   isUndoActive,
   animateKpiCounters,
@@ -962,6 +965,14 @@ export function mountParentApp(root: HTMLElement): void {
              </div>`
           : ''
       }
+      ${
+        lastSyncError
+          ? `<div class="error-retry-banner span-12" role="alert">
+               <span>${esc(lastSyncError)}</span>
+               <button class="btn btn-secondary" data-action="sync-overview">${L === 'en' ? 'Retry' : 'Skúsiť znova'}</button>
+             </div>`
+          : ''
+      }
       <section class="shield-banner span-12">
         <div class="row-wrap">
           <div class="brand-mark">${icons.shield(20)}</div>
@@ -1027,7 +1038,7 @@ export function mountParentApp(root: HTMLElement): void {
                         }
                       </div>
                       <div class="muted-sm" data-live-sync-age>
-                        ${state.stateUpdatedAtMs ? `Posledná synchronizácia pred ${Math.max(0, Math.floor((Date.now() - state.stateUpdatedAtMs) / 1000))}s` : ''}
+                        ${state.stateUpdatedAtMs ? esc(formatRelativeTime(state.stateUpdatedAtMs, L)) : ''}
                       </div>
                     </div>
                   </div>
@@ -1921,6 +1932,9 @@ export function mountParentApp(root: HTMLElement): void {
           <button class="btn btn-primary" data-action="gdpr-export">
             ${icons.download(16)} ${esc(t(L, 'parent.gdprExport'))}
           </button>
+          <button class="btn btn-secondary" data-action="reset-consent">
+            ${L === 'en' ? 'Reset cookie consent' : 'Resetovať súhlas cookies'}
+          </button>
           <button class="btn btn-danger" data-action="gdpr-open-erase">
             ${icons.trash(16)} ${esc(t(L, 'parent.gdprErase'))}
           </button>
@@ -2030,6 +2044,9 @@ export function mountParentApp(root: HTMLElement): void {
         <div class="row-wrap">
           <button class="btn btn-primary" data-action="gdpr-export">
             ${icons.download(16)} ${esc(t(L, 'parent.gdprExport'))}
+          </button>
+          <button class="btn btn-secondary" data-action="reset-consent">
+            ${L === 'en' ? 'Reset cookie consent' : 'Resetovať súhlas cookies'}
           </button>
           <button class="btn btn-danger" data-action="gdpr-open-erase">
             ${icons.trash(16)} ${esc(t(L, 'parent.gdprErase'))}
@@ -2860,9 +2877,9 @@ export function mountParentApp(root: HTMLElement): void {
           ? `<aside class="cookie-banner" role="dialog" aria-label="Cookie consent">
                <div class="text-strong-sm">Súkromie a cookies</div>
                <p class="muted-text no-margin">Používame len nevyhnutné úložisko pre prihlásenie a vzhľad. Voliteľná analytika beží iba s vaším súhlasom.</p>
-               <div class="action-group">
+               <div class="cookie-actions">
                  <button class="btn btn-secondary" data-action="consent-essential">Iba nevyhnutné</button>
-                 <button class="btn btn-primary" data-action="consent-accept">Prijať všetko</button>
+                 <button class="btn btn-secondary" data-action="consent-accept">Prijať všetko</button>
                </div>
              </aside>`
           : ''
@@ -2940,6 +2957,56 @@ export function mountParentApp(root: HTMLElement): void {
         // Explicit confirmation happens via cat-confirm button.
         void slider;
       });
+    });
+
+    // Pause Undo toast auto-dismiss while hovered
+    const toastEl = root.querySelector<HTMLElement>('.toast');
+    toastEl?.addEventListener('mouseenter', () => {
+      if (undoTimer !== null) {
+        window.clearTimeout(undoTimer);
+        undoTimer = null;
+      }
+    });
+    toastEl?.addEventListener('mouseleave', () => {
+      if (pendingUndo && undoTimer === null) {
+        undoTimer = window.setTimeout(() => {
+          pendingUndo = null;
+          undoTimer = null;
+          state = { ...state, toast: null };
+          render();
+        }, 2500);
+      }
+    });
+
+    // Fast-exit modals on backdrop click
+    root.querySelectorAll<HTMLElement>('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (ev) => {
+        if (ev.target !== backdrop) return;
+        authModalOpen = false;
+        addChildModalOpen = false;
+        editingChildModalId = null;
+        devUnlockModalOpen = false;
+        editingReward = null;
+        editingDraft = null;
+        if (state.gdprModalOpen) state = { ...state, gdprModalOpen: false };
+        render();
+      });
+    });
+
+    // Validate on blur ("Reward Early, Punish Late") for auth modal
+    const authEmailInput = root.querySelector<HTMLInputElement>('#auth-email');
+    authEmailInput?.addEventListener('blur', () => {
+      const val = authEmailInput.value.trim();
+      if (val && !val.includes('@')) {
+        authError = state.locale === 'en' ? 'Enter a valid email address.' : 'Zadajte platnú e-mailovú adresu.';
+        render();
+      }
+    });
+    authEmailInput?.addEventListener('input', () => {
+      if (authError && authEmailInput.value.includes('@')) {
+        authError = null;
+        authEmailInput.setAttribute('aria-invalid', 'false');
+      }
     });
 
     const countrySelect = root.querySelector<HTMLSelectElement>('#holiday-country-select');
@@ -3878,11 +3945,11 @@ export function mountParentApp(root: HTMLElement): void {
           render();
         } else if (action === 'consent-essential' || action === 'consent-accept') {
           consentState = action === 'consent-accept' ? 'accepted' : 'essential';
-          try {
-            globalThis.localStorage?.setItem('aegisquest_consent', consentState);
-          } catch {
-            // ignore storage errors
-          }
+          saveConsentLog(consentState, APP_VERSION);
+          render();
+        } else if (action === 'reset-consent') {
+          consentState = 'unset';
+          resetConsentLog();
           render();
         } else if (action === 'open-auth') {
           authError = null;
@@ -4523,6 +4590,26 @@ export function mountParentApp(root: HTMLElement): void {
   void refreshTotpCode().then(() => render());
 
   window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      if (
+        authModalOpen ||
+        addChildModalOpen ||
+        editingChildModalId ||
+        devUnlockModalOpen ||
+        editingReward ||
+        editingDraft ||
+        state.gdprModalOpen
+      ) {
+        authModalOpen = false;
+        addChildModalOpen = false;
+        editingChildModalId = null;
+        devUnlockModalOpen = false;
+        editingReward = null;
+        editingDraft = null;
+        if (state.gdprModalOpen) state = { ...state, gdprModalOpen: false };
+        render();
+      }
+    }
     if (ev.ctrlKey && ev.shiftKey && ev.altKey && ev.key.toLowerCase() === 'd') {
       if (api.getToken() || activeUserUid) {
         ev.preventDefault();
@@ -4551,9 +4638,9 @@ export function mountParentApp(root: HTMLElement): void {
     });
 
     if (state.stateUpdatedAtMs) {
-      const ageSec = Math.max(0, Math.floor((Date.now() - state.stateUpdatedAtMs) / 1000));
+      const rel = formatRelativeTime(state.stateUpdatedAtMs, state.locale);
       root.querySelectorAll<HTMLElement>('[data-live-sync-age]').forEach((el) => {
-        el.textContent = `Posledná synchronizácia pred ${ageSec}s`;
+        el.textContent = rel;
       });
     }
 

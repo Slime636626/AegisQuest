@@ -779,6 +779,7 @@
               <TextBlock Text="{Binding BridgeStatusText}" Foreground="{DynamicResource AqInkMutedBrush}" />
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Button Classes="secondary" Content="Overiť miestnu ochranu"
+                        IsEnabled="{Binding !IsSubmitting}"
                         Command="{Binding CheckBridgeStatusCommand}" />
                 <Button Classes="danger" Content="Uzamknúť a skryť vývojársky režim"
                         Command="{Binding LockDeveloperModeCommand}" />
@@ -796,12 +797,12 @@
                          IsVisible="{Binding DevPasskeyError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button Classes="secondary" Content="Zrušiť" Command="{Binding CancelDevUnlockCommand}" />
-                <Button Classes="gold" Content="Odomknúť" Command="{Binding SubmitDevPasskeyCommand}" />
+                <Button Classes="gold" IsDefault="True" Content="Odomknúť" Command="{Binding SubmitDevPasskeyCommand}" />
               </StackPanel>
             </StackPanel>
           </Border>
           <!-- Subtle version footer (hidden 7-tap trigger) -->
-          <Button Content="AegisQuest v1.0.8"
+          <Button Content="AegisQuest v1.0.9"
                   Background="Transparent"
                   BorderThickness="0"
                   Padding="4,6"

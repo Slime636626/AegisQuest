@@ -132,3 +132,21 @@ fun normalizeDomainInput(raw: String): String {
     }
     return cleaned.trim().trim('.')
 }
+
+/**
+ * Formats a timestamp into a calm, human-friendly Slovak relative string.
+ */
+fun formatRelativeTimeSk(
+    timestampMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): String {
+    if (timestampMs <= 0L) return "Nikdy"
+    val diffSec = ((nowMs - timestampMs) / 1_000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60L -> "Práve teraz"
+        diffSec < 3_600L -> "Pred ${diffSec / 60L} min"
+        diffSec < 86_400L -> "Pred ${diffSec / 3_600L} h"
+        diffSec < 172_800L -> "Včera"
+        else -> "Pred ${diffSec / 86_400L} dňami"
+    }
+}

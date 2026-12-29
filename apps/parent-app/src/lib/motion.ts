@@ -10,6 +10,81 @@
 
 export const UNDO_DURATION_MS = 5_000;
 export const KPI_ROLL_DURATION_MS = 220;
+export const CONSENT_STORAGE_KEY = 'aegisquest_consent';
+export const CONSENT_LOG_STORAGE_KEY = 'aegisquest_consent_log';
+
+export function formatRelativeTime(
+  timestampMs: number,
+  locale: 'sk' | 'en' = 'sk',
+  nowMs: number = Date.now(),
+): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
+  if (diffSec < 60) {
+    return locale === 'en' ? 'Just now' : 'Práve teraz';
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return locale === 'en' ? `${diffMin} min ago` : `Pred ${diffMin} min`;
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return locale === 'en' ? `${diffHours} h ago` : `Pred ${diffHours} h`;
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) {
+    return locale === 'en' ? 'Yesterday' : 'Včera';
+  }
+  return locale === 'en' ? `${diffDays} days ago` : `Pred ${diffDays} d`;
+}
+
+export interface ConsentLogEntry {
+  decision: 'essential' | 'accepted';
+  timestampIso: string;
+  policyVersion: string;
+  categories: {
+    essential: true;
+    analytics: boolean;
+  };
+}
+
+export function buildConsentLogEntry(
+  decision: 'essential' | 'accepted',
+  policyVersion = '1.0.9',
+  nowIso: string = new Date().toISOString(),
+): ConsentLogEntry {
+  return {
+    decision,
+    timestampIso: nowIso,
+    policyVersion,
+    categories: {
+      essential: true,
+      analytics: decision === 'accepted',
+    },
+  };
+}
+
+export function saveConsentLog(
+  decision: 'essential' | 'accepted',
+  policyVersion = '1.0.9',
+): ConsentLogEntry {
+  const entry = buildConsentLogEntry(decision, policyVersion);
+  try {
+    globalThis.localStorage?.setItem(CONSENT_STORAGE_KEY, decision);
+    globalThis.localStorage?.setItem(CONSENT_LOG_STORAGE_KEY, JSON.stringify(entry));
+  } catch {
+    // ignore storage errors
+  }
+  return entry;
+}
+
+export function resetConsentLog(): void {
+  try {
+    globalThis.localStorage?.removeItem(CONSENT_STORAGE_KEY);
+    globalThis.localStorage?.removeItem(CONSENT_LOG_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function normalizeDomainInput(raw: string): string {
   let value = (raw ?? '').trim().toLowerCase();
