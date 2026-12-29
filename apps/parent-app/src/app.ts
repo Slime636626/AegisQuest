@@ -299,6 +299,18 @@ export function mountParentApp(root: HTMLElement): void {
   let developerMode = false;
   let themePreference: ThemePreference = loadThemePreference();
   applyThemeToDocument(themePreference);
+  let isHydratingAuth =
+    typeof window !== 'undefined' && typeof document !== 'undefined' && firebaseReady;
+  let consentState: 'unset' | 'essential' | 'accepted' = (() => {
+    try {
+      const saved = globalThis.localStorage?.getItem('aegisquest_consent');
+      if (saved === 'essential' || saved === 'accepted') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'unset';
+  })();
+  let onboardingConfirmed: string | null = null;
   try {
     developerMode = globalThis.localStorage?.getItem('aegisquest_dev_mode') === '1';
   } catch {
@@ -2259,7 +2271,20 @@ export function mountParentApp(root: HTMLElement): void {
         </div>
       </section>
 
-      <div class="version-wrap">
+      ${
+        onboardingConfirmed
+          ? `<div class="confirm-banner span-12" role="status">${esc(onboardingConfirmed)}</div>`
+          : ''
+      }
+
+      <div class="legal-footer span-12">
+        <div class="legal-links">
+          <a href="/privacy.html">Privacy</a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms.html">Terms</a>
+          <span aria-hidden="true">·</span>
+          <a href="mailto:support@aegisquest.app">support@aegisquest.app</a>
+        </div>
         <button
           data-action="version-tap"
           class="version-btn"
@@ -2448,22 +2473,56 @@ export function mountParentApp(root: HTMLElement): void {
       { id: 'settings', label: gl(L, 'navSettings'), icon: icons.shield(17) },
     ];
 
-    const body =
-      state.activeTab === 'overview'
-        ? renderOverview()
-        : state.activeTab === 'children'
-          ? renderChildren()
-          : state.activeTab === 'inbox'
-            ? renderInbox()
-            : state.activeTab === 'rules'
-              ? renderRules()
-              : state.activeTab === 'location'
-                ? renderLocation()
-                : state.activeTab === 'shop'
-                  ? renderShop()
-                  : state.activeTab === 'settings'
-                    ? renderSettings()
-                    : renderDevices();
+    const isUnknownPath =
+      typeof window !== 'undefined' &&
+      window.location.pathname !== '/' &&
+      window.location.pathname !== '/index.html' &&
+      window.location.pathname.length > 1;
+
+    if (typeof document !== 'undefined') {
+      const activeNavLabel = navItems.find((n) => n.id === state.activeTab)?.label ?? 'Overview';
+      document.title = `${activeNavLabel} — AegisQuest Guard`;
+      const descEl = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+      if (descEl) {
+        descEl.setAttribute(
+          'content',
+          `AegisQuest Guard — ${activeNavLabel} workspace for family screen time, app limits, and safety.`,
+        );
+      }
+    }
+
+    const body = isUnknownPath
+      ? `<section class="card not-found-card span-12">
+           <div class="eyebrow">404 · Not Found</div>
+           <h2 class="card-title">Stránka sa nenašla</h2>
+           <p class="muted-body">Požadovaná cesta neexistuje. Vráťte sa na hlavný prehľad.</p>
+           <div class="card-foot">
+             <button class="btn btn-primary" data-action="go-home">Späť na prehľad</button>
+           </div>
+         </section>`
+      : isHydratingAuth
+        ? `<div class="skeleton-grid span-12" aria-busy="true" aria-label="Loading">
+             <div class="skeleton"></div>
+             <div class="skeleton"></div>
+             <div class="skeleton"></div>
+             <div class="skeleton"></div>
+             <div class="skeleton skeleton-lg"></div>
+           </div>`
+        : state.activeTab === 'overview'
+          ? renderOverview()
+          : state.activeTab === 'children'
+            ? renderChildren()
+            : state.activeTab === 'inbox'
+              ? renderInbox()
+              : state.activeTab === 'rules'
+                ? renderRules()
+                : state.activeTab === 'location'
+                  ? renderLocation()
+                  : state.activeTab === 'shop'
+                    ? renderShop()
+                    : state.activeTab === 'settings'
+                      ? renderSettings()
+                      : renderDevices();
 
     root.innerHTML = `
       <div class="shell">
@@ -2556,9 +2615,9 @@ export function mountParentApp(root: HTMLElement): void {
                      ? `<input id="auth-family" class="input" placeholder="${esc(gl(L, 'familyNamePlaceholder'))}" />`
                      : ''
                  }
-                 <input id="auth-email" class="input" type="email" placeholder="parent@example.com" />
-                 <input id="auth-password" class="input" type="password" placeholder="Password (min 6 chars)" />
-                 ${authError ? `<div class="status-pill pill-danger">${esc(authError)}</div>` : ''}
+                 <input id="auth-email" class="input" type="email" placeholder="parent@example.com" aria-invalid="${authError ? 'true' : 'false'}" />
+                 <input id="auth-password" class="input" type="password" placeholder="Password (min 6 chars)" aria-invalid="${authError ? 'true' : 'false'}" />
+                 ${authError ? `<p class="field-error" role="alert">${esc(authError)}</p>` : ''}
                  <div class="card-foot card-foot-end">
                    <button class="btn" data-action="close-auth">${esc(t(L, 'common.cancel'))}</button>
                    <button class="btn btn-primary" data-action="submit-auth">${authMode === 'login' ? esc(gl(L, 'signIn')) : esc(gl(L, 'register'))}</button>
@@ -2916,6 +2975,28 @@ export function mountParentApp(root: HTMLElement): void {
                  </div>
                </div>
              </div>`
+          : ''
+      }
+
+      ${
+        !session && !isHydratingAuth && !authModalOpen
+          ? `<div class="sticky-mobile-cta">
+               <button class="btn" data-action="open-register">${esc(gl(L, 'register'))}</button>
+               <button class="btn btn-primary" data-action="open-auth">${esc(gl(L, 'signIn'))}</button>
+             </div>`
+          : ''
+      }
+
+      ${
+        consentState === 'unset'
+          ? `<aside class="cookie-banner" role="dialog" aria-label="Cookie consent">
+               <div class="text-strong-sm">Súkromie a cookies</div>
+               <p class="muted-text no-margin">Používame len nevyhnutné úložisko pre prihlásenie a vzhľad. Voliteľná analytika beží iba s vaším súhlasom.</p>
+               <div class="action-group">
+                 <button class="btn btn-secondary" data-action="consent-essential">Iba nevyhnutné</button>
+                 <button class="btn btn-primary" data-action="consent-accept">Prijať všetko</button>
+               </div>
+             </aside>`
           : ''
       }
 
@@ -3705,6 +3786,20 @@ export function mountParentApp(root: HTMLElement): void {
             applyThemeToDocument(next);
             render();
           }
+        } else if (action === 'go-home') {
+          if (typeof window !== 'undefined' && window.history?.pushState) {
+            window.history.pushState({}, '', '/');
+          }
+          state = { ...state, activeTab: 'overview' };
+          render();
+        } else if (action === 'consent-essential' || action === 'consent-accept') {
+          consentState = action === 'consent-accept' ? 'accepted' : 'essential';
+          try {
+            globalThis.localStorage?.setItem('aegisquest_consent', consentState);
+          } catch {
+            // ignore storage errors
+          }
+          render();
         } else if (action === 'open-auth') {
           authError = null;
           authMode = 'login';
@@ -4034,6 +4129,7 @@ export function mountParentApp(root: HTMLElement): void {
           void (async () => {
             if (rawFamilyState && firebaseReady && activeFamilyId) {
               await commitRawState(applyAddChild(rawFamilyState, name, Number.isFinite(age) ? age : 10, activeUserEmail || 'parent'));
+              onboardingConfirmed = `Pridané dieťa: ${name}`;
               showToast('Child added');
               return;
             }
@@ -4398,6 +4494,7 @@ export function mountParentApp(root: HTMLElement): void {
 
   if (firebaseReady) {
     subscribeAuthState((user) => {
+      isHydratingAuth = false;
       if (!user) {
         activeUserUid = null;
         activeUserEmail = '';

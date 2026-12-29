@@ -28,7 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
@@ -704,8 +705,8 @@ private fun ParentOverviewTab(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NordicGold.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                    .border(1.dp, NordicGold.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .background(NordicGold.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .border(1.dp, NordicGold.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -941,7 +942,7 @@ private fun ParentAppsSubTab(
             colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
             modifier = Modifier.weight(1f),
         ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text("Roztriediť", fontWeight = FontWeight.Bold)
         }
@@ -951,7 +952,7 @@ private fun ParentAppsSubTab(
         onClick = onAutoCategorize,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NordicGold, modifier = Modifier.size(16.dp))
+        Icon(Icons.Rounded.Tune, contentDescription = null, tint = NordicGold, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text("Použiť odporúčané limity kategórií", color = NordicGoldBright, fontWeight = FontWeight.SemiBold)
     }
@@ -1728,8 +1729,8 @@ private fun ParentCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
             .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1741,8 +1742,8 @@ private fun ParentCard(content: @Composable () -> Unit) {
 private fun ParentStatBox(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

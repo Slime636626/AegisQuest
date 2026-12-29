@@ -207,26 +207,26 @@ Controls MUST snap to predictable vertical column rails regardless of label leng
 > Source: `https://www.instagram.com/reel/DhLfyfqBQUw/` (`[Observed]` `frame_01_00-02.png`, 7.87s — 19 numbered items printed on screen).
 
 ### UX & States (Core App & Web)
-- [ ] **(2)** CTA above the fold
-- [ ] **(9)** Alt text on every image
-- [ ] **(10)** Mobile breakpoints (`<= 1080px` tablet, `<= 720px` mobile)
-- [ ] **(11)** Sticky mobile CTA (where applicable)
-- [ ] **(12)** Loading states
-- [ ] **(13)** Form error states
-- [ ] **(14)** Thank-you / confirmation states
+- [x] **(2)** CTA above the fold
+- [x] **(9)** Alt text on every image
+- [x] **(10)** Mobile breakpoints (`<= 1080px` tablet, `<= 720px` mobile)
+- [x] **(11)** Sticky mobile CTA (where applicable)
+- [x] **(12)** Loading states
+- [x] **(13)** Form error states
+- [x] **(14)** Thank-you / confirmation states
 
 ### Public Web, SEO & Metadata
-- [ ] **(1)** Custom 404 page
-- [ ] **(3)** Meta title per page
-- [ ] **(4)** Meta description per page
-- [ ] **(5)** Open Graph image
-- [ ] **(6)** Favicon set
-- [ ] **(7)** `robots.txt`
-- [ ] **(8)** `sitemap.xml`
+- [x] **(1)** Custom 404 page
+- [x] **(3)** Meta title per page
+- [x] **(4)** Meta description per page
+- [x] **(5)** Open Graph image
+- [x] **(6)** Favicon set
+- [x] **(7)** `robots.txt`
+- [x] **(8)** `sitemap.xml`
 
 ### Trust, Legal & Ops
-- [ ] **(15)** Privacy policy page
-- [ ] **(16)** Terms page
-- [ ] **(17)** Cookie banner (if tracking cookies used)
-- [ ] **(18)** Analytics installed (privacy-respecting / consent-aware)
-- [ ] **(19)** Real contact address
+- [x] **(15)** Privacy policy page
+- [x] **(16)** Terms page
+- [x] **(17)** Cookie banner (if tracking cookies used)
+- [x] **(18)** Analytics installed (privacy-respecting / consent-aware)
+- [x] **(19)** Real contact address

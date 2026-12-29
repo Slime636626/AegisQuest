@@ -74,7 +74,7 @@ val DarkAegisPalette = AegisColorPalette(
     inkFaint = Color(0xFF5C5C55),
     gold = Color(0xFFEAB308),
     goldBright = Color(0xFFFACC15),
-    purple = Color(0xFFC084FC),
+    purple = Color(0xFFF59E0B), // Warm Nordic Amber (replaces purple)
     orange = Color(0xFFF97316),
     danger = Color(0xFFEF4444),
     success = Color(0xFF22C55E),
@@ -94,7 +94,7 @@ val LightAegisPalette = AegisColorPalette(
     inkFaint = Color(0xFF9B9990),
     gold = Color(0xFFCA8A04),
     goldBright = Color(0xFFA16207),
-    purple = Color(0xFF7E22CE),
+    purple = Color(0xFFB45309), // Warm Nordic Bronze (replaces purple)
     orange = Color(0xFFC2410C),
     danger = Color(0xFFDC2626),
     success = Color(0xFF15803D),
@@ -104,13 +104,13 @@ val AegisTypography = Typography(
     displayLarge = TextStyle(
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         letterSpacing = (-0.9).sp,
     ),
     headlineLarge = TextStyle(
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        fontWeight = FontWeight.Bold,
         letterSpacing = (-0.7).sp,
     ),
     headlineSmall = TextStyle(
@@ -154,17 +154,17 @@ val AegisTypography = Typography(
     labelLarge = TextStyle(
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
     ),
     labelSmall = TextStyle(
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Normal,
     ),
 )
 

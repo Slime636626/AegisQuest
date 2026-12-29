@@ -90,7 +90,7 @@ public sealed partial class ChildModeViewModel(
     public string HeroHatIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedHat)?.Icon ?? string.Empty;
     public string HeroOutfitIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedOutfit)?.Icon ?? "🧭";
     public string HeroPetIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedPet)?.Icon ?? "🦊";
-    public string HeroAuraIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedAura)?.Icon ?? "✨";
+    public string HeroAuraIcon => CosmeticCatalog.FindById(ActiveChild?.Avatar.EquippedAura)?.Icon ?? "★";
     public Avalonia.Media.Imaging.WriteableBitmap HeroAvatarBitmap =>
         PixelArtSpriteRenderer.RenderHeroBitmap(ActiveChild?.Avatar, scale: 4);
     public string HeroMoodCaption => (ActiveChild?.StreakDays ?? 0) >= 3

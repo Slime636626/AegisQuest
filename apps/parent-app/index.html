@@ -3,7 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#141413" />
+    <meta name="theme-color" content="#111110" />
+    <meta
+      name="description"
+      content="AegisQuest Guard — family command center for screen time, app limits, routines, geofence zones, and child quests."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://aegisquest-1a37c.web.app/" />
+    <meta property="og:title" content="AegisQuest Guard — Family Command Center" />
+    <meta
+      property="og:description"
+      content="Manage screen time, per-app limits, routines, geofences, and rewards calmly in one place."
+    />
+    <meta property="og:image" content="https://aegisquest-1a37c.web.app/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AegisQuest Guard — Family Command Center" />
+    <meta
+      name="twitter:description"
+      content="Manage screen time, per-app limits, routines, geofences, and rewards calmly in one place."
+    />
+    <meta name="twitter:image" content="https://aegisquest-1a37c.web.app/og-image.png" />
     <script>
       (function () {
         try {
@@ -15,13 +34,16 @@
             pref === 'light' ? 'light' : pref === 'dark' ? 'dark' : sysDark ? 'dark' : 'light';
           document.documentElement.dataset.theme = resolved;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#141413' : '#F7F6F2');
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#111110' : '#F5F4F0');
         } catch (e) {
           document.documentElement.dataset.theme = 'dark';
         }
       })();
     </script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
     <title>AegisQuest Guard — Command Center</title>
   </head>
   <body>

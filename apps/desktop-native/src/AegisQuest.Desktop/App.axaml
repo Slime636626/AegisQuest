@@ -22,7 +22,7 @@
           <SolidColorBrush x:Key="AqGoldBrightBrush" Color="#FACC15" />
           <SolidColorBrush x:Key="AqGoldDarkBrush" Color="#CA8A04" />
           <SolidColorBrush x:Key="AqGoldSoftBrush" Color="#21EAB308" />
-          <SolidColorBrush x:Key="AqPurpleBrush" Color="#C084FC" />
+          <SolidColorBrush x:Key="AqPurpleBrush" Color="#F59E0B" />
           <SolidColorBrush x:Key="AqOrangeBrush" Color="#F97316" />
           <SolidColorBrush x:Key="AqGreenBrush" Color="#22C55E" />
           <SolidColorBrush x:Key="AqSafeGreenBrush" Color="#15803D" />
@@ -46,7 +46,7 @@
           <SolidColorBrush x:Key="AqGoldBrightBrush" Color="#A16207" />
           <SolidColorBrush x:Key="AqGoldDarkBrush" Color="#A16207" />
           <SolidColorBrush x:Key="AqGoldSoftBrush" Color="#1FCA8A04" />
-          <SolidColorBrush x:Key="AqPurpleBrush" Color="#7E22CE" />
+          <SolidColorBrush x:Key="AqPurpleBrush" Color="#B45309" />
           <SolidColorBrush x:Key="AqOrangeBrush" Color="#C2410C" />
           <SolidColorBrush x:Key="AqGreenBrush" Color="#15803D" />
           <SolidColorBrush x:Key="AqSafeGreenBrush" Color="#15803D" />
@@ -100,7 +100,7 @@
       <Setter Property="Background" Value="{DynamicResource AqSurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="CornerRadius" Value="12" />
       <Setter Property="Padding" Value="20" />
     </Style>
 
@@ -117,7 +117,7 @@
       <Setter Property="Background" Value="{DynamicResource AqGoldBrush}" />
       <Setter Property="Foreground" Value="#141413" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="16,10" />
     </Style>
 
@@ -131,7 +131,7 @@
       <Setter Property="Foreground" Value="{DynamicResource AqInkBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="14,9" />
     </Style>
 
@@ -147,7 +147,7 @@
       <Setter Property="Background" Value="{DynamicResource AqDangerSoftBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AqDangerBrush}" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="12,8" />
     </Style>
 

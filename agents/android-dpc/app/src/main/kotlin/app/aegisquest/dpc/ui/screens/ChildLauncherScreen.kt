@@ -26,7 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -185,7 +185,7 @@ fun ChildLauncherScreen(
         containerColor = NordicCarbon,
         bottomBar = {
             NavigationBar(containerColor = NordicSurface) {
-                ChildNavItem(selectedTab == 0, "Hrdina", Icons.Rounded.AutoAwesome) { selectedTab = 0 }
+                ChildNavItem(selectedTab == 0, "Hrdina", Icons.Rounded.Shield) { selectedTab = 0 }
                 ChildNavItem(selectedTab == 1, "Appky", Icons.Rounded.Apps) { selectedTab = 1 }
                 ChildNavItem(selectedTab == 2, "Návyky a\nÚlohy", Icons.Rounded.EmojiEvents) { selectedTab = 2 }
                 ChildNavItem(selectedTab == 3, "Obchod", Icons.Rounded.Storefront) { selectedTab = 3 }
@@ -266,8 +266,8 @@ fun ChildLauncherScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(NordicGold.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                                .border(1.dp, NordicGold.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                                .background(NordicGold.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .border(1.dp, NordicGold.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -297,8 +297,8 @@ fun ChildLauncherScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(NordicSurface, RoundedCornerShape(20.dp))
-                            .border(1.dp, NordicBorder, RoundedCornerShape(20.dp))
+                            .background(NordicSurface, RoundedCornerShape(14.dp))
+                            .border(1.dp, NordicBorder, RoundedCornerShape(14.dp))
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -695,9 +695,9 @@ private fun ChildAppsTab(appRules: List<AppRule>, onInspectApp: (AppRule) -> Uni
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(NordicSurface)
-                    .border(1.dp, barColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .border(1.dp, barColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     .clickable { onInspectApp(app) }
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -760,8 +760,8 @@ private fun ChildHabitsTab(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NordicSurface, RoundedCornerShape(18.dp))
-                    .border(1.dp, if (doneToday) NordicSuccess.copy(alpha = 0.55f) else NordicBorder, RoundedCornerShape(18.dp))
+                    .background(NordicSurface, RoundedCornerShape(14.dp))
+                    .border(1.dp, if (doneToday) NordicSuccess.copy(alpha = 0.55f) else NordicBorder, RoundedCornerShape(14.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -969,9 +969,9 @@ private fun ChildQuestsTab(quests: List<QuestItem>, onOpenQuest: (QuestItem) -> 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(NordicSurface)
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                     .clickable { onOpenQuest(quest) }
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1012,7 +1012,7 @@ private fun ChildRewardsTab(rewards: List<RewardItem>, coins: Int, onRedeem: (St
         rewards.forEach { reward ->
             val canAfford = coins >= reward.costCoins
             Row(
-                modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(18.dp)).border(1.dp, NordicBorder, RoundedCornerShape(18.dp)).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(14.dp)).border(1.dp, NordicBorder, RoundedCornerShape(14.dp)).padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1124,7 +1124,7 @@ private fun ParentPinDialog(expectedPin: String, onDismiss: () -> Unit, onVerifi
 
 @Composable
 private fun EmptyChildCard(title: String, message: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
-    Column(modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(18.dp)).border(1.dp, NordicBorder, RoundedCornerShape(18.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().background(NordicSurface, RoundedCornerShape(14.dp)).border(1.dp, NordicBorder, RoundedCornerShape(14.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = NordicCream)
         Text(message, style = MaterialTheme.typography.bodySmall, color = NordicMuted)
         if (actionLabel != null && onAction != null) {

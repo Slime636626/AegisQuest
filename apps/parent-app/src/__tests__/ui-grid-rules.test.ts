@@ -57,4 +57,42 @@ describe('AegisQuest UI Grid & Design System Rules', () => {
     expect(upper).not.toContain(`${'#'}0F172A`);
     expect(upper).not.toContain(`${'#'}1E1B4B`);
   });
+
+  it('satisfies v1.0.7 anti-slop craft & 19-point production web readiness checks', () => {
+    const publicDir = path.join(repoRoot, 'apps/parent-app/public');
+    for (const file of [
+      'og-image.png',
+      'favicon-32x32.png',
+      'apple-touch-icon.png',
+      'site.webmanifest',
+      'robots.txt',
+      'sitemap.xml',
+      '404.html',
+      'privacy.html',
+      'terms.html',
+    ]) {
+      expect(fs.existsSync(path.join(publicDir, file)), `Missing public/${file}`).toBe(true);
+    }
+
+    const html = fs.readFileSync(path.join(repoRoot, 'apps/parent-app/index.html'), 'utf8');
+    expect(html).toContain('name="description"');
+    expect(html).toContain('property="og:image"');
+    expect(html).toContain('rel="manifest"');
+    expect(html).toContain('rel="apple-touch-icon"');
+
+    const appSrc = fs.readFileSync(appPath, 'utf8');
+    expect(appSrc).not.toContain('✨');
+    expect(appSrc).toContain('aegisquest_consent');
+    expect(appSrc).toContain('support@aegisquest.app');
+    expect(appSrc).toContain('/privacy.html');
+    expect(appSrc).toContain('/terms.html');
+
+    const css = fs.readFileSync(themePath, 'utf8');
+    expect(css).toContain('--radius-lg: 14px;');
+    expect(css).toContain('.skeleton');
+    expect(css).toContain('.field-error');
+    expect(css).toContain('.cookie-banner');
+    expect(css).toContain('.sticky-mobile-cta');
+    expect(css).toContain('body::before');
+  });
 });

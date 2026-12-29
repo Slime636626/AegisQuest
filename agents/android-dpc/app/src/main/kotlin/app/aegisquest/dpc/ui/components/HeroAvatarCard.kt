@@ -77,8 +77,8 @@ fun HeroAvatarCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(NordicSurface, RoundedCornerShape(22.dp))
-            .border(1.5.dp, if (auraItem != null) auraColor.copy(alpha = 0.65f) else NordicBorder, RoundedCornerShape(22.dp))
+            .background(NordicSurface, RoundedCornerShape(14.dp))
+            .border(1.5.dp, if (auraItem != null) auraColor.copy(alpha = 0.65f) else NordicBorder, RoundedCornerShape(14.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -94,9 +94,9 @@ fun HeroAvatarCard(
                         brush = Brush.radialGradient(
                             colors = listOf(auraColor.copy(alpha = 0.45f), NordicCarbon),
                         ),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(12.dp),
                     )
-                    .border(1.dp, auraColor.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                    .border(1.dp, auraColor.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
                     .padding(6.dp),
                 contentAlignment = Alignment.Center,
             ) {

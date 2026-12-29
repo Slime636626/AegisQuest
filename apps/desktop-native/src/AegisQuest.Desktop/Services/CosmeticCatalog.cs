@@ -23,7 +23,7 @@ public static class CosmeticCatalog
 
         // Outfits (2 paid)
         new("outfit_royal", CosmeticSlot.Outfit, "Kráľovský plášť", "Royal Cloak", 90, "🧥", "#CA8A04", "+15 % mincí", 15, 5),
-        new("outfit_star", CosmeticSlot.Outfit, "Hviezdny plášť", "Star Cloak", 100, "✨", "#C084FC", "+20 % XP", 5, 20),
+        new("outfit_star", CosmeticSlot.Outfit, "Hviezdny plášť", "Star Cloak", 100, "★", "#F59E0B", "+20 % XP", 5, 20),
 
         // Pets (4 paid)
         new("pet_dragon", CosmeticSlot.Pet, "Mini drak", "Mini Dragon", 120, "🐉", "#F97316", "+20 % mincí", 20, 10),
