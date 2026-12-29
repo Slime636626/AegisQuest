@@ -702,10 +702,38 @@ public sealed partial class ParentCenterViewModel(
         _onStateChanged();
     }
 
+    /// <summary>
+    /// Postel's Law helper: forgivingly normalizes a user-typed domain or URL
+    /// (strips scheme, <c>www.</c>, path/query/port, whitespace, and lowercases).
+    /// </summary>
+    public static string NormalizeDomainInput(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+
+        var value = raw.Trim().ToLowerInvariant();
+        var schemeIdx = value.IndexOf("://", StringComparison.Ordinal);
+        if (schemeIdx >= 0)
+            value = value[(schemeIdx + 3)..];
+
+        var slashIdx = value.IndexOfAny(['/', '?', '#']);
+        if (slashIdx >= 0)
+            value = value[..slashIdx];
+
+        var colonIdx = value.IndexOf(':');
+        if (colonIdx >= 0)
+            value = value[..colonIdx];
+
+        if (value.StartsWith("www.", StringComparison.Ordinal))
+            value = value[4..];
+
+        return value.Trim().TrimEnd('.');
+    }
+
     [RelayCommand]
     private void AddBlockedDomain()
     {
-        var domain = NewBlockedDomain.Trim().ToLowerInvariant();
+        var domain = NormalizeDomainInput(NewBlockedDomain);
         if (string.IsNullOrWhiteSpace(domain))
             return;
 

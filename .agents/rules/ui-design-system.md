@@ -230,3 +230,57 @@ Controls MUST snap to predictable vertical column rails regardless of label leng
 - [x] **(17)** Cookie banner (if tracking cookies used)
 - [x] **(18)** Analytics installed (privacy-respecting / consent-aware)
 - [x] **(19)** Real contact address
+
+---
+
+## 12. 20 Principles of UX & Animation (Video-Distilled: `@charles.unemployed` — `DfphRvFBx54`)
+
+> Source: `https://www.instagram.com/reel/DfphRvFBx54/` (`[Observed]` high-res frames `frame_02_00-12.png`, `frame_04_00-26.png` + `[Spoken]`, 31.62s). Motion clarifies state and hierarchy — it never slows down frequent actions.
+
+### 12 Animation Mechanics (1–12)
+1. **Snappy durations (`< 300ms`):** Micro-interactions run `100–180ms`; modals/sheets/expands run `180–240ms`. Never exceed `300ms` for routine controls.
+2. **Never linear for spatial motion:** Use ease-out (`cubic-bezier(0.2, 0, 0, 1)`) for entrances, spring (`cubic-bezier(0.34, 1.56, 0.64, 1)`) for tactile press bounce-back, and ease-in-out for toggles/indicators.
+3. **GPU-composited properties only:** Animate `transform` and `opacity` — never animate `width`, `height`, `top`, `left`, or `box-shadow` in hot loops.
+4. **Interruptible motion:** Prefer CSS transitions and spring physics over locked keyframes so rapid clicks reverse smoothly mid-flight.
+5. **Exaggerated error feedback:** Use a crisp horizontal shake (`@keyframes aq-shake`, `280ms`) on `.field-error` / `[aria-invalid="true"]` (and `Animatable` shake on Compose).
+6. **Spatial continuity:** Directional slides (`8px` horizontal) show relationship between adjacent segmented sub-tabs.
+7. **Exit faster than enter:** Dismiss modals/toasts crisply without lingering.
+8. **Stagger with restraint:** Keep list staggers tiny or omit them inside high-frequency dashboards.
+9. **Scale + opacity entrances:** Modals and popovers enter cleanly from `scale(0.98)` + `opacity: 0` → `1` (`<= 220ms`).
+10. **Tactile press response:** Interactive buttons/chips compress subtly on press (`scale(0.97)`) and spring back cleanly.
+11. **Honor reduced motion:** Wrap all non-essential motion in `@media (prefers-reduced-motion: reduce)` (Web) or platform animation scale (Android/Desktop).
+12. **Purpose over decoration:** Zero gratuitous bouncing, looping pulses, or distracting AI sparkle motion.
+
+### 8 Core UX Laws (13–20)
+13. **Fitts's Law:** Keep primary targets large, predictable, and close to the user's pointer/thumb flow.
+14. **Minimum hit areas (`>= 44×44px` / `48dp`):** Compact icons (`16–24px`) MUST expand hit targets via padding or `::after { inset: -8px; }` (e.g., `.sidebar-child-add`, `.sidebar-child-edit`, `.chip-remove`).
+15. **Hick's Law:** Limit simultaneous choices per card/row; prefer progressive disclosure and max 1 primary CTA.
+16. **Miller's Law (chunking):** Group raw digits and codes visually (e.g., `731 865` for 6-digit pairing/TOTP codes, grouped KPI metrics).
+17. **Doherty Threshold (`< 400ms`):** Show instant visual feedback (`< 100ms` active state, skeleton shimmer, or optimistic UI) on every action.
+18. **Postel's Law (forgiving inputs):** Accept messy input (`HTTPS://www.Example.com/path`, extra spaces, uppercase emails) and normalize cleanly (`normalizeDomainInput`) instead of scolding users.
+19. **Jakob's Law:** Match familiar platform conventions (sticky left sidebar, segmented pills, standard cancel/confirm modal order).
+20. **Frequency of Use Law:** High-frequency actions (sidebar tab switch, keyboard nav, repeated row clicks) stay **instant or `<= 80ms`**; reserve richer transitions for infrequent moments (modal open, undo, error).
+
+---
+
+## 13. 13 High-Craft Micro-Interactions (Video-Distilled: `@niki.aroca` — `DhbYXXMIKDS`)
+
+> Source: `https://www.instagram.com/reel/DhbYXXMIKDS/` (`[Observed]` `frame_03_00-23.png`, `frame_04_00-54.png` + `[Spoken]`, 56.5s).
+
+| # | Micro-Interaction | Web (`apps/parent-app`) | Android (`Jetpack Compose`) | Desktop (`Avalonia UI`) |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | **Tactile Button Press** | `:active { transform: scale(0.97) }`, `150ms` spring | `Modifier.aegisPressScale()` (`0.97f`, `DampingRatioMediumBouncy`) | `Button:pressed` `scale(0.97)` (`120ms`) |
+| 2 | **Sliding Tab Indicator** | `.seg-indicator` `translateX` (`180ms` ease-out) | `AnimatedContent` / sliding indicator offset | `BrushTransition` / active highlight |
+| 3 | **Animated Number Counter** | `220ms` ease-out roll on `.kpi-value` (never live 1s timers!) | `animateIntAsState` on Coins/Gems/XP | Crisp bound value update (`tabular-nums`) |
+| 4 | **Mouse Spotlight Glow** | Delegated `--spot-x`/`--spot-y` radial gold glow (`@media (hover: hover) and (pointer: fine)`) | N/A (touch) | Subtle gold `BorderBrush` hover transition |
+| 5 | **Exaggerated Error Shake** | `@keyframes aq-shake` (`280ms`) on `.field-error` / `[aria-invalid="true"]` | Horizontal `Animatable` shake (`280ms`) | Highlighted inline validation text |
+| 6 | **Interruptible Modal Entrance** | `scale(0.98→1)` + `opacity` (`< 220ms`) | `AnimatedVisibility` scale + fade (`< 220ms`) | Subtle opacity/margin transition |
+| 7 | **Directional View Slide** | `8px` horizontal slide on segmented sub-tabs | `slideInHorizontally` (`< 220ms`) | Smooth view swap |
+| 8 | **Expanding Card / Disclosure** | Smooth opacity/transform reveal on toggle | `animateContentSize(spring())` | Instant/soft panel reveal |
+| 9 | **Animated Undo (5s Toast)** | `Zmazané · Späť` toast restoring exact snapshot + Firestore | Snackbar undo for list deletions | Non-blocking undo toast/status |
+| 10 | **Instant Focus Ring Morph** | Crisp `:focus-visible` gold outline (`120ms`) | Material focus indicator | Keyboard focus highlight |
+| 11 | **Hover Tint & Lift Restraint** | Subtle `--bg-subtle` fill shift (`120ms`, no jumpy lifts) | Ripple indication on row click | `BrushTransition` (`140ms`) |
+| 12 | **Toggle / Switch Spring** | Smooth thumb slide + track tint (`150ms`) | M3 `Switch` spring thumb | Fluent `ToggleSwitch` transition |
+| 13 | **Optimistic Confirm Feedback** | Instant button/pill state swap + `.confirm-banner` | Immediate chip/snackbar confirmation | Inline status confirmation |
+
+**Guardrails:** Zero hover/spotlight leaks onto touch (`@media (hover: hover) and (pointer: fine)`); full `@media (prefers-reduced-motion: reduce)` disable on Web and OS animation scale respect on Android/Desktop; zero sparkles (`✨`) anywhere in UI chrome.

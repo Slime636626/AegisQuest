@@ -7,6 +7,9 @@
       "path": "~/agent-vault/profiles/web-frontend.json"
     },
     {
+      "path": "~/agent-vault/profiles/ux-motion.json"
+    },
+    {
       "path": "~/agent-vault/profiles/firebase-backend.json"
     }
   ]

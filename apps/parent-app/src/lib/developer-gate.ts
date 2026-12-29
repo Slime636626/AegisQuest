@@ -15,7 +15,7 @@ export const REQUIRED_TAPS = 7;
 export const TAP_WINDOW_MS = 5_000;
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 60_000;
-export const APP_VERSION = '1.0.7';
+export const APP_VERSION = '1.0.8';
 
 export type UnlockResult =
   | { status: 'UNLOCKED' }

@@ -801,7 +801,7 @@
             </StackPanel>
           </Border>
           <!-- Subtle version footer (hidden 7-tap trigger) -->
-          <Button Content="AegisQuest v1.0.7"
+          <Button Content="AegisQuest v1.0.8"
                   Background="Transparent"
                   BorderThickness="0"
                   Padding="4,6"

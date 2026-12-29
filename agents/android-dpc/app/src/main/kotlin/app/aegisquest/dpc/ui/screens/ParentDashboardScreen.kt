@@ -1,6 +1,8 @@
 package app.aegisquest.dpc.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,6 +115,9 @@ import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.domain.WebFilterPolicy
 import app.aegisquest.dpc.domain.computeRemainingTimeTier
 import app.aegisquest.dpc.guard.LiveScreenTimeMeter
+import app.aegisquest.dpc.ui.components.aegisPressScale
+import app.aegisquest.dpc.ui.components.animatedCounterInt
+import app.aegisquest.dpc.ui.components.normalizeDomainInput
 import app.aegisquest.dpc.ui.components.rememberDecodedBitmap
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
@@ -766,7 +771,11 @@ private fun ParentOverviewTab(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(child.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = NordicCream)
-                Text("Vek ${child.age} · Level ${child.level} · 🪙 ${child.cosmeticGems} Coins · 💎 ${child.coins} Time Gems", style = MaterialTheme.typography.bodySmall, color = NordicGoldBright)
+                Text(
+                    "Vek ${child.age} · Level ${child.level} · 🪙 ${animatedCounterInt(child.cosmeticGems)} Coins · 💎 ${animatedCounterInt(child.coins)} Time Gems",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NordicGoldBright,
+                )
             }
             if (child.pairingCode.isNotBlank()) {
                 Column(horizontalAlignment = Alignment.End) {
@@ -1219,9 +1228,7 @@ private fun ParentWebFiltersSubTab(
             )
             Button(
                 onClick = {
-                    val cleaned = domainDraft.trim().lowercase()
-                        .removePrefix("https://").removePrefix("http://")
-                        .substringBefore("/")
+                    val cleaned = normalizeDomainInput(domainDraft)
                     if (cleaned.isNotBlank()) {
                         onAddDomain(cleaned)
                         domainDraft = ""
@@ -1729,6 +1736,7 @@ private fun ParentCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(durationMillis = 180))
             .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
             .padding(horizontal = 20.dp, vertical = 18.dp),

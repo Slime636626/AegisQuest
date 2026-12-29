@@ -1979,6 +1979,151 @@ details.editor-details[open] > summary {
   }
 }
 
+/* v1.0.8 UX & Motion Craft Micro-Interactions */
+.btn:active,
+.chip-btn:active,
+.seg-btn:active {
+  transform: scale(0.97);
+  transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.segmented-control {
+  position: relative;
+}
+
+.seg-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.segmented-control .seg-btn {
+  position: relative;
+  z-index: 1;
+}
+
+/* Bigger Hit Areas (Fitts's Law >= 44x44px) */
+.sidebar-child-add,
+.sidebar-child-edit,
+.chip-remove {
+  position: relative;
+}
+
+.sidebar-child-add::after,
+.sidebar-child-edit::after,
+.chip-remove::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+/* Warm-Gold Mouse Spotlight (fine-pointer hover devices only) */
+@media (hover: hover) and (pointer: fine) {
+  .card,
+  .kpi-card {
+    position: relative;
+  }
+
+  .card:hover,
+  .kpi-card:hover {
+    background-image: radial-gradient(
+      260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      rgba(234, 179, 8, 0.055),
+      transparent 72%
+    );
+  }
+}
+
+/* Exaggerated Error Feedback Shake (280ms) */
+@keyframes aq-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+.field-error,
+.input[aria-invalid="true"] {
+  animation: aq-shake 280ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Interruptible Modal Entrance & Directional View Slide (< 220ms) */
+@keyframes aq-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal {
+  animation: aq-modal-in 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes aq-slide-in {
+  from {
+    opacity: 0.85;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.bento-grid > * {
+  animation: aq-slide-in 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Animated Undo Toast */
+.toast {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.toast-undo {
+  border: 1px solid var(--gold-ring);
+  background: var(--pending-soft);
+  color: var(--gold-bright);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.toast-undo:hover {
+  background: var(--gold);
+  color: var(--on-gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal,
+  .bento-grid > *,
+  .field-error,
+  .input[aria-invalid="true"],
+  .seg-indicator,
+  .btn:active,
+  .chip-btn:active,
+  .seg-btn:active {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
 .text-strong-sm { font-size: 13px; font-weight: 600; }
 .text-strong-md { font-size: 14px; font-weight: 700; }
 .text-strong-lg { font-size: 15px; font-weight: 700; }

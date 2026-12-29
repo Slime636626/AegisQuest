@@ -104,6 +104,8 @@ import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.ui.components.AegisMiniGameDialog
 import app.aegisquest.dpc.ui.components.HeroAvatarCard
 import app.aegisquest.dpc.ui.components.ParentAuthGateDialog
+import app.aegisquest.dpc.ui.components.aegisPressScale
+import app.aegisquest.dpc.ui.components.animatedCounterInt
 import app.aegisquest.dpc.ui.pixelart.PixelArtCatalog
 import app.aegisquest.dpc.ui.pixelart.PixelSpriteCanvas
 import app.aegisquest.dpc.ui.components.PhotoProofPicker
@@ -173,9 +175,9 @@ fun ChildLauncherScreen(
     var timeRequestPreselectedPkg by remember { mutableStateOf<String?>(null) }
 
     val displayName = child?.name?.takeIf { it.isNotBlank() } ?: "Hrdina"
-    val coins = child?.coins ?: 0               // 💎 Time Gems od rodiča
-    val cosmeticGems = child?.cosmeticGems ?: 50 // 🪙 Coins
-    val xp = child?.xp ?: 0
+    val coins = animatedCounterInt(child?.coins ?: 0)               // 💎 Time Gems od rodiča
+    val cosmeticGems = animatedCounterInt(child?.cosmeticGems ?: 50) // 🪙 Coins
+    val xp = animatedCounterInt(child?.xp ?: 0)
     val level = child?.level ?: 1
     val streak = child?.streakDays ?: 0
     val avatar = child?.avatar ?: HeroAvatarConfig()
@@ -253,11 +255,11 @@ fun ChildLauncherScreen(
                         Button(
                             onClick = { showMiniGame = true },
                             colors = ButtonDefaults.buttonColors(containerColor = NordicPurple, contentColor = NordicCarbon),
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).aegisPressScale(),
                         ) { Text("Aegis Aréna (${child?.heroEnergy ?: 2})", fontWeight = FontWeight.Bold) }
                         OutlinedButton(
                             onClick = { selectedTab = 2; questsSegment = 0 },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).aegisPressScale(),
                         ) { Text("Denná výzva", color = NordicGold, fontWeight = FontWeight.SemiBold) }
                     }
 

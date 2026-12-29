@@ -75,6 +75,16 @@ import {
 } from './lib/theme';
 import { renderPixelHeroSvg } from './components/pixel-art';
 import {
+  type UndoEntry,
+  UNDO_DURATION_MS,
+  normalizeDomainInput,
+  normalizeEmailInput,
+  createUndoEntry,
+  isUndoActive,
+  animateKpiCounters,
+  attachCardSpotlight,
+} from './lib/motion';
+import {
   type GuardState,
   type ChildProfile,
   type QuestProofItem,
@@ -315,6 +325,27 @@ export function mountParentApp(root: HTMLElement): void {
     return 'unset';
   })();
   let onboardingConfirmed: string | null = null;
+  let pendingUndo: UndoEntry | null = null;
+  let undoTimer: number | null = null;
+  const previousKpiValues = new Map<string, number>();
+  attachCardSpotlight(root);
+
+  const scheduleUndoToast = (
+    kind: UndoEntry['kind'],
+    label: string,
+    restore: () => void,
+  ): void => {
+    if (undoTimer !== null) window.clearTimeout(undoTimer);
+    pendingUndo = createUndoEntry(kind, label, restore, Date.now(), UNDO_DURATION_MS);
+    state = { ...state, toast: `Zmazané: ${label}` };
+    render();
+    undoTimer = window.setTimeout(() => {
+      pendingUndo = null;
+      undoTimer = null;
+      state = { ...state, toast: null };
+      render();
+    }, UNDO_DURATION_MS);
+  };
   try {
     developerMode = globalThis.localStorage?.getItem('aegisquest_dev_mode') === '1';
   } catch {
@@ -2837,10 +2868,22 @@ export function mountParentApp(root: HTMLElement): void {
           : ''
       }
 
-      ${state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : ''}
+      ${
+        state.toast
+          ? `<div class="toast" role="status">
+               <span>${esc(state.toast)}</span>
+               ${
+                 isUndoActive(pendingUndo)
+                   ? `<button class="toast-undo" data-action="undo-delete">${state.locale === 'en' ? 'Undo' : 'Späť'}</button>`
+                   : ''
+               }
+             </div>`
+          : ''
+      }
     `;
 
     bindEvents();
+    animateKpiCounters(root, previousKpiValues);
     mountGeofenceMapIfVisible();
   };
 
@@ -3500,15 +3543,41 @@ export function mountParentApp(root: HTMLElement): void {
             render();
           }
           showToast('Reward saved');
+        } else if (action === 'undo-delete') {
+          if (isUndoActive(pendingUndo)) {
+            const entry = pendingUndo!;
+            pendingUndo = null;
+            if (undoTimer !== null) {
+              window.clearTimeout(undoTimer);
+              undoTimer = null;
+            }
+            state = { ...state, toast: null };
+            entry.restore();
+          }
         } else if (action === 'shop-delete-reward') {
           const id = btn.dataset.id ?? '';
+          const prevRewards = [...(state.rewards ?? [])];
+          const idx = prevRewards.findIndex((r) => r.id === id);
+          const removed = idx >= 0 ? prevRewards[idx] : null;
           if (rawFamilyState && firebaseReady && activeFamilyId) {
             void commitRawState(applyDeleteShopReward(rawFamilyState, id, activeUserEmail || 'parent'));
           } else {
-            state = { ...state, rewards: (state.rewards ?? []).filter((r) => r.id !== id) };
-            render();
+            state = { ...state, rewards: prevRewards.filter((r) => r.id !== id) };
           }
-          showToast('Reward deleted');
+          if (removed) {
+            scheduleUndoToast('shop-reward', removed.title, () => {
+              if (rawFamilyState && firebaseReady && activeFamilyId) {
+                void commitRawState(applyUpsertShopReward(rawFamilyState, removed, activeUserEmail || 'parent'));
+              } else {
+                const next = [...(state.rewards ?? [])];
+                next.splice(Math.min(idx, next.length), 0, removed);
+                state = { ...state, rewards: next };
+                render();
+              }
+            });
+          } else {
+            showToast('Reward deleted');
+          }
         } else if (action === 'toggle-web-shield') {
           const prev = state.webFilter ?? {
             enabled: true,
@@ -3768,10 +3837,27 @@ export function mountParentApp(root: HTMLElement): void {
           }
         } else if (action === 'delete-routine') {
           const id = btn.dataset.id ?? '';
-          state = { ...state, routines: (state.routines ?? []).filter((r) => r.routineId !== id) };
-          render();
+          const prevRoutines = [...(state.routines ?? [])];
+          const idx = prevRoutines.findIndex((r) => r.routineId === id);
+          const removed = idx >= 0 ? prevRoutines[idx] : null;
+          state = { ...state, routines: prevRoutines.filter((r) => r.routineId !== id) };
           if (api.getToken()) {
             void api.deleteRoutine(id);
+          }
+          if (removed) {
+            scheduleUndoToast('routine', removed.name, () => {
+              const next = [...(state.routines ?? [])];
+              next.splice(Math.min(idx, next.length), 0, removed);
+              if (rawFamilyState && firebaseReady && activeFamilyId) {
+                void commitRawState(applyRoutines(rawFamilyState, next, activeUserEmail || 'parent'));
+              } else {
+                state = { ...state, routines: next };
+                render();
+                if (api.getToken()) void api.saveRoutine(removed as unknown as Record<string, unknown>);
+              }
+            });
+          } else {
+            render();
           }
         } else if (action === 'set-locale') {
           state = { ...state, locale: btn.dataset.locale as Locale };
@@ -4066,7 +4152,7 @@ export function mountParentApp(root: HTMLElement): void {
           showToast('otpauth:// copied');
         } else if (action === 'add-coparent') {
           const input = root.querySelector<HTMLInputElement>('#coparent-email-input');
-          const em = (input?.value ?? '').trim().toLowerCase();
+          const em = normalizeEmailInput(input?.value ?? '');
           if (!em) return;
           if (!(state.coParentEmails ?? []).includes(em)) {
             const nextList = [...(state.coParentEmails ?? []), em];
@@ -4282,7 +4368,7 @@ export function mountParentApp(root: HTMLElement): void {
           void syncPolicyToBackend();
         } else if (action === 'add-block') {
           const input = root.querySelector<HTMLInputElement>('#block-input');
-          const d = (input?.value ?? '').trim().toLowerCase();
+          const d = normalizeDomainInput(input?.value ?? '');
           if (d && !state.networkPolicy.blockedDomains.includes(d)) {
             state = {
               ...state,
@@ -4295,19 +4381,39 @@ export function mountParentApp(root: HTMLElement): void {
             void syncPolicyToBackend();
           }
         } else if (action === 'remove-block') {
-          const d = btn.dataset.domain;
+          const d = btn.dataset.domain ?? '';
+          const prevDomains = [...state.networkPolicy.blockedDomains];
+          const idx = prevDomains.indexOf(d);
           state = {
             ...state,
             networkPolicy: {
               ...state.networkPolicy,
-              blockedDomains: state.networkPolicy.blockedDomains.filter((x) => x !== d),
+              blockedDomains: prevDomains.filter((x) => x !== d),
             },
           };
-          render();
           void syncPolicyToBackend();
+          if (d) {
+            scheduleUndoToast('blocked-domain', d, () => {
+              const next = [...state.networkPolicy.blockedDomains];
+              if (!next.includes(d)) {
+                next.splice(Math.min(Math.max(0, idx), next.length), 0, d);
+              }
+              state = {
+                ...state,
+                networkPolicy: {
+                  ...state.networkPolicy,
+                  blockedDomains: next,
+                },
+              };
+              render();
+              void syncPolicyToBackend();
+            });
+          } else {
+            render();
+          }
         } else if (action === 'test-domain') {
           const input = root.querySelector<HTMLInputElement>('#domain-test-input');
-          const domain = (input?.value ?? '').trim();
+          const domain = normalizeDomainInput(input?.value ?? '');
           state = {
             ...state,
             domainTestInput: domain,
