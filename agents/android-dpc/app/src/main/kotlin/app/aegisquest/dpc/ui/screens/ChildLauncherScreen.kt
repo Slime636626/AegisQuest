@@ -1,6 +1,7 @@
 package app.aegisquest.dpc.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,6 +105,7 @@ import app.aegisquest.dpc.guard.LiveScreenTimeMeter
 import app.aegisquest.dpc.ui.components.AegisMiniGameDialog
 import app.aegisquest.dpc.ui.components.HeroAvatarCard
 import app.aegisquest.dpc.ui.components.ParentAuthGateDialog
+import app.aegisquest.dpc.ui.components.ScreenTimeRing
 import app.aegisquest.dpc.ui.components.aegisPressScale
 import app.aegisquest.dpc.ui.components.animatedCounterInt
 import app.aegisquest.dpc.ui.pixelart.PixelArtCatalog
@@ -189,7 +191,7 @@ fun ChildLauncherScreen(
             NavigationBar(containerColor = NordicSurface) {
                 ChildNavItem(selectedTab == 0, "Hrdina", Icons.Rounded.Shield) { selectedTab = 0 }
                 ChildNavItem(selectedTab == 1, "Appky", Icons.Rounded.Apps) { selectedTab = 1 }
-                ChildNavItem(selectedTab == 2, "Návyky a\nÚlohy", Icons.Rounded.EmojiEvents) { selectedTab = 2 }
+                ChildNavItem(selectedTab == 2, "Úlohy", Icons.Rounded.EmojiEvents) { selectedTab = 2 }
                 ChildNavItem(selectedTab == 3, "Obchod", Icons.Rounded.Storefront) { selectedTab = 3 }
             }
         },
@@ -250,13 +252,12 @@ fun ChildLauncherScreen(
                         avatar = avatar,
                     )
 
-                    // Aegis Aréna Mini-Game Button + Daily Challenge Banner
+                    // Aegis Aréna (secondary) + Daily Challenge Banner
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
+                        OutlinedButton(
                             onClick = { showMiniGame = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = NordicPurple, contentColor = NordicCarbon),
                             modifier = Modifier.weight(1f).height(48.dp).aegisPressScale(),
-                        ) { Text("Aegis Aréna (${child?.heroEnergy ?: 2})", fontWeight = FontWeight.Bold) }
+                        ) { Text("Aegis Aréna (${child?.heroEnergy ?: 2})", color = NordicGoldBright, fontWeight = FontWeight.SemiBold) }
                         OutlinedButton(
                             onClick = { selectedTab = 2; questsSegment = 0 },
                             modifier = Modifier.weight(1f).height(48.dp).aegisPressScale(),
@@ -295,6 +296,7 @@ fun ChildLauncherScreen(
                     var selfSlider by remember(child?.childSelfDailyLimitMinutes, parentDailyMax) {
                         mutableStateOf((child?.childSelfDailyLimitMinutes ?: parentDailyMax).coerceIn(15, parentDailyMax).toFloat())
                     }
+                    var showSelfGoal by remember { mutableStateOf(false) }
 
                     Column(
                         modifier = Modifier
@@ -302,41 +304,47 @@ fun ChildLauncherScreen(
                             .background(NordicSurface, RoundedCornerShape(14.dp))
                             .border(1.dp, NordicBorder, RoundedCornerShape(14.dp))
                             .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Text("Tvoj čas dnes", style = MaterialTheme.typography.labelMedium, color = NordicMuted)
-                                Text(
-                                    text = LiveScreenTimeMeter.formatSecondsMmSs(child?.remainingSeconds ?: 0L),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = heroColor,
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Tvoj čas dnes", style = MaterialTheme.typography.titleSmall, color = NordicCream, fontWeight = FontWeight.SemiBold)
                             if (webSafetyActive) {
                                 StatusPill("Bezpečný web", NordicSuccess)
                             }
                         }
-                        LinearProgressIndicator(
-                            progress = { ratio },
-                            color = heroColor,
-                            trackColor = NordicBorder,
-                            drawStopIndicator = {},
-                            gapSize = 0.dp,
-                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)),
+                        ScreenTimeRing(
+                            remainingSeconds = child?.remainingSeconds ?: 0L,
+                            limitMinutes = effectiveLimit,
+                            size = 156.dp,
+                            subtitle = "z $effectiveLimit min",
                         )
-                        Text("Môj vlastný denný cieľ: ${selfSlider.toInt()} min (max od rodiča: $parentDailyMax min)", style = MaterialTheme.typography.labelSmall, color = NordicGoldBright)
-                        Slider(
-                            value = selfSlider,
-                            onValueChange = { selfSlider = it },
-                            onValueChangeFinished = {
-                                val chosen = selfSlider.toInt().coerceIn(15, parentDailyMax)
-                                onSetSelfDailyLimit(if (chosen >= parentDailyMax) null else chosen)
-                            },
-                            valueRange = 15f..parentDailyMax.toFloat(),
-                            colors = SliderDefaults.colors(thumbColor = NordicSuccess, activeTrackColor = NordicSuccess),
-                        )
+                        TextButton(onClick = { showSelfGoal = !showSelfGoal }) {
+                            Text(
+                                text = if (showSelfGoal) "Skryť môj cieľ" else "Môj vlastný cieľ (${selfSlider.toInt()} min)",
+                                color = NordicGoldBright,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        AnimatedVisibility(visible = showSelfGoal) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Môj vlastný denný cieľ: ${selfSlider.toInt()} min (max od rodiča: $parentDailyMax min)", style = MaterialTheme.typography.labelSmall, color = NordicMuted)
+                                Slider(
+                                    value = selfSlider,
+                                    onValueChange = { selfSlider = it },
+                                    onValueChangeFinished = {
+                                        val chosen = selfSlider.toInt().coerceIn(15, parentDailyMax)
+                                        onSetSelfDailyLimit(if (chosen >= parentDailyMax) null else chosen)
+                                    },
+                                    valueRange = 15f..parentDailyMax.toFloat(),
+                                    colors = SliderDefaults.colors(thumbColor = NordicSuccess, activeTrackColor = NordicSuccess),
+                                )
+                            }
+                        }
                     }
 
                     if (activeRoutines.isNotEmpty()) {

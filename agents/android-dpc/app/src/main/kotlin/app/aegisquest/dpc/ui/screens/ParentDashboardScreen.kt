@@ -115,6 +115,7 @@ import app.aegisquest.dpc.domain.ValuationStatus
 import app.aegisquest.dpc.domain.WebFilterPolicy
 import app.aegisquest.dpc.domain.computeRemainingTimeTier
 import app.aegisquest.dpc.guard.LiveScreenTimeMeter
+import app.aegisquest.dpc.ui.components.ScreenTimeRing
 import app.aegisquest.dpc.ui.components.aegisPressScale
 import app.aegisquest.dpc.ui.components.animatedCounterInt
 import app.aegisquest.dpc.ui.components.formatRelativeTimeSk
@@ -791,25 +792,35 @@ private fun ParentOverviewTab(
             fontWeight = FontWeight.Bold,
             color = gaugeColor,
         )
-        LinearProgressIndicator(
-            progress = { ratio },
-            color = gaugeColor,
-            trackColor = NordicBorder,
-            drawStopIndicator = {},
-            gapSize = 0.dp,
-            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(999.dp)),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { onAdjustLimit(-15) }, modifier = Modifier.weight(1f)) {
-                Text("-15 min", color = NordicOrange)
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            ScreenTimeRing(
+                remainingSeconds = child.remainingSeconds,
+                limitMinutes = child.effectiveDailyLimitMinutes,
+                size = 152.dp,
+                subtitle = "z ${child.effectiveDailyLimitMinutes} min",
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onAdjustLimit(-15) }, modifier = Modifier.weight(1f).aegisPressScale()) {
+                Text("Pauza / -15", color = NordicOrange, maxLines = 1)
+            }
+            OutlinedButton(onClick = { onAdjustLimit(30) }, modifier = Modifier.weight(1f).aegisPressScale()) {
+                Text("+30 min", color = NordicGoldBright, maxLines = 1)
             }
             Button(
                 onClick = { onAdjustLimit(15) },
                 colors = ButtonDefaults.buttonColors(containerColor = NordicGold, contentColor = NordicCarbon),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).aegisPressScale(),
             ) {
-                Text("+15 min", fontWeight = FontWeight.Bold)
+                Text("+15 min", fontWeight = FontWeight.Bold, maxLines = 1)
             }
+        }
+        if (pendingTimeRequests.isEmpty() && pendingCount == 0) {
+            Text(
+                text = "Všetko vybavené",
+                style = MaterialTheme.typography.labelMedium,
+                color = NordicSuccess,
+            )
         }
     }
 

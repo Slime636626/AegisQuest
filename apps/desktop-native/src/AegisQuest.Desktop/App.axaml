@@ -113,12 +113,71 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AqGoldDarkBrush}" />
     </Style>
 
-    <!-- Inset grouped row (hairline bottom divider instead of box soup) -->
+    <!-- Inset grouped container & hairline row (replaces nested box soup) -->
+    <Style Selector="Border.inset-group">
+      <Setter Property="Background" Value="{DynamicResource AqSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,6" />
+    </Style>
+
     <Style Selector="Border.inset-row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
       <Setter Property="BorderThickness" Value="0,0,0,1" />
-      <Setter Property="Padding" Value="4,12" />
+      <Setter Property="Padding" Value="4,10" />
+    </Style>
+
+    <Style Selector="Border.cmdk-panel">
+      <Setter Property="Background" Value="{DynamicResource AqSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AqGoldDarkBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="18" />
+    </Style>
+
+    <Style Selector="Button.filter-chip">
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Background" Value="{DynamicResource AqSubtleBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkSecondaryBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AqBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+
+    <Style Selector="Button.filter-chip.active">
+      <Setter Property="Background" Value="{DynamicResource AqGoldSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AqGoldBrightBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AqGoldBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Button.nav-pill">
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkSecondaryBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+
+    <Style Selector="Button.nav-pill:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AqElevatedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AqInkBrush}" />
+    </Style>
+
+    <Style Selector="Button.nav-pill.active">
+      <Setter Property="Background" Value="{DynamicResource AqGoldSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AqGoldBrightBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AqGoldDarkBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <!-- Snappy tactile press & hover transitions (Fitts >= 44px hit area) -->

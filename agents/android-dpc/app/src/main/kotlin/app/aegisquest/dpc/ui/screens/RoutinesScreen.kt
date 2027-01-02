@@ -63,6 +63,7 @@ import app.aegisquest.dpc.domain.RoutineCondition
 import app.aegisquest.dpc.domain.RoutineTemplates
 import app.aegisquest.dpc.location.GeofenceZone as MapGeofenceZone
 import app.aegisquest.dpc.maps.GeofenceMapScreen
+import app.aegisquest.dpc.ui.components.RoutineTimelineBar
 import app.aegisquest.dpc.ui.theme.NordicBorder
 import app.aegisquest.dpc.ui.theme.NordicCarbon
 import app.aegisquest.dpc.ui.theme.NordicCream
@@ -176,6 +177,12 @@ fun RoutinesScreen(
                 Text("Nová", fontWeight = FontWeight.Bold)
             }
         }
+
+        // 24h Routine Day Timeline (v1.0.10)
+        RoutineTimelineBar(
+            routines = routines,
+            onRoutineClick = { editingRoutine = it },
+        )
 
         // Quick 1-tap Templates Gallery
         Text("Rýchle šablóny", style = MaterialTheme.typography.labelLarge, color = NordicMuted)

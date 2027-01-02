@@ -33,6 +33,26 @@ public sealed partial class WebServicePreset : ObservableObject
 }
 
 /// <summary>
+/// An actionable item shown in the Ctrl+K Quick Command Palette.
+/// </summary>
+public sealed record CommandPaletteItem(
+    string Id,
+    string Label,
+    string Category,
+    Action Execute);
+
+/// <summary>
+/// Projected horizontal bar segment for the 24h routine timeline (00:00–24:00).
+/// </summary>
+public sealed record RoutineTimelineSegment(
+    string Name,
+    string Icon,
+    string WindowLabel,
+    double StartFraction,
+    double WidthFraction,
+    string ColorHex);
+
+/// <summary>
 /// ViewModel for the Parent Control Center managing Time Pools, Smart Apps/Web Filters,
 /// Unified Routines, Quests (with mandatory photo proof toggle), Approvals, Reward Shop, and Settings.
 /// </summary>
@@ -527,6 +547,347 @@ public sealed partial class ParentCenterViewModel(
     public ObservableCollection<RewardShopItem> Rewards { get; } = [];
     public ObservableCollection<ParentRequestItem> PendingRequests { get; } = [];
 
+    // Action-First Overview: Pause & Live Arc Gauge
+    [ObservableProperty]
+    public partial bool IsPaused { get; set; }
+
+    public string PauseButtonLabel => IsPaused ? "Pokračovať" : "Pauza";
+    public ChildProfile? PrimaryChild => Children.FirstOrDefault();
+    public string PrimaryChildName => PrimaryChild?.DisplayName ?? "Žiadne dieťa";
+    public string PrimaryChildRemainingDisplay => PrimaryChild?.RemainingClockDisplay ?? "0m 00s";
+
+    public double PrimaryChildRemainingPercent
+    {
+        get
+        {
+            var child = PrimaryChild;
+            if (child is null || child.DailyLimitMinutes <= 0)
+                return 0;
+
+            var limitSeconds = child.DailyLimitMinutes * 60.0;
+            var remainingSeconds = Math.Max(0, limitSeconds - child.UsedSecondsToday);
+            return Math.Clamp((remainingSeconds / limitSeconds) * 100.0, 0, 100);
+        }
+    }
+
+    public double PrimaryChildSweepAngle => Math.Round(PrimaryChildRemainingPercent * 2.7, 1);
+
+    partial void OnIsPausedChanged(bool value) => OnPropertyChanged(nameof(PauseButtonLabel));
+
+    [RelayCommand]
+    private void GrantQuickMinutes(string minutesStr)
+    {
+        if (!int.TryParse(minutesStr, out var minutes) || minutes <= 0)
+            return;
+
+        var child = PrimaryChild;
+        if (child is null)
+        {
+            StatusMessage = "Najprv pridajte dieťa.";
+            return;
+        }
+
+        child.DailyLimitMinutes = Math.Clamp(child.DailyLimitMinutes + minutes, 15, 720);
+        child.RemainingMinutesToday += minutes;
+        RecordAudit("QUICK_TIME_GRANTED", $"Rýchly bonus +{minutes} min pre {child.DisplayName}.", child.Id, child.DisplayName);
+        StatusMessage = $"+{minutes} min pridaných pre {child.DisplayName}.";
+        RefreshOverviewStats();
+        _onStateChanged();
+    }
+
+    [RelayCommand]
+    private void TogglePause()
+    {
+        IsPaused = !IsPaused;
+        var child = PrimaryChild;
+        RecordAudit(
+            IsPaused ? "DEVICE_PAUSED" : "DEVICE_RESUMED",
+            IsPaused ? "Okamžitá pauza zariadenia zapnutá." : "Pauza zariadenia zrušená.",
+            child?.Id ?? "",
+            child?.DisplayName ?? "");
+        StatusMessage = IsPaused ? "Zariadenie je pozastavené." : "Zariadenie opäť pokračuje.";
+        _onStateChanged();
+    }
+
+    public void RefreshOverviewStats()
+    {
+        OnPropertyChanged(nameof(PrimaryChild));
+        OnPropertyChanged(nameof(PrimaryChildName));
+        OnPropertyChanged(nameof(PrimaryChildRemainingDisplay));
+        OnPropertyChanged(nameof(PrimaryChildRemainingPercent));
+        OnPropertyChanged(nameof(PrimaryChildSweepAngle));
+    }
+
+    // Limity: Search, Category Filter Chips & App Limit Detail Overlay
+    [ObservableProperty]
+    public partial string AppSearchQuery { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string SelectedAppFilter { get; set; } = "Všetky";
+
+    public ObservableCollection<AppAccessRule> FilteredAppRules { get; } = [];
+
+    public bool IsFilterAll => SelectedAppFilter == "Všetky";
+    public bool IsFilterGames => SelectedAppFilter == "Hry";
+    public bool IsFilterSocial => SelectedAppFilter == "Sociálne";
+    public bool IsFilterVideo => SelectedAppFilter == "Video";
+    public bool IsFilterEdu => SelectedAppFilter == "Vzdelávanie";
+    public bool IsFilterBlocked => SelectedAppFilter == "Zablokované";
+
+    partial void OnAppSearchQueryChanged(string value) => RefreshFilteredApps();
+
+    partial void OnSelectedAppFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterGames));
+        OnPropertyChanged(nameof(IsFilterSocial));
+        OnPropertyChanged(nameof(IsFilterVideo));
+        OnPropertyChanged(nameof(IsFilterEdu));
+        OnPropertyChanged(nameof(IsFilterBlocked));
+        RefreshFilteredApps();
+    }
+
+    [RelayCommand]
+    private void SetAppFilter(string? filter)
+    {
+        if (!string.IsNullOrWhiteSpace(filter))
+            SelectedAppFilter = filter;
+    }
+
+    public void RefreshFilteredApps()
+    {
+        var query = AppSearchQuery.Trim();
+        IEnumerable<AppAccessRule> matches = AppRules;
+
+        matches = SelectedAppFilter switch
+        {
+            "Hry" => matches.Where(a => a.AppCategory == AppCategory.VideoGames),
+            "Sociálne" => matches.Where(a => a.AppCategory == AppCategory.Social),
+            "Video" => matches.Where(a => a.AppCategory == AppCategory.VideoMedia),
+            "Vzdelávanie" => matches.Where(a => a.AppCategory == AppCategory.Educational),
+            "Zablokované" => matches.Where(a => !a.IsAllowed || (a.DailyMinutes == 0 && !a.IsUnlimited)),
+            _ => matches
+        };
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            matches = matches.Where(a =>
+                a.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                a.TargetPattern.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                a.CategoryLabelSk.Contains(query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        FilteredAppRules.Clear();
+        foreach (var rule in matches)
+            FilteredAppRules.Add(rule);
+    }
+
+    // App Limit Detail Overlay
+    [ObservableProperty]
+    public partial AppAccessRule? SelectedAppForEdit { get; set; }
+
+    [ObservableProperty]
+    public partial int EditAppDailyMinutes { get; set; } = 60;
+
+    [ObservableProperty]
+    public partial bool EditAppIsAllowed { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EditAppApplyToAllChildren { get; set; }
+
+    public bool IsAppLimitEditorOpen => SelectedAppForEdit is not null;
+
+    partial void OnSelectedAppForEditChanged(AppAccessRule? value) =>
+        OnPropertyChanged(nameof(IsAppLimitEditorOpen));
+
+    [RelayCommand]
+    private void OpenAppLimitEditor(AppAccessRule? rule)
+    {
+        if (rule is null)
+            return;
+
+        SelectedAppForEdit = rule;
+        EditAppDailyMinutes = rule.IsUnlimited ? 120 : rule.DailyMinutes;
+        EditAppIsAllowed = rule.IsAllowed;
+        EditAppApplyToAllChildren = false;
+    }
+
+    [RelayCommand]
+    private void CloseAppLimitEditor() => SelectedAppForEdit = null;
+
+    [RelayCommand]
+    private void SaveAppLimitEditor()
+    {
+        var rule = SelectedAppForEdit;
+        if (rule is null)
+            return;
+
+        rule.IsAllowed = EditAppIsAllowed;
+        rule.IsUnlimited = false;
+        rule.DailyMinutes = EditAppIsAllowed ? Math.Clamp(EditAppDailyMinutes, 0, 600) : 0;
+        if (rule.DailyMinutes == 0)
+            rule.IsAllowed = false;
+
+        var scopeText = EditAppApplyToAllChildren ? " (všetky deti)" : string.Empty;
+        RecordAudit("APP_LIMIT_UPDATED", $"Limit pre „{rule.Name}“: {rule.DailyMinutes} min{scopeText}.");
+        StatusMessage = $"Limit pre „{rule.Name}“ uložený ({rule.DailyMinutes} min){scopeText}.";
+        SelectedAppForEdit = null;
+        RefreshFilteredApps();
+        _onStateChanged();
+    }
+
+    // Rutiny: 24h Day Timeline Projection
+    public ObservableCollection<RoutineTimelineSegment> TimelineSegments { get; } = [];
+    public string CurrentTimeMarkerLabel => DateTime.Now.ToString("HH:mm");
+    public double CurrentTimeFraction => Math.Clamp((DateTime.Now.Hour * 60 + DateTime.Now.Minute) / 1440.0, 0, 1);
+
+    /// <summary>
+    /// Projects enabled routines onto a normalized 24h timeline (0.0 to 1.0).
+    /// Overnight windows (e.g. 21:00–07:00) are split into two segments cleanly.
+    /// </summary>
+    public static List<RoutineTimelineSegment> BuildTimelineSegments(IEnumerable<RoutineRule> routines)
+    {
+        var segments = new List<RoutineTimelineSegment>();
+        foreach (var routine in routines.Where(r => r.IsEnabled))
+        {
+            if (!TryParseTimeMinutes(routine.StartTime, out var startMin) ||
+                !TryParseTimeMinutes(routine.EndTime, out var endMin))
+                continue;
+
+            var color = routine.CategoryMode switch
+            {
+                RoutineCategoryMode.AllowOnly => "#EAB308",
+                RoutineCategoryMode.Block => "#F97316",
+                _ => "#22C55E"
+            };
+            var windowLabel = $"{routine.StartTime}–{routine.EndTime}";
+
+            if (startMin < endMin)
+            {
+                segments.Add(new RoutineTimelineSegment(
+                    routine.Name,
+                    routine.Icon,
+                    windowLabel,
+                    startMin / 1440.0,
+                    (endMin - startMin) / 1440.0,
+                    color));
+            }
+            else if (startMin > endMin)
+            {
+                // Overnight routine: split at midnight
+                segments.Add(new RoutineTimelineSegment(
+                    routine.Name,
+                    routine.Icon,
+                    windowLabel,
+                    startMin / 1440.0,
+                    (1440 - startMin) / 1440.0,
+                    color));
+                segments.Add(new RoutineTimelineSegment(
+                    routine.Name,
+                    routine.Icon,
+                    windowLabel,
+                    0,
+                    endMin / 1440.0,
+                    color));
+            }
+        }
+
+        return segments;
+    }
+
+    private static bool TryParseTimeMinutes(string? value, out int totalMinutes)
+    {
+        totalMinutes = 0;
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var parts = value.Trim().Split(':');
+        if (parts.Length != 2 ||
+            !int.TryParse(parts[0], out var hour) ||
+            !int.TryParse(parts[1], out var minute))
+            return false;
+
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59)
+            return false;
+
+        totalMinutes = (hour * 60) + minute;
+        return true;
+    }
+
+    public void RefreshRoutineTimeline()
+    {
+        TimelineSegments.Clear();
+        foreach (var seg in BuildTimelineSegments(Routines))
+            TimelineSegments.Add(seg);
+        OnPropertyChanged(nameof(CurrentTimeMarkerLabel));
+        OnPropertyChanged(nameof(CurrentTimeFraction));
+    }
+
+    // Ctrl+K Quick Command Palette
+    [ObservableProperty]
+    public partial bool IsCommandPaletteOpen { get; set; }
+
+    [ObservableProperty]
+    public partial string CommandSearchQuery { get; set; } = string.Empty;
+
+    public ObservableCollection<CommandPaletteItem> CommandResults { get; } = [];
+
+    partial void OnCommandSearchQueryChanged(string value) => RefreshCommandResults();
+
+    [RelayCommand]
+    private void OpenCommandPalette()
+    {
+        CommandSearchQuery = string.Empty;
+        RefreshCommandResults();
+        IsCommandPaletteOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseCommandPalette() => IsCommandPaletteOpen = false;
+
+    [RelayCommand]
+    private void ExecuteCommandResult(CommandPaletteItem? item)
+    {
+        if (item is null)
+            return;
+
+        IsCommandPaletteOpen = false;
+        item.Execute();
+    }
+
+    private List<CommandPaletteItem> BuildAllCommands() =>
+    [
+        new("nav_overview", "Prehľad dňa", "Navigácia", () => SelectedTab = ParentTab.TimePools),
+        new("nav_limits", "Limity a aplikácie", "Navigácia", () => SelectedTab = ParentTab.AppsAndWeb),
+        new("nav_routines", "Rutiny a časová os", "Navigácia", () => SelectedTab = ParentTab.Routines),
+        new("nav_quests", "Úlohy a návyky", "Navigácia", () => SelectedTab = ParentTab.Quests),
+        new("nav_approvals", "Schválenia", "Navigácia", () => SelectedTab = ParentTab.Approvals),
+        new("nav_shop", "Obchod odmien", "Navigácia", () => SelectedTab = ParentTab.RewardShop),
+        new("nav_settings", "Nastavenia", "Navigácia", () => SelectedTab = ParentTab.Settings),
+        new("act_plus15", "Pridať +15 min dieťaťu", "Rýchla akcia", () => GrantQuickMinutes("15")),
+        new("act_plus30", "Pridať +30 min dieťaťu", "Rýchla akcia", () => GrantQuickMinutes("30")),
+        new("act_pause", IsPaused ? "Zrušiť pauzu zariadenia" : "Pozastaviť zariadenie (Pauza)", "Rýchla akcia", TogglePause),
+        new("act_new_routine", "Vytvoriť novú rutinu", "Rýchla akcia", () => { SelectedTab = ParentTab.Routines; OpenNewRoutineEditor(); }),
+        new("act_scan_apps", "Skenovať nainštalované appky", "Rýchla akcia", () => { SelectedTab = ParentTab.AppsAndWeb; ScanInstalledApps(); }),
+        new("act_theme_dark", "Prepnúť vzhľad: Tmavý", "Vzhľad", () => ApplyThemePreference(ThemePreference.Dark)),
+        new("act_theme_light", "Prepnúť vzhľad: Svetlý", "Vzhľad", () => ApplyThemePreference(ThemePreference.Light))
+    ];
+
+    public void RefreshCommandResults()
+    {
+        var query = CommandSearchQuery.Trim();
+        var items = BuildAllCommands();
+        var filtered = string.IsNullOrWhiteSpace(query)
+            ? items
+            : items.Where(c =>
+                c.Label.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                c.Category.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        CommandResults.Clear();
+        foreach (var item in filtered)
+            CommandResults.Add(item);
+    }
+
     public bool IsTimePoolsTab => SelectedTab == ParentTab.TimePools;
     public bool IsAppsAndWebTab => SelectedTab == ParentTab.AppsAndWeb;
     public bool IsRoutinesTab => SelectedTab == ParentTab.Routines;
@@ -577,6 +938,9 @@ public sealed partial class ParentCenterViewModel(
         OnPropertyChanged(nameof(HasNoPendingApprovals));
         OnPropertyChanged(nameof(ShowParentNotificationBanner));
         OnPropertyChanged(nameof(HasNoRoutines));
+        RefreshOverviewStats();
+        RefreshFilteredApps();
+        RefreshRoutineTimeline();
     }
 
     [RelayCommand]
@@ -611,6 +975,7 @@ public sealed partial class ParentCenterViewModel(
 
         NewChildName = string.Empty;
         StatusMessage = "Dieťa bolo pridané.";
+        RefreshOverviewStats();
         _onStateChanged();
     }
 
@@ -639,6 +1004,7 @@ public sealed partial class ParentCenterViewModel(
         NewAppName = string.Empty;
         NewAppPattern = string.Empty;
         StatusMessage = $"Pravidlo bolo pridané ({classification.LabelSk}).";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -660,6 +1026,7 @@ public sealed partial class ParentCenterViewModel(
         StatusMessage = detected.Count == 0
             ? "Na tomto zariadení sa nenašli žiadne ďalšie aplikácie."
             : $"Naskenovaných aplikácií: {detected.Count} (novo pridaných: {addedCount}).";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -669,6 +1036,7 @@ public sealed partial class ParentCenterViewModel(
         EnsureDefaultCategoryLimits();
         DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
         StatusMessage = "Aplikácie boli automaticky roztriedené podľa kategórií.";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -677,6 +1045,7 @@ public sealed partial class ParentCenterViewModel(
     {
         DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
         StatusMessage = "Kategóriové limity boli použité na aplikácie.";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -689,6 +1058,7 @@ public sealed partial class ParentCenterViewModel(
 
         DesktopAppCategorizer.AutoCategorizeRules(AppRules, CategoryLimits, applyLimitPreset: true);
         StatusMessage = "Odporúčané limity kategórií boli použité.";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -904,6 +1274,7 @@ public sealed partial class ParentCenterViewModel(
 
         IsRoutineEditorOpen = false;
         OnPropertyChanged(nameof(HasNoRoutines));
+        RefreshRoutineTimeline();
         _onStateChanged();
     }
 
@@ -1003,6 +1374,7 @@ public sealed partial class ParentCenterViewModel(
         Routines.Add(copy);
         OnPropertyChanged(nameof(HasNoRoutines));
         StatusMessage = $"Rutina „{copy.Name}“ bola aktivovaná.";
+        RefreshRoutineTimeline();
         _onStateChanged();
     }
 
@@ -1016,6 +1388,7 @@ public sealed partial class ParentCenterViewModel(
         StatusMessage = routine.IsEnabled
             ? $"Rutina „{routine.Name}“ je zapnutá."
             : $"Rutina „{routine.Name}“ je pozastavená.";
+        RefreshRoutineTimeline();
         _onStateChanged();
     }
 
@@ -1027,6 +1400,7 @@ public sealed partial class ParentCenterViewModel(
 
         Routines.Remove(routine);
         OnPropertyChanged(nameof(HasNoRoutines));
+        RefreshRoutineTimeline();
         _onStateChanged();
     }
 
@@ -1050,6 +1424,7 @@ public sealed partial class ParentCenterViewModel(
         StatusMessage = rule.IsAllowed
             ? $"„{rule.Name}“ je teraz povolené."
             : $"„{rule.Name}“ je teraz blokované.";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -1063,6 +1438,7 @@ public sealed partial class ParentCenterViewModel(
         StatusMessage = rule.IsAllowed
             ? $"Limit pre „{rule.Name}“: {rule.DailyMinutes} min denne."
             : $"„{rule.Name}“ je teraz blokované (0 min).";
+        RefreshFilteredApps();
         _onStateChanged();
     }
 
@@ -1073,6 +1449,7 @@ public sealed partial class ParentCenterViewModel(
             return;
 
         AppRules.Remove(rule);
+        RefreshFilteredApps();
         _onStateChanged();
     }
 

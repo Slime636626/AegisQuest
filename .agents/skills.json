@@ -11,6 +11,9 @@
     },
     {
       "path": "~/agent-vault/profiles/firebase-backend.json"
+    },
+    {
+      "path": "~/agent-vault/profiles/mobbin-ui.json"
     }
   ]
 }

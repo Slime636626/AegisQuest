@@ -7,6 +7,17 @@ using AegisQuest.Desktop.Services;
 namespace AegisQuest.Desktop.ViewModels;
 
 /// <summary>
+/// Active tab in the unified 4-tab Child Mode Adventure Hub.
+/// </summary>
+public enum ChildTab
+{
+    Hero,
+    Apps,
+    Quests,
+    Shop
+}
+
+/// <summary>
 /// Kid-friendly Child Mode ViewModel. Strictly avoids technical jargon so children see
 /// only warm, simple Slovak/English language.
 /// </summary>
@@ -25,6 +36,65 @@ public sealed partial class ChildModeViewModel(
 
     [ObservableProperty]
     public partial AppLanguage Language { get; set; } = AppLanguage.Sk;
+
+    [ObservableProperty]
+    public partial ChildTab SelectedChildTab { get; set; } = ChildTab.Hero;
+
+    [ObservableProperty]
+    public partial bool IsSelfGoalExpanded { get; set; }
+
+    public bool IsHeroTab => SelectedChildTab == ChildTab.Hero;
+    public bool IsAppsTab => SelectedChildTab == ChildTab.Apps;
+    public bool IsQuestsTab => SelectedChildTab == ChildTab.Quests;
+    public bool IsShopTab => SelectedChildTab == ChildTab.Shop;
+
+    public string HeroTabLabel => Language == AppLanguage.Sk ? "Hrdina" : "Hero";
+    public string AppsTabLabel => Language == AppLanguage.Sk ? "Appky" : "Apps";
+    public string QuestsTabLabel => Language == AppLanguage.Sk ? "Úlohy" : "Quests";
+    public string ShopTabLabel => Language == AppLanguage.Sk ? "Obchod" : "Shop";
+    public string AskParentHeading => Language == AppLanguage.Sk ? "Potrebuješ viac času?" : "Need more time?";
+    public string TimeGaugeSubtitle => Language == AppLanguage.Sk ? "zostáva dnes" : "left today";
+    public string SelfGoalToggleText => IsSelfGoalExpanded
+        ? (Language == AppLanguage.Sk ? "Skryť vlastný cieľ" : "Hide my goal")
+        : (Language == AppLanguage.Sk ? "Môj vlastný cieľ" : "My own goal");
+
+    /// <summary>Remaining screen time percentage (0..100) for the Hero arc gauge.</summary>
+    public double TimeGaugePercent
+    {
+        get
+        {
+            if (ActiveChild is null || ActiveChild.DailyLimitMinutes <= 0)
+                return 0;
+
+            var limitSeconds = ActiveChild.DailyLimitMinutes * 60.0;
+            var remainingSeconds = Math.Max(0, limitSeconds - ActiveChild.UsedSecondsToday);
+            return Math.Clamp((remainingSeconds / limitSeconds) * 100.0, 0, 100);
+        }
+    }
+
+    /// <summary>Sweep angle (0..270 degrees) for the Hero Avalonia Arc screen-time gauge.</summary>
+    public double TimeGaugeSweepAngle => Math.Round(TimeGaugePercent * 2.7, 1);
+
+    partial void OnSelectedChildTabChanged(ChildTab value)
+    {
+        OnPropertyChanged(nameof(IsHeroTab));
+        OnPropertyChanged(nameof(IsAppsTab));
+        OnPropertyChanged(nameof(IsQuestsTab));
+        OnPropertyChanged(nameof(IsShopTab));
+    }
+
+    partial void OnIsSelfGoalExpandedChanged(bool value) =>
+        OnPropertyChanged(nameof(SelfGoalToggleText));
+
+    [RelayCommand]
+    private void SelectChildTab(string tabName)
+    {
+        if (Enum.TryParse<ChildTab>(tabName, ignoreCase: true, out var tab))
+            SelectedChildTab = tab;
+    }
+
+    [RelayCommand]
+    private void ToggleSelfGoal() => IsSelfGoalExpanded = !IsSelfGoalExpanded;
 
     [ObservableProperty]
     public partial ChildProfile? ActiveChild { get; set; }
@@ -198,6 +268,8 @@ public sealed partial class ChildModeViewModel(
     {
         OnPropertyChanged(nameof(GreetingTitle));
         OnPropertyChanged(nameof(RemainingTimeDisplay));
+        OnPropertyChanged(nameof(TimeGaugePercent));
+        OnPropertyChanged(nameof(TimeGaugeSweepAngle));
         OnPropertyChanged(nameof(HeroEnergyDisplay));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(XpDisplay));
@@ -227,6 +299,8 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(SelectedAppRoutinesText));
         OnPropertyChanged(nameof(GreetingTitle));
         OnPropertyChanged(nameof(RemainingTimeDisplay));
+        OnPropertyChanged(nameof(TimeGaugePercent));
+        OnPropertyChanged(nameof(TimeGaugeSweepAngle));
         OnPropertyChanged(nameof(HeroEnergyDisplay));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(XpDisplay));
@@ -668,6 +742,13 @@ public sealed partial class ChildModeViewModel(
         OnPropertyChanged(nameof(WebSafetyPillText));
         OnPropertyChanged(nameof(ActiveRoutinesBannerText));
         OnPropertyChanged(nameof(CloseDetailButtonText));
+        OnPropertyChanged(nameof(HeroTabLabel));
+        OnPropertyChanged(nameof(AppsTabLabel));
+        OnPropertyChanged(nameof(QuestsTabLabel));
+        OnPropertyChanged(nameof(ShopTabLabel));
+        OnPropertyChanged(nameof(AskParentHeading));
+        OnPropertyChanged(nameof(TimeGaugeSubtitle));
+        OnPropertyChanged(nameof(SelfGoalToggleText));
         OnPropertyChanged(nameof(LevelDisplay));
         OnPropertyChanged(nameof(CoinsDisplay));
         OnPropertyChanged(nameof(CosmeticGemsDisplay));

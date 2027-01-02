@@ -76,6 +76,16 @@ import {
 import { renderPixelHeroSvg } from './components/pixel-art';
 import { getCachedQrSvg, renderQrSvg } from './lib/qr';
 import {
+  type AppFilterCategory,
+  RING_RADIUS,
+  RING_CIRCUMFERENCE,
+  computeScreenTimeRing,
+  filterAppRulesForUi,
+  computeRoutineTimelineSegments,
+  getCurrentTimeMarkerPct,
+  buildCommandPaletteItems,
+} from './lib/v10-helpers';
+import {
   type UndoEntry,
   UNDO_DURATION_MS,
   normalizeDomainInput,
@@ -401,6 +411,12 @@ export function mountParentApp(root: HTMLElement): void {
   let editingChildId: string | null = null;
   let addChildModalOpen = false;
   let editingChildModalId: string | null = null;
+  let appSearchQuery = '';
+  let appFilterCategory: AppFilterCategory = 'all';
+  let cmdkOpen = false;
+  let cmdkQuery = '';
+  let cmdkSelectedIndex = 0;
+  const pausedChildIds = new Set<string>();
 
   const pushSyncLog = (msg: string): void => {
     const stamp = new Date().toISOString().slice(11, 19);
@@ -994,36 +1010,78 @@ export function mountParentApp(root: HTMLElement): void {
         ></button>
       </section>
 
-      <div class="kpi-grid span-12">
-        <div class="card kpi-card">
-          <span class="kpi-label">${esc(gl(L, 'activeChildren'))}</span>
-          <span class="kpi-value tabular">${state.children.length}</span>
+      <section class="card span-12" aria-label="${esc(L === 'en' ? 'Pending approvals' : 'Čaká na schválenie')}">
+        <div class="toolbar">
+          <h2 class="card-title">${icons.inbox(18)} ${L === 'en' ? 'Pending approvals' : 'Čaká na schválenie'}</h2>
+          <span class="status-pill ${pendingCount() > 0 ? 'pill-pending' : 'pill-safe'} tabular">${pendingCount()}</span>
         </div>
-        <div class="card kpi-card">
-          <span class="kpi-label">${esc(gl(L, 'pendingApprovals'))}</span>
-          <span class="kpi-value kpi-value-pending">${pendingCount()}</span>
-        </div>
-        <div class="card kpi-card">
-          <span class="kpi-label">${esc(gl(L, 'devicesOnline'))}</span>
-          <span class="kpi-value kpi-value-safe">${onlineDevices}/${totalDevices}</span>
-        </div>
-        <div class="card kpi-card">
-          <span class="kpi-label">${esc(gl(L, 'blockedServices'))}</span>
-          <span class="kpi-value tabular">${state.networkPolicy.blockedServices.length}</span>
-        </div>
-      </div>
+        ${(() => {
+          const pendProofs = state.questProofs.filter((p) => p.status === 'pending');
+          const pendAsks = state.askRequests.filter((a) => a.status === 'pending');
+          const pendHabits = (state.habits ?? []).filter(
+            (h) => h.valuationStatus === 'PENDING_PARENT_VALUATION',
+          );
+          if (pendProofs.length === 0 && pendAsks.length === 0 && pendHabits.length === 0) {
+            return `<div class="muted-text">${esc(gl(L, 'noPending'))}</div>`;
+          }
+          return `<div class="inset-group action-queue">
+            ${pendAsks
+              .map(
+                (item) => `<div class="action-queue-item">
+                  <div>
+                    <div class="text-strong-sm">${esc(item.childName)} · +${item.requestedMinutes} min (${esc(item.appName)})</div>
+                    <div class="muted-sm">${esc(item.reason || '')}</div>
+                  </div>
+                  <div class="action-group">
+                    <button class="btn btn-safe" data-action="ask-approve" data-id="${esc(item.id)}">${esc(gl(L, 'approved'))}</button>
+                    <button class="btn btn-danger-ghost" data-action="ask-deny" data-id="${esc(item.id)}">${esc(gl(L, 'denied'))}</button>
+                  </div>
+                </div>`,
+              )
+              .join('')}
+            ${pendProofs
+              .map(
+                (item) => `<div class="action-queue-item">
+                  <div>
+                    <div class="text-strong-sm">${esc(item.childName)} · ${esc(item.title)}</div>
+                    <div class="muted-sm">+${item.rewardCoins} 💎 · +${item.rewardMinutes} min</div>
+                  </div>
+                  <div class="action-group">
+                    <button class="btn btn-safe" data-action="proof-approve" data-id="${esc(item.id)}">${esc(gl(L, 'approved'))}</button>
+                    <button class="btn btn-danger-ghost" data-action="proof-deny" data-id="${esc(item.id)}">${esc(gl(L, 'denied'))}</button>
+                  </div>
+                </div>`,
+              )
+              .join('')}
+            ${pendHabits
+              .map(
+                (h) => `<div class="action-queue-item">
+                  <div>
+                    <div class="text-strong-sm">${esc(h.icon)} ${esc(h.title)}</div>
+                    <div class="muted-sm">${L === 'en' ? 'Habit valuation needed' : 'Čaká na ohodnotenie návyku'}</div>
+                  </div>
+                  <button class="btn btn-secondary" data-action="nav" data-tab="inbox">${L === 'en' ? 'Review' : 'Ohodnotiť'}</button>
+                </div>`,
+              )
+              .join('')}
+          </div>`;
+        })()}
+      </section>
 
       <div class="stack-lg span-8">
         ${state.children
           .map((child) => {
             const sp = poolPercent(child.sharedPool);
+            const usedSec = child.usedSecondsToday ?? child.sharedPool.usedMinutes * 60;
+            const ring = computeScreenTimeRing(usedSec, child.sharedPool.limitMinutes);
             const rem = Math.max(0, child.sharedPool.limitMinutes - child.sharedPool.usedMinutes);
             const spTier = remainingTimeColorTier(rem, child.sharedPool.limitMinutes);
             const spBarClass = `time-bar-${spTier}`;
             const isSelectedChild = getActiveChild()?.id === child.id;
+            const isPaused = pausedChildIds.has(child.id);
             return `
               <section class="card ${isSelectedChild ? 'card-active-child' : ''}" aria-label="${esc(child.name)}">
-                <div class="row">
+                <div class="toolbar">
                   <div class="avatar-row">
                     <div class="pixel-hero-frame" aria-hidden="true">${renderPixelHeroSvg(child.avatar, 64)}</div>
                     <div>
@@ -1031,6 +1089,7 @@ export function mountParentApp(root: HTMLElement): void {
                       <div class="muted-text">
                         ${icons.mapPin(13)} ${esc(child.zone)}
                         ${child.avatarClass ? ` · <span class="status-pill pill-neutral badge-sm">${esc(child.avatarClass)}</span>` : ''}
+                        ${isPaused ? ` <span class="status-pill pill-danger badge-sm">${L === 'en' ? 'Paused' : 'Pozastavené'}</span>` : ''}
                         ${
                           typeof child.childSelfDailyLimitMinutes === 'number' &&
                           child.childSelfDailyLimitMinutes < child.sharedPool.limitMinutes
@@ -1043,9 +1102,23 @@ export function mountParentApp(root: HTMLElement): void {
                       </div>
                     </div>
                   </div>
-                  <span class="status-pill ${spTier === 'red' ? 'pill-danger' : spTier === 'amber' ? 'pill-pending' : 'pill-safe'} tabular" data-live-child-rem="${esc(child.id)}">
-                    ${esc(formatLiveCountdown(Math.max(0, child.sharedPool.limitMinutes * 60 - (child.usedSecondsToday ?? child.sharedPool.usedMinutes * 60))))}
-                  </span>
+                  <div class="time-ring-wrap" aria-label="${esc(gl(L, 'sharedPool'))}">
+                    <svg class="time-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="time-ring-track" cx="50" cy="50" r="${RING_RADIUS}"></circle>
+                      <circle class="time-ring-fill ${ring.tier}" cx="50" cy="50" r="${RING_RADIUS}" stroke-dasharray="${RING_CIRCUMFERENCE.toFixed(2)}" data-ring-offset="${ring.dashOffset}"></circle>
+                    </svg>
+                    <div class="time-ring-center">
+                      <span class="time-ring-val" data-live-child-rem="${esc(child.id)}">${esc(formatLiveCountdown(ring.remainingSeconds))}</span>
+                      <span class="time-ring-sub">${ring.remainingPct}%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="quick-actions-bar">
+                  <button class="btn btn-secondary" data-action="quick-add-15" data-id="${esc(child.id)}">+15 min</button>
+                  <button class="btn btn-secondary" data-action="quick-add-30" data-id="${esc(child.id)}">+30 min</button>
+                  <button class="btn ${isPaused ? 'btn-primary' : 'btn-danger-ghost'}" data-action="quick-pause-toggle" data-id="${esc(child.id)}">${isPaused ? (L === 'en' ? 'Resume' : 'Obnoviť') : (L === 'en' ? 'Pause' : 'Pauza')}</button>
+                  <button class="btn btn-ghost" data-action="open-child-manage" data-id="${esc(child.id)}">${esc(gl(L, 'manageChildBtn'))}</button>
                 </div>
 
                 <div class="toolbar">
@@ -1122,6 +1195,25 @@ export function mountParentApp(root: HTMLElement): void {
         </section>
 
         ${renderTotpCard(L)}
+      </div>
+
+      <div class="kpi-grid span-12">
+        <div class="card kpi-card">
+          <span class="kpi-label">${esc(gl(L, 'activeChildren'))}</span>
+          <span class="kpi-value tabular">${state.children.length}</span>
+        </div>
+        <div class="card kpi-card">
+          <span class="kpi-label">${esc(gl(L, 'pendingApprovals'))}</span>
+          <span class="kpi-value kpi-value-pending">${pendingCount()}</span>
+        </div>
+        <div class="card kpi-card">
+          <span class="kpi-label">${esc(gl(L, 'devicesOnline'))}</span>
+          <span class="kpi-value kpi-value-safe">${onlineDevices}/${totalDevices}</span>
+        </div>
+        <div class="card kpi-card">
+          <span class="kpi-label">${esc(gl(L, 'blockedServices'))}</span>
+          <span class="kpi-value tabular">${state.networkPolicy.blockedServices.length}</span>
+        </div>
       </div>
 
       <section class="card span-6" aria-label="${esc(gl(L, 'coParentsTitle'))}">
@@ -1462,9 +1554,10 @@ export function mountParentApp(root: HTMLElement): void {
     for (const ov of activeChild?.appOverrides ?? []) {
       childOverrideMap.set(ov.packageName, ov);
     }
-    const appLimits = activeChild
+    const allAppLimits = activeChild
       ? baseAppLimits.map((r) => childOverrideMap.get(r.packageName) ?? r)
       : baseAppLimits;
+    const appLimits = filterAppRulesForUi(allAppLimits, appSearchQuery, appFilterCategory);
     const categoryLimits =
       state.categoryLimits && state.categoryLimits.length > 0
         ? state.categoryLimits
@@ -1536,7 +1629,7 @@ export function mountParentApp(root: HTMLElement): void {
                   <button class="btn aq-slider-btn" data-action="save-categories">${esc(gl(L, 'saveCategoriesBtn'))}</button>
                 </div>
               </div>
-              <div class="tile-grid-2 span-12">
+              <div class="inset-group">
                 ${categoryLimits
                   .map((cl) => {
                     const label = L === 'sk' ? cl.labelSk : cl.labelEn;
@@ -1550,7 +1643,7 @@ export function mountParentApp(root: HTMLElement): void {
                         : `${cl.dailyLimitMinutes} min`;
                     const sliderId = `cat-slider-${cl.category}`;
                     return `
-                      <div class="card card-subtle">
+                      <div class="inset-row stack-sm">
                         <div class="toolbar">
                           <label class="text-strong-sm" for="${esc(sliderId)}">${esc(label)}</label>
                           <span class="status-pill ${isBlocked ? 'pill-danger' : 'pill-safe'} tabular" data-slider-badge-for="${esc(sliderId)}">${valueText}</span>
@@ -1603,6 +1696,33 @@ export function mountParentApp(root: HTMLElement): void {
                     ? `<button class="btn btn-primary aq-slider-btn" data-action="save-app-limits">${esc(gl(L, 'saveAppLimitsBtn'))}</button>`
                     : ''
                 }
+              </div>
+              <div class="filter-bar">
+                <input
+                  type="search"
+                  class="input filter-search"
+                  data-role="app-search"
+                  placeholder="${L === 'en' ? 'Search apps…' : 'Hľadať aplikácie…'}"
+                  value="${esc(appSearchQuery)}"
+                  aria-label="${L === 'en' ? 'Search apps' : 'Hľadať aplikácie'}"
+                />
+                <div class="filter-pills" role="group" aria-label="${L === 'en' ? 'Category filter' : 'Filter kategórií'}">
+                  ${(
+                    [
+                      ['all', L === 'en' ? 'All' : 'Všetky'],
+                      ['games', L === 'en' ? 'Games' : 'Hry'],
+                      ['social', L === 'en' ? 'Social' : 'Sociálne'],
+                      ['video', 'Video'],
+                      ['edu', L === 'en' ? 'Education' : 'Vzdelávanie'],
+                      ['blocked', L === 'en' ? 'Blocked' : 'Zablokované'],
+                    ] as Array<[AppFilterCategory, string]>
+                  )
+                    .map(
+                      ([catKey, catLabel]) =>
+                        `<button class="filter-pill ${appFilterCategory === catKey ? 'active' : ''}" data-action="app-filter-chip" data-filter="${catKey}">${esc(catLabel)}</button>`,
+                    )
+                    .join('')}
+                </div>
               </div>
               ${
                 appLimits.length === 0
@@ -1790,6 +1910,31 @@ export function mountParentApp(root: HTMLElement): void {
             ? `<div class="status-pill pill-safe self-start">${esc(selectedCountry)} · ${pubCount} public · ${schCount} school</div>`
             : ''
         }
+
+        <div class="timeline-24h" aria-label="${L === 'en' ? '24h routine timeline' : '24h časová os rutín'}">
+          <div class="timeline-track">
+            ${computeRoutineTimelineSegments(routines)
+              .map(
+                (seg) => `<button
+                  class="timeline-block ${seg.enabled ? '' : 'disabled'}"
+                  data-action="edit-routine"
+                  data-id="${esc(seg.routineId)}"
+                  data-tl-left="${seg.leftPct}"
+                  data-tl-width="${seg.widthPct}"
+                  title="${esc(seg.name)}"
+                >${esc(seg.icon)} ${esc(seg.name)}</button>`,
+              )
+              .join('')}
+            <span class="timeline-now" data-tl-now="${getCurrentTimeMarkerPct()}" aria-hidden="true"></span>
+          </div>
+          <div class="timeline-axis">
+            <span>00:00</span>
+            <span>06:00</span>
+            <span>12:00</span>
+            <span>18:00</span>
+            <span>24:00</span>
+          </div>
+        </div>
 
         <div class="text-xs-strong">${esc(gl(L, 'quickStartTemplates'))}</div>
         <div class="form-grid-3">
@@ -2171,7 +2316,8 @@ export function mountParentApp(root: HTMLElement): void {
         <div class="muted-body">${esc(info.hint)}</div>
         ${
           enrollCode
-            ? `<div class="card card-subtle qr-code-panel">
+            ? `<div class="inset-group">
+                 <div class="inset-row qr-code-panel">
                  <div class="toolbar">
                    <strong class="text-strong-sm">${esc(gl(L, 'enrollCodeLabel'))}</strong>
                    <div class="action-group">
@@ -2428,6 +2574,10 @@ export function mountParentApp(root: HTMLElement): void {
               )}</p>
             </div>
             <div class="row-wrap">
+              <button class="topbar-cmdk-btn" data-action="open-cmdk" aria-label="${L === 'en' ? 'Quick search' : 'Rýchle vyhľadávanie'}">
+                <span>${L === 'en' ? 'Search' : 'Hľadať'}</span>
+                <span class="chip badge-sm">⌘K</span>
+              </button>
               <span class="status-pill ${isLive ? 'pill-safe' : 'pill-pending'}">
                 ${icons.shield(14)} ${isLive ? esc(gl(L, 'liveMode')) : esc(gl(L, 'offlineMode'))}
               </span>
@@ -2905,6 +3055,46 @@ export function mountParentApp(root: HTMLElement): void {
       }
 
       ${
+        cmdkOpen
+          ? (() => {
+              const items = buildCommandPaletteItems(state, cmdkQuery, L);
+              const safeIdx = Math.min(cmdkSelectedIndex, Math.max(0, items.length - 1));
+              return `<div class="cmdk-backdrop" data-action="close-cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Command palette">
+                <div class="cmdk-dialog">
+                  <input
+                    id="cmdk-input"
+                    class="cmdk-input"
+                    type="search"
+                    placeholder="${L === 'en' ? 'Jump to child, tab, app, routine, or action…' : 'Hľadať dieťa, sekciu, appku, rutinu alebo akciu…'}"
+                    value="${esc(cmdkQuery)}"
+                    autocomplete="off"
+                  />
+                  <div class="cmdk-list">
+                    ${
+                      items.length === 0
+                        ? `<div class="muted-text empty-state">${L === 'en' ? 'No matches.' : 'Žiadne výsledky.'}</div>`
+                        : items
+                            .map(
+                              (it, idx) => `<button
+                                class="cmdk-item ${idx === safeIdx ? 'selected' : ''}"
+                                data-action="cmdk-exec"
+                                data-cmdk-action="${esc(it.action)}"
+                                data-cmdk-payload="${esc(it.payload ?? '')}"
+                              >
+                                <span>${esc(it.label)}</span>
+                                <span class="muted-sm">${esc(it.hint)}</span>
+                              </button>`,
+                            )
+                            .join('')
+                    }
+                  </div>
+                </div>
+              </div>`;
+            })()
+          : ''
+      }
+
+      ${
         state.toast
           ? `<div class="toast" role="status">
                <span>${esc(state.toast)}</span>
@@ -2936,6 +3126,49 @@ export function mountParentApp(root: HTMLElement): void {
   };
 
   const bindEvents = (): void => {
+    // Apply SVG ring offsets and 24h timeline positions without inline style attributes
+    root.querySelectorAll<SVGCircleElement>('[data-ring-offset]').forEach((circle) => {
+      circle.style.strokeDashoffset = circle.dataset.ringOffset ?? '0';
+    });
+    root.querySelectorAll<HTMLElement>('[data-tl-left]').forEach((el) => {
+      el.style.left = `${el.dataset.tlLeft ?? '0'}%`;
+      el.style.width = `${el.dataset.tlWidth ?? '10'}%`;
+    });
+    root.querySelectorAll<HTMLElement>('[data-tl-now]').forEach((el) => {
+      el.style.left = `${el.dataset.tlNow ?? '50'}%`;
+    });
+
+    const appSearchEl = root.querySelector<HTMLInputElement>('[data-role="app-search"]');
+    appSearchEl?.addEventListener('input', () => {
+      appSearchQuery = appSearchEl.value;
+      const caret = appSearchEl.selectionStart ?? appSearchQuery.length;
+      render();
+      const refocused = root.querySelector<HTMLInputElement>('[data-role="app-search"]');
+      if (refocused) {
+        refocused.focus();
+        refocused.setSelectionRange(caret, caret);
+      }
+    });
+
+    const cmdkInput = root.querySelector<HTMLInputElement>('#cmdk-input');
+    if (cmdkOpen && cmdkInput) {
+      cmdkInput.focus();
+      cmdkInput.setSelectionRange(cmdkQuery.length, cmdkQuery.length);
+      cmdkInput.addEventListener('input', () => {
+        cmdkQuery = cmdkInput.value;
+        cmdkSelectedIndex = 0;
+        render();
+      });
+    }
+
+    const cmdkBackdrop = root.querySelector<HTMLElement>('[data-action="close-cmdk-backdrop"]');
+    cmdkBackdrop?.addEventListener('click', (ev) => {
+      if (ev.target === cmdkBackdrop) {
+        cmdkOpen = false;
+        render();
+      }
+    });
+
     // Live slider badge updates WITHOUT full DOM re-render so dragging stays smooth
     root.querySelectorAll<HTMLInputElement>('input.aq-slider').forEach((slider) => {
       slider.addEventListener('input', () => {
@@ -3103,7 +3336,94 @@ export function mountParentApp(root: HTMLElement): void {
     root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = btn.dataset.action;
-        if (action === 'nav') {
+        if (action === 'app-filter-chip') {
+          appFilterCategory = (btn.dataset.filter as AppFilterCategory) || 'all';
+          render();
+        } else if (action === 'open-cmdk') {
+          cmdkOpen = true;
+          cmdkQuery = '';
+          cmdkSelectedIndex = 0;
+          render();
+        } else if (action === 'quick-add-15' || action === 'quick-add-30') {
+          const delta = action === 'quick-add-30' ? 30 : 15;
+          const childId = btn.dataset.id || getActiveChild()?.id || '';
+          if (!childId) return;
+          if (rawFamilyState && firebaseReady && activeFamilyId) {
+            const nextChildren = (rawFamilyState.children as Array<Record<string, unknown>>).map((c) => {
+              if (String(c.id ?? c.childId) !== childId) return c;
+              const nextLimit = Math.min(480, Math.max(15, Number(c.dailyLimitMinutes ?? 120) + delta));
+              return { ...c, dailyLimitMinutes: nextLimit };
+            });
+            void commitRawState({ ...rawFamilyState, children: nextChildren, updatedAtMs: Date.now() });
+          } else {
+            state = {
+              ...state,
+              children: state.children.map((c) =>
+                c.id === childId
+                  ? { ...c, sharedPool: { ...c.sharedPool, limitMinutes: Math.min(480, c.sharedPool.limitMinutes + delta) } }
+                  : c,
+              ),
+            };
+            render();
+          }
+          showToast(`+${delta} min`);
+        } else if (action === 'quick-pause-toggle') {
+          const childId = btn.dataset.id || getActiveChild()?.id || '';
+          if (!childId) return;
+          if (pausedChildIds.has(childId)) {
+            pausedChildIds.delete(childId);
+            showToast(state.locale === 'en' ? 'Resumed' : 'Obnovené');
+          } else {
+            pausedChildIds.add(childId);
+            showToast(state.locale === 'en' ? 'Paused' : 'Pozastavené');
+          }
+          render();
+        } else if (action === 'cmdk-exec') {
+          const cAction = btn.dataset.cmdkAction ?? '';
+          const payload = btn.dataset.cmdkPayload ?? '';
+          cmdkOpen = false;
+          if (cAction === 'cmdk-nav' && payload) {
+            state = { ...state, activeTab: payload as GuardState['activeTab'] };
+          } else if (cAction === 'cmdk-child' && payload) {
+            selectedChildId = payload;
+            try {
+              globalThis.localStorage?.setItem('aegisquest_selected_child', payload);
+            } catch {
+              // ignore storage errors
+            }
+          } else if (cAction === 'cmdk-app') {
+            state = { ...state, activeTab: 'rules' };
+            rulesSegment = 'apps';
+            appSearchQuery = payload ? ((state.appLimits ?? []).find((r) => r.packageName === payload)?.label ?? '') : '';
+          } else if (cAction === 'cmdk-routine' && payload) {
+            state = { ...state, activeTab: 'location' };
+            const found = (state.routines ?? []).find((r) => r.routineId === payload);
+            if (found) editingDraft = routineToDraft(found, false);
+          } else if (cAction === 'cmdk-new-routine') {
+            state = { ...state, activeTab: 'location' };
+            editingDraft = createEmptyRoutineDraft();
+          } else if (cAction === 'quick-add-15') {
+            const active = getActiveChild();
+            if (active) {
+              state = {
+                ...state,
+                children: state.children.map((c) =>
+                  c.id === active.id
+                    ? { ...c, sharedPool: { ...c.sharedPool, limitMinutes: Math.min(480, c.sharedPool.limitMinutes + 15) } }
+                    : c,
+                ),
+              };
+              showToast('+15 min');
+            }
+          } else if (cAction === 'quick-pause-toggle') {
+            const active = getActiveChild();
+            if (active) {
+              if (pausedChildIds.has(active.id)) pausedChildIds.delete(active.id);
+              else pausedChildIds.add(active.id);
+            }
+          }
+          render();
+        } else if (action === 'nav') {
           state = { ...state, activeTab: btn.dataset.tab as GuardState['activeTab'] };
           render();
         } else if (action === 'rules-segment') {
@@ -4627,8 +4947,41 @@ export function mountParentApp(root: HTMLElement): void {
   void refreshTotpCode().then(() => render());
 
   window.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+      ev.preventDefault();
+      cmdkOpen = !cmdkOpen;
+      cmdkQuery = '';
+      cmdkSelectedIndex = 0;
+      render();
+      return;
+    }
+    if (cmdkOpen) {
+      const items = buildCommandPaletteItems(state, cmdkQuery, state.locale);
+      if (ev.key === 'ArrowDown' && items.length > 0) {
+        ev.preventDefault();
+        cmdkSelectedIndex = (cmdkSelectedIndex + 1) % items.length;
+        render();
+        return;
+      }
+      if (ev.key === 'ArrowUp' && items.length > 0) {
+        ev.preventDefault();
+        cmdkSelectedIndex = (cmdkSelectedIndex - 1 + items.length) % items.length;
+        render();
+        return;
+      }
+      if (ev.key === 'Enter' && items.length > 0) {
+        ev.preventDefault();
+        const chosen = items[Math.min(cmdkSelectedIndex, items.length - 1)];
+        const matchBtn = root.querySelector<HTMLButtonElement>(
+          `[data-action="cmdk-exec"][data-cmdk-action="${CSS.escape(chosen.action)}"][data-cmdk-payload="${CSS.escape(chosen.payload ?? '')}"]`,
+        );
+        matchBtn?.click();
+        return;
+      }
+    }
     if (ev.key === 'Escape') {
       if (
+        cmdkOpen ||
         authModalOpen ||
         addChildModalOpen ||
         editingChildModalId ||
@@ -4637,6 +4990,7 @@ export function mountParentApp(root: HTMLElement): void {
         editingDraft ||
         state.gdprModalOpen
       ) {
+        cmdkOpen = false;
         authModalOpen = false;
         addChildModalOpen = false;
         editingChildModalId = null;

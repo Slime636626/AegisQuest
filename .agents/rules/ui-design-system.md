@@ -323,3 +323,44 @@ Controls MUST snap to predictable vertical column rails regardless of label leng
 - **Explicit DTO Allowlisting:** NEVER spread raw `req.body` directly into database/Firestore state on any `POST`, `PUT`, or `PATCH` endpoint.
 - **Server-Side Role & Tenant Assignment:** Always derive `role`, `isAdmin`, `plan`, `ownerUid`, and `familyId` strictly on the server from verified auth claims — never trust client-supplied values for privileged fields.
 - **Privilege-Escalation Regression Tests:** Maintain automated backend tests injecting `{ role: 'admin', isAdmin: true, plan: 'enterprise', ownerUid: 'attacker-uid' }` into create/update payloads and asserting zero elevation.
+
+---
+
+## 16. Familiar Native & Action-First Patterns (`v1.0.10`)
+
+> Cross-platform UX contracts grounded in **Jakob's Law** and the approved action-first redesign across **Parent Web (`apps/parent-app`)**, **Android Jetpack Compose (`agents/android-dpc`)**, and **Desktop Avalonia (`apps/desktop-native`)**.
+
+### 16.1 Action-First Overview (`Prehľad`)
+- **Top Pending-Approvals Queue (`Čaká na schválenie`):** Surface time requests, quest photo proofs, and child habit valuations at the very top with 1-click **Approve / Deny** actions. When empty, render a calm 1-line **„Všetko vybavené"** state (never a loud empty box).
+- **Live Circular / Arc Screen-Time Ring:** Prominent `tabular-nums` remaining-time readout with semantic color-coded progress arc (safe green / warning amber / danger red) — **NO trailing stop dot** on the arc end.
+- **1-Click Quick Actions:** Paired immediately beside the ring: **`+15 min`**, **`+30 min`**, and **`Pauza / Obnoviť`**.
+- **Compact KPI Strip Below:** Equal-height metric tiles sit below the primary action area so parents act first and inspect metrics second.
+
+### 16.2 Zero Nested Card Soup (`Inset Grouped` Settings & Lists)
+- **Web (`apps/parent-app`):** Eliminate nested `.card.card-subtle` inside `.card`. Use `.inset-group` with hairline-divided `.inset-row` entries (no bottom border on the last row).
+- **Desktop (`apps/desktop-native`):** Eliminate nested elevated `<Border>` boxes inside `Border.card`. Use `.inset-group` / `.inset-row` container patterns with subtle `1px` internal separators.
+- **Android (`agents/android-dpc`):** Group related rows inside `InsetGroupedSection` separated by `HorizontalDivider` aligned with text start.
+
+### 16.3 Searchable App Limits + Detail Sheet (`Limity`)
+- **Top Controls:** Search input + category filter chips (**`Všetky`**, **`Hry`**, **`Sociálne`**, **`Video`**, **`Vzdelávanie`**, **`Zablokované`**).
+- **Calm App List:** Hairline-divided app rows displaying app identity, compact usage progress bar, and inline **Allow / Block** toggle.
+- **Detail Sheet / Modal:** Clicking any row opens a Detail Sheet / Modal containing the visual **Time Limit Slider + Confirm** button, **Category selector**, and one-click **„Nastaviť pre všetky deti naraz"**.
+
+### 16.4 24h Routine Day Timeline (`Rutiny`)
+- Horizontal **`00:00–24:00`** timeline bar rendering active routine windows + a clear **current-time marker**.
+- Placed cleanly above the 3-click quick routine templates and expandable routine editor.
+
+### 16.5 Unified Child Adventure Hub (Android + Desktop)
+- **Matching 4-Tab Structure:** **`Hrdina`**, **`Appky`**, **`Úlohy`**, **`Obchod`**.
+- **Hero Screen Layout:** Prominent circular/arc screen-time gauge + compact Hero / Streak header + expandable voluntary self-goal.
+- **Calm Action Discipline:** Strictly **max 1 primary Gold CTA per tab**; **zero technical jargon** in all child copy (`SK` / `EN`).
+
+### 16.6 Quick Command Palette (`Ctrl/Cmd+K`)
+- Available on **Web** and **Desktop** via `Ctrl+K` / `Cmd+K` (and trigger button in top chrome).
+- Supports instant keyboard jump to any **child**, **tab**, **app**, **routine**, or **quick action** (with `Escape` to close and clear active-item highlight).
+
+### 16.7 Preserved Invariants (`v1.0.10`)
+- **Dual Theme Tokens:** Nordic Carbon & Gold (Dark) + Warm Paper & Gold (Light).
+- **Hard Visual Bans:** ZERO `#0F172A` / `#1E1B4B`, ZERO `✨` sparkles, zero blocked-page preview card, inline `style="` `<= 15` in `apps/parent-app/src/app.ts`.
+- **Navigation & Shell:** 1-word parent nav tabs, sidebar child switcher, scannable enrollment QR code on **`Zariadenia`**, continuous global cursor spotlight (`@media (hover: hover) and (pointer: fine)`).
+- **Web Anti-Flash & Polish:** No dark-mode flash on first paint, `>= 44×44px` (`48dp` Android) hit areas, `aspect-ratio` reserved on media, and full `prefers-reduced-motion` respect.
